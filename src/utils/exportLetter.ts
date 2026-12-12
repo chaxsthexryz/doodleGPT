@@ -1,0 +1,98 @@
+import { jsPDF } from 'jspdf'
+
+function cloneCleanSvg(svgEl: SVGSVGElement, width: number, height: number): SVGSVGElement {
+  const clone = svgEl.cloneNode(true) as SVGSVGElement
+  clone.querySelectorAll('[data-ui-only="true"]').forEach((el) => el.remove())
+  clone.setAttribute('xmlns', 'http://www.w3.org/2000/svg')
+  clone.setAttribute('width', String(width))
+  clone.setAttribute('height', String(height))
+  clone.removeAttribute('style')
+  clone.removeAttribute('class')
+  return clone
+}
+
+function triggerDownload(blob: Blob, filename: string): void {
+  const url = URL.createObjectURL(blob)
+  const link = document.createElement('a')
+  link.href = url
+  link.download = filename
+  document.body.appendChild(link)
+  link.click()
+  document.body.removeChild(link)
+  setTimeout(() => URL.revokeObjectURL(url), 1000)
+}
+
+export function exportLetterAsSvg(
+  svgEl: SVGSVGElement,
+  width: number,
+  height: number,
+  filename = 'drawgpt.svg'
+): void {
+  const clean = cloneCleanSvg(svgEl, width, height)
+  const serialized = new XMLSerializer().serializeToString(clean)
+  triggerDownload(new Blob([serialized], { type: 'image/svg+xml;charset=utf-8' }), filename)
+}
+
+async function renderSvgToCanvas(
+  svgEl: SVGSVGElement,
+  width: number,
+  height: number,
+  scale = 2.5
+): Promise<HTMLCanvasElement> {
+  const clean = cloneCleanSvg(svgEl, width, height)
+  const serialized = new XMLSerializer().serializeToString(clean)
+  const svgBlob = new Blob([serialized], { type: 'image/svg+xml;charset=utf-8' })
+  const url = URL.createObjectURL(svgBlob)
+
+  try {
+    const img = await new Promise<HTMLImageElement>((resolve, reject) => {
+      const image = new Image()
+      image.onload = () => resolve(image)
+      image.onerror = () => reject(new Error('Failed to render letter SVG to image'))
+      image.src = url
+    })
+
+    const canvas = document.createElement('canvas')
+    canvas.width = Math.round(width * scale)
+    canvas.height = Math.round(height * scale)
+    const ctx = canvas.getContext('2d')
+    if (!ctx) throw new Error('Could not initialize canvas context')
+    ctx.drawImage(img, 0, 0, canvas.width, canvas.height)
+    return canvas
+  } finally {
+    URL.revokeObjectURL(url)
+  }
+}
+
+export async function exportLetterAsPng(
+  svgEl: SVGSVGElement,
+  width: number,
+  height: number,
+  filename = 'drawgpt.png'
+): Promise<void> {
+  const canvas = await renderSvgToCanvas(svgEl, width, height, 2.5)
+  const blob = await new Promise<Blob>((resolve, reject) => {
+    canvas.toBlob((b) => (b ? resolve(b) : reject(new Error('PNG encoding failed'))), 'image/png')
+  })
+  triggerDownload(blob, filename)
+}
+
+export async function exportLetterAsPdf(
+  svgEl: SVGSVGElement,
+  width: number,
+  height: number,
+  orientation: 'portrait' | 'landscape',
+  filename = 'drawgpt.pdf'
+): Promise<void> {
+  const canvas = await renderSvgToCanvas(svgEl, width, height, 2.5)
+  const dataUrl = canvas.toDataURL('image/png')
+
+  const doc = new jsPDF({
+    orientation,
+    unit: 'pt',
+    format: [width, height],
+    compress: true,
+  })
+  doc.addImage(dataUrl, 'PNG', 0, 0, width, height, undefined, 'FAST')
+  doc.save(filename)
+}

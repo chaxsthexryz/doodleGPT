@@ -1,0 +1,93 @@
+export type PaperTemplateId =
+  | 'clean-white'
+  | 'cream-cotton'
+  | 'lined-notebook'
+  | 'vintage-parchment'
+  | 'postcard-airmail'
+
+export type HandwritingRole = 'date' | 'greeting' | 'paragraph' | 'signature'
+
+export type BlockStatus = 'idle' | 'queued' | 'generating' | 'done' | 'error'
+
+export type WordItem =
+  | { kind: 'word'; points: Float32Array }
+  | { kind: 'newline' }
+
+export interface HandwritingBlock {
+  id: string
+  kind: 'handwriting'
+  role: HandwritingRole
+  x: number
+  y: number
+  width: number
+  text: string
+  writer: string
+  temperature: number
+  scale: number
+  inkColor: string
+  strokeWidth: number
+  nibStyle?: 'fountain' | 'monoline'
+  seed: number
+  items: WordItem[]
+  status: BlockStatus
+  error?: string
+}
+
+export interface DrawingCandidate {
+  seed: number
+  points: Float32Array | null
+}
+
+export interface DrawingBlock {
+  id: string
+  kind: 'drawing'
+  x: number
+  y: number
+  width: number
+  height: number
+  prompt: string
+  source: string
+  isCurated?: boolean
+  curatedId?: string
+  guidance: number
+  inkDensity: number
+  inkColor: string
+  strokeWidth: number
+  nibStyle?: 'fountain' | 'monoline'
+  seed: number
+  points: Float32Array | null
+  candidates: DrawingCandidate[]
+  selectedCandidateIndex: number
+  status: BlockStatus
+  error?: string
+}
+
+export type LetterBlock = HandwritingBlock | DrawingBlock
+
+export interface PaperTemplate {
+  id: PaperTemplateId
+  name: string
+  subtitle: string
+  width: number
+  height: number
+  orientation: 'portrait' | 'landscape'
+  paperColor: string
+  accentColor: string
+  defaultInk: string
+  lineSpacing?: number
+  marginX?: number
+  supportsWaxSeal?: boolean
+  supportsStamp?: boolean
+}
+
+export type PlaybackSpeed = 0.5 | 1 | 2 | 'instant'
+
+export interface ModelState {
+  status: 'idle' | 'loading' | 'ready' | 'error'
+  gotBytes: number
+  totalBytes: number
+  customName: string | null
+  fast: boolean
+  writers: string[]
+  error?: string
+}

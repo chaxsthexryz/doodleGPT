@@ -1,0 +1,12 @@
+node_modules/
+dist/
+.DS_Store
+*.tsbuildinfo
+
+# Local training checkpoints, intermediate datasets, and raw caches (>100 MB)
+local_checkpoints/
+*.pt
+*.pkl
+*.parquet
+*.jsonl
+public/models/sketch.stock.npz
