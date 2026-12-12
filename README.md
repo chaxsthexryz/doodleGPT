@@ -28,12 +28,6 @@ To build the static production bundle into `dist/`:
 npm run build
 ```
 
-## Training Your Own DrawGPT Weights
-
-Upload [colab/DrawGPT_Sketch_Distillation_v3.ipynb](colab/DrawGPT_Sketch_Distillation_v3.ipynb) to Google Colab (**L4 or A100 GPU**) and run top-to-bottom. It combines `svgelements`-parsed outline SVGs, Best-of-10 SigLIP 2 self-distillation, anti-forgetting style replay, and before/after visual checks to pack a custom `sketch.npz`.
-
-Large training checkpoints (`*.pt`), datasets (`*.parquet`), and raw caches live in `local_checkpoints/` (excluded from Git via `.gitignore` to stay under GitHub's 100 MB file limit).
-
 ## License & Attribution
 
 Licensed under the **Apache License, Version 2.0** — see [LICENSE](LICENSE) and [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) for upstream open-source and dataset attributions.
