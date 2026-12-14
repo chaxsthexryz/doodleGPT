@@ -335,6 +335,8 @@ export interface PenTune {
   guidance: number | null
   ink: number | null
   strokes?: number | null
+  minP?: number | null
+  cfgDecay?: boolean
 }
 
 type LayerMap = Record<string, QuantizedMatrix | Float32Array>
@@ -648,14 +650,30 @@ export class Pen {
         const logTotal = Math.log(total)
         return l.map((u) => u - top - logTotal)
       })
-      const mixed = S === 1 ? logp[0] : logp[1].map((u, i) => u + pushed() * (logp[0][i] - u))
+      const baseG = pushed()
+      const rampTokens = set.strokes ? Math.max(90, set.strokes * 12) : 200
+      const effG =
+        S === 1
+          ? 1
+          : set.cfgDecay && baseG > 1
+            ? baseG * (1.1 - 0.5 * Math.min(1, t / rampTokens))
+            : baseG
+      const mixed = S === 1 ? logp[0] : logp[1].map((u, i) => u + effG * (logp[0][i] - u))
       let next = 0
       if (temperature > 0) {
         const floor = topK ? Float32Array.from(mixed).sort()[mixed.length - topK] : -Infinity
+        let cutFloor = floor
+        if (set.minP && set.minP > 0 && set.minP < 1) {
+          let rawTop = -Infinity
+          for (let i = 0; i < mixed.length; i++) {
+            if (mixed[i] >= floor && mixed[i] > rawTop) rawTop = mixed[i]
+          }
+          if (rawTop > -Infinity) cutFloor = Math.max(floor, rawTop + Math.log(set.minP))
+        }
         let top = -Infinity
         let total = 0
         for (let i = 0; i < mixed.length; i++) {
-          mixed[i] = mixed[i] < floor ? -Infinity : mixed[i] / temperature
+          mixed[i] = mixed[i] < cutFloor ? -Infinity : mixed[i] / temperature
           if (mixed[i] > top) top = mixed[i]
         }
         for (let i = 0; i < mixed.length; i++) total += mixed[i] = Math.exp(mixed[i] - top)

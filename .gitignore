@@ -5,6 +5,7 @@ dist/
 
 # Local training checkpoints, intermediate datasets, and raw caches (>100 MB)
 local_checkpoints/
+work/
 *.pt
 *.pkl
 *.parquet

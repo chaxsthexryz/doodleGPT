@@ -1,10 +1,11 @@
 /// <reference lib="webworker" />
 import { Pen, Words, mulberry, type PenTune } from './drawEngine'
 
-const CACHE_NAME = 'drawgpt-models-v4'
+const CACHE_NAME = 'drawgpt-models-v5'
 caches.delete('drawgpt-models-v1').catch(() => {})
 caches.delete('drawgpt-models-v2').catch(() => {})
 caches.delete('drawgpt-models-v3').catch(() => {})
+caches.delete('drawgpt-models-v4').catch(() => {})
 
 export type WorkerInboundMessage =
   | { type: 'init-hand'; url: string }
