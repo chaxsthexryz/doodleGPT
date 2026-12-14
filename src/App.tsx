@@ -25,6 +25,7 @@ import type {
   DrawingBlock,
   HandwritingBlock,
   LetterBlock,
+  PaperTemplate,
   PaperTemplateId,
   PlaybackSpeed,
 } from './types/letter'
@@ -312,11 +313,47 @@ export function App() {
     setRedrawBlockNonce((prev) => ({ ...prev, [newBlock.id]: 1 }))
   }
 
+  const findOpenDrawingSpot = (w: number, h: number, tpl: PaperTemplate, list: LetterBlock[]) => {
+    const pad = 14
+    const boxes = list.map((b) => {
+      if (b.kind === 'drawing') {
+        return { x1: b.x - pad, y1: b.y - pad, x2: b.x + b.width + pad, y2: b.y + b.height + pad }
+      }
+      const lines = Math.max(1, b.text.split('\n').length)
+      const charsPerLine = Math.max(18, Math.floor(b.width / 12))
+      const wrappedLines = Math.max(lines, Math.ceil(b.text.length / charsPerLine))
+      const estH = Math.max(64, wrappedLines * (b.scale * 0.62) + 18)
+      return { x1: b.x - pad, y1: b.y - pad, x2: b.x + b.width + pad, y2: b.y + estH + pad }
+    })
+
+    const maxX = Math.max(56, tpl.width - w - 56)
+    const maxY = Math.max(56, tpl.height - h - 48)
+    const xs = [64, Math.round(maxX * 0.45), maxX, Math.round(maxX * 0.25), Math.round(maxX * 0.7)]
+    const ys = [maxY, Math.max(56, maxY - 210), Math.max(56, Math.round(maxY * 0.55)), 96]
+
+    let bestSpot = { x: xs[0], y: ys[0] }
+    let bestOverlap = Infinity
+    for (const cy of ys) {
+      for (const cx of xs) {
+        let overlap = 0
+        for (const box of boxes) {
+          const ox = Math.max(0, Math.min(cx + w, box.x2) - Math.max(cx, box.x1))
+          const oy = Math.max(0, Math.min(cy + h, box.y2) - Math.max(cy, box.y1))
+          overlap += ox * oy
+        }
+        if (overlap === 0) return { x: cx, y: cy }
+        if (overlap < bestOverlap) {
+          bestOverlap = overlap
+          bestSpot = { x: cx, y: cy }
+        }
+      }
+    }
+    return bestSpot
+  }
+
   const handleAddCuratedDoodle = (doodle: CuratedDoodle) => {
-    const existingDrawings = blocks.filter((b) => b.kind === 'drawing').length
-    const x = Math.min(template.width - 210, 96 + (existingDrawings % 3) * 190)
-    const y = Math.min(template.height - 210, 670 - Math.floor(existingDrawings / 3) * 190)
-    handleDropCuratedDoodle(doodle, x, Math.max(48, y))
+    const { x, y } = findOpenDrawingSpot(170, 170, template, blocks)
+    handleDropCuratedDoodle(doodle, x, y)
   }
 
   const handleConvertCuratedToAi = (blockId: string) => {
@@ -379,7 +416,6 @@ export function App() {
   }, [selectedBlockId])
 
   const handleAddPreset = (preset: PalettePreset) => {
-    const existingDrawings = blocks.filter((b) => b.kind === 'drawing').length
     const maxBottom = blocks.reduce((maxY, b) => {
       const approxH =
         b.kind === 'drawing'
@@ -389,8 +425,8 @@ export function App() {
     }, 64)
 
     if (preset.kind === 'drawing') {
-      const x = Math.min(template.width - preset.defaultWidth - 48, 96 + (existingDrawings % 2) * 230)
-      const y = Math.min(template.height - (preset.defaultHeight ?? 200) - 40, 680)
+      const h = preset.defaultHeight ?? 200
+      const { x, y } = findOpenDrawingSpot(preset.defaultWidth, h, template, blocks)
       handleDropPreset(preset, x, y)
       return
     }

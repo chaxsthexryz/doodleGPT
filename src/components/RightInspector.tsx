@@ -554,11 +554,16 @@ export const RightInspector: React.FC<RightInspectorProps> = ({
                   const candidate = selectedBlock.candidates[idx]
                   const paths = candidate ? candidatePaths(candidate.points) : []
                   const isSelected = selectedBlock.selectedCandidateIndex === idx
+                  const isPending =
+                    !paths.length &&
+                    (selectedBlock.status === 'generating' || selectedBlock.status === 'queued')
                   return (
                     <button
                       key={idx}
                       type="button"
-                      className={`candidate-tile ${isSelected ? 'is-selected' : ''}`}
+                      role="radio"
+                      aria-checked={isSelected}
+                      className={`candidate-tile ${isSelected ? 'is-selected' : ''} ${isPending ? 'is-loading' : ''}`}
                       disabled={!paths.length}
                       onClick={() => onSelectDrawingCandidate(selectedBlock.id, idx)}
                       title={paths.length ? `Use sketch variation #${idx + 1}` : 'Generating…'}
@@ -580,9 +585,7 @@ export const RightInspector: React.FC<RightInspectorProps> = ({
                         </svg>
                       ) : (
                         <span className="candidate-wait">
-                          {selectedBlock.status === 'generating' || selectedBlock.status === 'queued'
-                            ? 'Sketching…'
-                            : 'Empty'}
+                          {isPending ? 'Sketching…' : 'Empty'}
                         </span>
                       )}
                     </button>
@@ -724,9 +727,8 @@ export const RightInspector: React.FC<RightInspectorProps> = ({
             </section>
           </>
         )}
+        <AdSlot visible={showAdSlot} onHide={onHideAdSlot} />
       </div>
-
-      <AdSlot visible={showAdSlot} onHide={onHideAdSlot} />
     </aside>
   )
 }

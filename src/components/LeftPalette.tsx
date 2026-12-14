@@ -123,6 +123,8 @@ export const LeftPalette: React.FC<LeftPaletteProps> = ({
             <button
               key={cat.id}
               type="button"
+              role="tab"
+              aria-selected={doodleCategory === cat.id}
               className={`curated-tab ${doodleCategory === cat.id ? 'is-active' : ''}`}
               onClick={() => setDoodleCategory(cat.id)}
             >
@@ -137,41 +139,60 @@ export const LeftPalette: React.FC<LeftPaletteProps> = ({
             type="text"
             value={doodleQuery}
             placeholder="Filter doodles (rose, cat, heart…)"
+            aria-label="Filter instant doodles"
             onChange={(e) => setDoodleQuery(e.target.value)}
           />
         </div>
 
         <div className="curated-grid">
-          {visibleDoodles.map((doodle) => (
-            <button
-              key={doodle.id}
-              type="button"
-              draggable
-              className="curated-tile"
-              title={`Drag or click to draw "${doodle.label}"`}
-              onDragStart={(e) => {
-                e.dataTransfer.setData('application/x-drawgpt-curated', doodle.id)
-                e.dataTransfer.setData('text/plain', doodle.id)
-                e.dataTransfer.effectAllowed = 'copy'
-              }}
-              onClick={() => onAddCuratedDoodle(doodle)}
-            >
-              <svg viewBox="-0.62 -0.62 1.24 1.24" aria-hidden="true">
-                <g
-                  fill="none"
-                  stroke="#1B2B65"
-                  strokeWidth={0.032}
-                  strokeLinecap="round"
-                  strokeLinejoin="round"
-                >
-                  {doodle.strokes.map((st, idx) => (
-                    <path key={idx} d={polylineToSvgPath(st as Array<[number, number]>)} />
-                  ))}
-                </g>
-              </svg>
-              <span>{doodle.label}</span>
-            </button>
-          ))}
+          {visibleDoodles.length === 0 ? (
+            <div className="curated-empty">
+              <span>
+                No instant doodles match{doodleQuery.trim() ? ` "${doodleQuery.trim()}"` : ' this filter'}.
+              </span>
+              <button
+                type="button"
+                className="mini-btn"
+                onClick={() => {
+                  setDoodleQuery('')
+                  setDoodleCategory('all')
+                }}
+              >
+                Clear filter
+              </button>
+            </div>
+          ) : (
+            visibleDoodles.map((doodle) => (
+              <button
+                key={doodle.id}
+                type="button"
+                draggable
+                className="curated-tile"
+                title={`Drag or click to draw "${doodle.label}"`}
+                onDragStart={(e) => {
+                  e.dataTransfer.setData('application/x-drawgpt-curated', doodle.id)
+                  e.dataTransfer.setData('text/plain', doodle.id)
+                  e.dataTransfer.effectAllowed = 'copy'
+                }}
+                onClick={() => onAddCuratedDoodle(doodle)}
+              >
+                <svg viewBox="-0.62 -0.62 1.24 1.24" aria-hidden="true">
+                  <g
+                    fill="none"
+                    stroke="#1B2B65"
+                    strokeWidth={0.032}
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                  >
+                    {doodle.strokes.map((st, idx) => (
+                      <path key={idx} d={polylineToSvgPath(st as Array<[number, number]>)} />
+                    ))}
+                  </g>
+                </svg>
+                <span>{doodle.label}</span>
+              </button>
+            ))
+          )}
         </div>
       </section>
 

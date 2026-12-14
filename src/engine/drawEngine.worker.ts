@@ -353,19 +353,33 @@ self.onmessage = async (event: MessageEvent<WorkerInboundMessage>) => {
       const baseSeed = msg.seed || 0
       const maxSeq = Math.min(sketchPen.max_seq_length, sketchPen.block_size) - 2
 
+      const normalizedPrompt = normalizeDrawPrompt(msg.prompt)
+      const useSmartMix = count === 4 && msg.strokes === 12 && (msg.source === 'icons' || msg.source === '')
+      const mixProfiles: Array<{ source: string; strokes: number | null }> = useSmartMix
+        ? [
+            { source: msg.source || '', strokes: 12 },
+            { source: '', strokes: 12 },
+            { source: msg.source || '', strokes: 22 },
+            { source: 'tuberlin', strokes: 16 },
+          ]
+        : []
+
       for (let k = 0; k < count; k++) {
+        const slot = mixProfiles[k] ?? { source: msg.source || '', strokes: msg.strokes ?? null }
         // Smart auto-retry once if a candidate hits runaway truncation or produces an empty sketch
         for (let attempt = 0; attempt < 2; attempt++) {
           const seedK = baseSeed + k + attempt * 1000
           const rng = mulberry(seedK)
-          // In Auto, the retry asks for ~12 strokes: the stroke hint stops most runaway loops.
-          liveTune.strokes = msg.strokes ?? (attempt === 1 ? AUTO_RETRY_STROKES : null)
+          liveTune.strokes =
+            attempt === 1
+              ? Math.min(slot.strokes ?? AUTO_RETRY_STROKES, 16)
+              : slot.strokes
           let frameCount = 0
           let lastPoints: Float32Array | null = null
 
           for await (const points of sketchPen.draw(
-            normalizeDrawPrompt(msg.prompt),
-            msg.source || '',
+            normalizedPrompt,
+            slot.source,
             0.6,
             null,
             rng,

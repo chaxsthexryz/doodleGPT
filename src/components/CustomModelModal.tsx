@@ -1,4 +1,4 @@
-import React, { useRef, useState } from 'react'
+import React, { useEffect, useRef, useState } from 'react'
 import { CheckCircle2, Cpu, Upload, X } from 'lucide-react'
 import type { ModelState } from '../types/letter'
 
@@ -23,6 +23,15 @@ export const CustomModelModal: React.FC<CustomModelModalProps> = ({
   const [message, setMessage] = useState<string | null>(null)
   const [error, setError] = useState<string | null>(null)
 
+  useEffect(() => {
+    if (!open) return
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') onClose()
+    }
+    window.addEventListener('keydown', handleKeyDown)
+    return () => window.removeEventListener('keydown', handleKeyDown)
+  }, [open, onClose])
+
   if (!open) return null
 
   const handleFile = async (target: 'hand' | 'sketch', file: File | undefined) => {
@@ -45,7 +54,15 @@ export const CustomModelModal: React.FC<CustomModelModalProps> = ({
   }
 
   return (
-    <div className="modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="model-modal-title">
+    <div
+      className="modal-backdrop"
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="model-modal-title"
+      onClick={(e) => {
+        if (e.target === e.currentTarget) onClose()
+      }}
+    >
       <div className="modal-card">
         <div className="modal-header">
           <div className="modal-title-row">
@@ -136,8 +153,9 @@ export const CustomModelModal: React.FC<CustomModelModalProps> = ({
             <ol>
               <li>
                 <strong>Fine-tune on Colab:</strong> Open{' '}
-                <code>colab/DrawGPT_Sketch_Distillation_v3.ipynb</code> to curate clean vector
-                outlines, run self-distillation, and train with anti-forgetting replay.
+                <code>colab/DrawGPT_Sketch_v5a_Data_Train.ipynb</code> and{' '}
+                <code>colab/DrawGPT_Sketch_v5b_DPO.ipynb</code> to train clean doodles with real Quick,
+                Draw! replay and Qwen DPO.
               </li>
               <li>
                 <strong>Pack for the browser:</strong> Run{' '}
