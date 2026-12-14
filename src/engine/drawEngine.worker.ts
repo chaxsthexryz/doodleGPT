@@ -1,7 +1,9 @@
 /// <reference lib="webworker" />
 import { Pen, Words, mulberry, type PenTune } from './drawEngine'
 
-const CACHE_NAME = 'drawgpt-models-v1'
+const CACHE_NAME = 'drawgpt-models-v3'
+caches.delete('drawgpt-models-v1').catch(() => {})
+caches.delete('drawgpt-models-v2').catch(() => {})
 
 export type WorkerInboundMessage =
   | { type: 'init-hand'; url: string }
@@ -24,6 +26,7 @@ export type WorkerInboundMessage =
       source: string
       guidance: number
       ink: number
+      strokes?: number | null
       seed: number
       count: number
     }
@@ -52,6 +55,26 @@ const cancelledJobs = new Set<number>()
 let paused = false
 let wakeResolvers: Array<() => void> = []
 const liveTune: PenTune = { guidance: 2, ink: null }
+const AUTO_RETRY_STROKES = 12
+const PLURAL_SAFE_S = new Set(['cactus', 'bus', 'dress', 'compass', 'hourglass', 'octopus', 'walrus', 'hibiscus'])
+const VOWEL_CONSONANT_START = /^(uni|use|eu)/i
+
+function normalizeDrawPrompt(raw: string): string {
+  const s = raw.trim().toLowerCase()
+  if (!s) return s
+  const words = s.split(/\s+/)
+  if (words.length <= 2 && /^[a-z ]+$/.test(s)) {
+    const first = words[0]
+    if (!['a', 'an', 'the', 'my', 'two', 'three', 'some'].includes(first)) {
+      const last = words[words.length - 1]
+      if (!last.endsWith('s') || PLURAL_SAFE_S.has(last)) {
+        const art = /^[aeiou]/.test(s) && !VOWEL_CONSONANT_START.test(s) ? 'an' : 'a'
+        return `${art} ${s}`
+      }
+    }
+  }
+  return s
+}
 
 async function waitIfPaused(): Promise<void> {
   if (!paused) return
@@ -325,6 +348,7 @@ self.onmessage = async (event: MessageEvent<WorkerInboundMessage>) => {
       const t0 = performance.now()
       liveTune.guidance = msg.guidance
       liveTune.ink = msg.ink || null
+      liveTune.strokes = msg.strokes ?? null
       const count = Math.max(1, msg.count || 1)
       const baseSeed = msg.seed || 0
       const maxSeq = Math.min(sketchPen.max_seq_length, sketchPen.block_size) - 2
@@ -334,11 +358,13 @@ self.onmessage = async (event: MessageEvent<WorkerInboundMessage>) => {
         for (let attempt = 0; attempt < 2; attempt++) {
           const seedK = baseSeed + k + attempt * 1000
           const rng = mulberry(seedK)
+          // In Auto, the retry asks for ~12 strokes: the stroke hint stops most runaway loops.
+          liveTune.strokes = msg.strokes ?? (attempt === 1 ? AUTO_RETRY_STROKES : null)
           let frameCount = 0
           let lastPoints: Float32Array | null = null
 
           for await (const points of sketchPen.draw(
-            msg.prompt.trim().toLowerCase(),
+            normalizeDrawPrompt(msg.prompt),
             msg.source || '',
             0.6,
             null,

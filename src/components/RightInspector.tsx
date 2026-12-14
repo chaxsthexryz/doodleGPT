@@ -511,6 +511,37 @@ export const RightInspector: React.FC<RightInspectorProps> = ({
                   })}
                 </select>
               </label>
+
+              <div className="field-label" style={{ marginTop: 12 }}>
+                <span>Stroke detail</span>
+                <div
+                  className="writer-tabs"
+                  style={{ marginBottom: 0, gridTemplateColumns: 'repeat(3, 1fr)' }}
+                >
+                  {(
+                    [
+                      { label: 'Simple', title: '~12 strokes (cleanest, 0% loops)', value: 12 },
+                      { label: 'Auto', title: 'Model default', value: null },
+                      { label: 'Detailed', title: '~28 strokes', value: 28 },
+                    ] as const
+                  ).map((opt) => {
+                    const active = (selectedBlock.strokeHint ?? null) === opt.value
+                    return (
+                      <button
+                        key={opt.label}
+                        type="button"
+                        title={opt.title}
+                        className={active ? 'is-active' : ''}
+                        onClick={() =>
+                          onUpdateDrawing(selectedBlock.id, { strokeHint: opt.value }, true)
+                        }
+                      >
+                        {opt.label}
+                      </button>
+                    )
+                  })}
+                </div>
+              </div>
             </section>
 
             <section className="panel-section">

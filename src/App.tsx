@@ -157,6 +157,7 @@ export function App() {
       source: block.source,
       guidance: block.guidance,
       ink: block.inkDensity,
+      strokes: block.strokeHint ?? null,
       seed: block.seed,
       count: 4,
       onFrame: (k, seed, points) => {
@@ -326,6 +327,7 @@ export function App() {
       isCurated: false,
       curatedId: undefined,
       source: 'icons',
+      strokeHint: target.strokeHint ?? 12,
       seed: Math.floor(Math.random() * 10000),
       points: null,
       candidates: [],

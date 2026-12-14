@@ -26,6 +26,7 @@ export type SynthesisJob =
       source: string
       guidance: number
       ink: number
+      strokes?: number | null
       seed: number
       count: number
       onFrame: (k: number, seed: number, points: Float32Array) => void
@@ -70,7 +71,7 @@ class PenEngineClient {
     draw: {
       status: 'idle',
       gotBytes: 0,
-      totalBytes: 49845522 + 25875536,
+      totalBytes: 49777372 + 25875536,
       customName: null,
       fast: false,
       writers: [],
@@ -336,6 +337,7 @@ class PenEngineClient {
     source: string
     guidance: number
     ink: number
+    strokes?: number | null
     seed: number
     count?: number
     onFrame: (k: number, seed: number, points: Float32Array) => void
@@ -393,6 +395,7 @@ class PenEngineClient {
         source: job.source,
         guidance: job.guidance,
         ink: job.ink,
+        strokes: job.strokes ?? null,
         seed: job.seed,
         count: job.count,
       } satisfies WorkerInboundMessage)

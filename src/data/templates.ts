@@ -221,6 +221,7 @@ export function createBlockFromPreset(
       source: 'icons',
       guidance: 2.5,
       inkDensity: 0,
+      strokeHint: 12,
       inkColor,
       strokeWidth: 2.0,
       nibStyle: 'fountain',

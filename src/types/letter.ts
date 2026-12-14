@@ -51,6 +51,7 @@ export interface DrawingBlock {
   curatedId?: string
   guidance: number
   inkDensity: number
+  strokeHint?: number | null
   inkColor: string
   strokeWidth: number
   nibStyle?: 'fountain' | 'monoline'
