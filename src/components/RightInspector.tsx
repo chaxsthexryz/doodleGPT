@@ -75,11 +75,32 @@ export const RightInspector: React.FC<RightInspectorProps> = ({
       .trim()
       .toLowerCase()
       .replace(/^(a|an|the)\s+/i, '')
+      .replace(/[^a-z0-9\s-]/g, ' ')
+      .replace(/\s+/g, ' ')
+      .trim()
     if (cleaned.length < 2) return []
-    return CURATED_DOODLES.filter((d) => {
+
+    const escapeRe = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+    const pluralStem = (s: string) =>
+      s.length > 3 && s.endsWith('s') && !s.endsWith('ss') ? s.slice(0, -1) : s
+    const qStem = pluralStem(cleaned)
+    const wordRe = new RegExp(`\\b${escapeRe(cleaned)}s?\\b`)
+    const stemRe = new RegExp(`\\b${escapeRe(qStem)}s?\\b`)
+
+    const scored: Array<{ doodle: CuratedDoodle; score: number }> = []
+    for (const d of CURATED_DOODLES) {
       const lbl = d.label.toLowerCase()
-      return lbl === cleaned || lbl.includes(cleaned) || cleaned.includes(lbl)
-    }).slice(0, 2)
+      const lblStem = pluralStem(lbl)
+      if (lbl === cleaned || lblStem === qStem) {
+        scored.push({ doodle: d, score: 3 })
+      } else if (wordRe.test(lbl) || stemRe.test(lbl)) {
+        scored.push({ doodle: d, score: 2 })
+      } else if (new RegExp(`\\b${escapeRe(lbl)}s?\\b`).test(cleaned)) {
+        scored.push({ doodle: d, score: 1 })
+      }
+    }
+    scored.sort((a, b) => b.score - a.score || a.doodle.label.length - b.doodle.label.length)
+    return scored.slice(0, 2).map((s) => s.doodle)
   }, [selectedBlock])
 
   const drawPct = drawState.totalBytes

@@ -1323,6 +1323,21 @@ textarea:focus-visible {
   border-radius: 4px;
 }
 
+.guide-credits {
+  max-width: 1120px;
+  margin: 18px auto 0;
+  font-size: 12px;
+  color: var(--muted);
+  line-height: 1.6;
+  text-align: center;
+}
+
+.guide-credits a {
+  color: var(--ink);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
 /* Custom model modal */
 .modal-backdrop {
   position: fixed;

@@ -33,6 +33,29 @@ export const GuideSection: React.FC = () => {
           </p>
         </article>
       </div>
+      <p className="guide-credits">
+        Open credits: built on{' '}
+        <a href="https://github.com/greydanus/pengpt" target="_blank" rel="noreferrer">
+          PenGPT
+        </a>{' '}
+        (Apache 2.0), fine-tuned with{' '}
+        <a href="https://github.com/googlecreativelab/quickdraw-dataset" target="_blank" rel="noreferrer">
+          Google Quick, Draw!
+        </a>{' '}
+        (CC BY 4.0),{' '}
+        <a href="https://huggingface.co/black-forest-labs/FLUX.1-schnell" target="_blank" rel="noreferrer">
+          FLUX.1-schnell
+        </a>{' '}
+        (Apache 2.0),{' '}
+        <a href="https://github.com/tabler/tabler-icons" target="_blank" rel="noreferrer">
+          Tabler Icons
+        </a>{' '}
+        (MIT), and{' '}
+        <a href="https://lucide.dev" target="_blank" rel="noreferrer">
+          Lucide
+        </a>{' '}
+        (ISC). All text and drawings stay 100% private in your browser.
+      </p>
     </section>
   )
 }
