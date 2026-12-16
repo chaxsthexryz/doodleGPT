@@ -1,4 +1,3 @@
-import { CURATED_DOODLES, curatedStrokesToPoints } from './curatedDoodles'
 import type { DrawingBlock, HandwritingBlock, HandwritingRole, LetterBlock, PaperTemplate, PaperTemplateId } from '../types/letter'
 
 export interface InkPreset {
@@ -409,33 +408,32 @@ export function createOccasionBlocks(occasion: OccasionId, template: PaperTempla
 
   const copyMap: Record<
     Exclude<OccasionId, 'classic'>,
-    { date: string; greeting: string; body: string; sign: string; doodleId: string }
+    { date: string; greeting: string; body: string; sign: string; prompt: string }
   > = {
     love: {
       date: 'December 13, 2026',
       greeting: 'My Dearest,',
       body: 'Every quiet morning feels brighter just knowing you are part of my days. I wanted to put this down in real ink so you could keep it forever.',
       sign: 'All my love,\nYours',
-      doodleId: 'curated-rose',
+      prompt: 'a rose',
     },
     birthday: {
       date: 'Happy Birthday!',
       greeting: 'Dear Friend,',
       body: 'Wishing you a year filled with warm coffee, quiet joy, and bold adventures. May every week bring something worth celebrating.',
       sign: 'Cheers,\nAlex',
-      doodleId: 'curated-birthday-cake',
+      prompt: 'a birthday cake',
     },
     thankyou: {
       date: 'With Gratitude',
       greeting: 'Dear Sam,',
       body: 'Thank you so much for your kindness and help this week. Thoughtful gestures like yours stay with people far longer than you know.',
       sign: 'Warmly,\nClara',
-      doodleId: 'curated-bouquet',
+      prompt: 'a bouquet of flowers',
     },
   }
 
   const cfg = copyMap[occasion]
-  const doodle = CURATED_DOODLES.find((d) => d.id === cfg.doodleId)
 
   const list: LetterBlock[] = [
     {
@@ -512,29 +510,26 @@ export function createOccasionBlocks(occasion: OccasionId, template: PaperTempla
     },
   ]
 
-  if (doodle) {
-    list.push({
-      id: nextBlockId('doodle'),
-      kind: 'drawing',
-      x: 96,
-      y: Math.min(template.height - 230, 650),
-      width: 175,
-      height: 175,
-      prompt: doodle.label.toLowerCase(),
-      source: 'icons',
-      isCurated: true,
-      curatedId: doodle.id,
-      guidance: 2.5,
-      inkDensity: 0,
-      inkColor: ink,
-      strokeWidth: 1.9,
-      nibStyle: 'fountain',
-      seed: 0,
-      points: curatedStrokesToPoints(doodle.strokes),
-      candidates: [],
-      selectedCandidateIndex: 0,
-      status: 'done',
-    })
-  }
+  list.push({
+    id: nextBlockId('draw'),
+    kind: 'drawing',
+    x: 96,
+    y: Math.min(template.height - 230, 650),
+    width: 175,
+    height: 175,
+    prompt: cfg.prompt,
+    source: '',
+    guidance: 2.5,
+    inkDensity: 0,
+    strokeHint: 12,
+    inkColor: ink,
+    strokeWidth: 1.9,
+    nibStyle: 'fountain',
+    seed: 1,
+    points: null,
+    candidates: [],
+    selectedCandidateIndex: 0,
+    status: 'idle',
+  })
   return list
 }

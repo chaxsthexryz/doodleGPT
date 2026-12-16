@@ -1,6 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react'
 import { Copy, RotateCw, Trash2 } from 'lucide-react'
-import { CURATED_DOODLES, type CuratedDoodle } from '../data/curatedDoodles'
 import { PALETTE_PRESETS, type PalettePreset } from '../data/templates'
 import type { LetterBlock, ModelState, PaperTemplate, PlaybackSpeed } from '../types/letter'
 import {
@@ -27,7 +26,6 @@ interface LetterCanvasProps {
   onUpdateBlockPosition: (id: string, x: number, y: number) => void
   onUpdateBlockSize: (id: string, width: number, height?: number) => void
   onDropPreset: (preset: PalettePreset, x: number, y: number) => void
-  onDropCuratedDoodle: (doodle: CuratedDoodle, x: number, y: number) => void
   onRedrawBlock: (id: string) => void
   onDuplicateBlock: (id: string) => void
   onDeleteBlock: (id: string) => void
@@ -83,7 +81,6 @@ export const LetterCanvas: React.FC<LetterCanvasProps> = ({
   onUpdateBlockPosition,
   onUpdateBlockSize,
   onDropPreset,
-  onDropCuratedDoodle,
   onRedrawBlock,
   onDuplicateBlock,
   onDeleteBlock,
@@ -232,18 +229,16 @@ export const LetterCanvas: React.FC<LetterCanvasProps> = ({
   const handleDragOver = (e: React.DragEvent<SVGSVGElement>) => {
     const hasPreset =
       e.dataTransfer.types.includes('application/x-drawgpt-preset') ||
-      e.dataTransfer.types.includes('application/x-drawgpt-curated') ||
       e.dataTransfer.types.includes('text/plain')
     if (!hasPreset) return
     e.preventDefault()
     e.dataTransfer.dropEffect = 'copy'
     const [sx, sy] = clientToSvg(e.clientX, e.clientY)
-    const isCurated = e.dataTransfer.types.includes('application/x-drawgpt-curated')
     const presetId = e.dataTransfer.getData('application/x-drawgpt-preset')
     const preset = PALETTE_PRESETS.find((p) => p.id === presetId) ?? PALETTE_PRESETS[2]
-    const w = isCurated ? 170 : preset.defaultWidth
-    const h = isCurated ? 170 : (preset.defaultHeight ?? 84)
-    const title = isCurated ? 'Instant doodle' : preset.title
+    const w = preset.defaultWidth
+    const h = preset.defaultHeight ?? 84
+    const title = preset.title
     const x = Math.max(24, Math.min(template.width - w - 24, sx - w / 2))
     const y = Math.max(24, Math.min(template.height - h - 24, sy - 24))
     setDropPreview({ x, y, width: w, height: h, title })
@@ -251,21 +246,9 @@ export const LetterCanvas: React.FC<LetterCanvasProps> = ({
 
   const handleDrop = (e: React.DragEvent<SVGSVGElement>) => {
     e.preventDefault()
-    const curatedId = e.dataTransfer.getData('application/x-drawgpt-curated')
     const presetId =
       e.dataTransfer.getData('application/x-drawgpt-preset') || e.dataTransfer.getData('text/plain')
     setDropPreview(null)
-
-    const curated = CURATED_DOODLES.find((d) => d.id === (curatedId || presetId))
-    if (curated) {
-      const [sx, sy] = clientToSvg(e.clientX, e.clientY)
-      const w = 170
-      const h = 170
-      const x = Math.round(Math.max(24, Math.min(template.width - w - 24, sx - w / 2)))
-      const y = Math.round(Math.max(24, Math.min(template.height - h - 24, sy - h / 2)))
-      onDropCuratedDoodle(curated, x, y)
-      return
-    }
 
     const preset = PALETTE_PRESETS.find((p) => p.id === presetId)
     if (!preset) return
@@ -824,9 +807,7 @@ export const LetterCanvas: React.FC<LetterCanvasProps> = ({
             <span className="selection-label">
               {selectedRender.block.kind === 'handwriting'
                 ? `Handwriting · ${selectedRender.block.writer}`
-                : selectedRender.block.isCurated
-                  ? `Instant Doodle · "${selectedRender.block.prompt}"`
-                  : `AI Sketch · "${selectedRender.block.prompt}"`}
+                : `AI Sketch · "${selectedRender.block.prompt}"`}
             </span>
             <div className="selection-actions">
               <button

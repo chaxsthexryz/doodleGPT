@@ -47,8 +47,6 @@ export interface DrawingBlock {
   height: number
   prompt: string
   source: string
-  isCurated?: boolean
-  curatedId?: string
   guidance: number
   inkDensity: number
   strokeHint?: number | null

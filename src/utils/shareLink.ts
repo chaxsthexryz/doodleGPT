@@ -1,4 +1,3 @@
-import { curatedStrokesToPoints, type CuratedDoodle } from '../data/curatedDoodles'
 import { nextBlockId } from '../data/templates'
 import type { DrawingBlock, HandwritingBlock, HandwritingRole, LetterBlock, PaperTemplateId } from '../types/letter'
 
@@ -105,19 +104,6 @@ export function serializeLetterPayload(
         sd: b.seed,
       }
     }
-    if (b.isCurated && b.curatedId) {
-      return {
-        k: 'c',
-        x: Math.round(b.x),
-        y: Math.round(b.y),
-        w: Math.round(b.width),
-        h: Math.round(b.height),
-        id: b.curatedId,
-        c: b.inkColor,
-        sw: b.strokeWidth,
-        nb: b.nibStyle ?? 'fountain',
-      }
-    }
     return {
       k: 'd',
       x: Math.round(b.x),
@@ -166,10 +152,7 @@ export async function decodeLetterFromHash(hash: string): Promise<SharedLetterPa
   }
 }
 
-export function hydrateSharedBlocks(
-  payload: SharedLetterPayload,
-  curatedDoodles: CuratedDoodle[]
-): LetterBlock[] {
+export function hydrateSharedBlocks(payload: SharedLetterPayload): LetterBlock[] {
   return payload.b
     .map((item): LetterBlock | null => {
       if (item.k === 'h') {
@@ -194,29 +177,27 @@ export function hydrateSharedBlocks(
         return block
       }
       if (item.k === 'c') {
-        const doodle = curatedDoodles.find((d) => d.id === item.id)
-        if (!doodle) return null
+        const label = item.id.replace(/^curated-/, '').replace(/-/g, ' ').trim() || 'a flower'
         const block: DrawingBlock = {
-          id: nextBlockId('doodle'),
+          id: nextBlockId('draw'),
           kind: 'drawing',
           x: item.x,
           y: item.y,
           width: item.w,
           height: item.h,
-          prompt: doodle.label.toLowerCase(),
-          source: 'icons',
-          isCurated: true,
-          curatedId: doodle.id,
+          prompt: `a ${label}`,
+          source: '',
           guidance: 2.5,
           inkDensity: 0,
+          strokeHint: 12,
           inkColor: item.c || '#1B2B65',
           strokeWidth: item.sw ?? 1.9,
           nibStyle: item.nb ?? 'fountain',
-          seed: 0,
-          points: curatedStrokesToPoints(doodle.strokes),
+          seed: 1,
+          points: null,
           candidates: [],
           selectedCandidateIndex: 0,
-          status: 'done',
+          status: 'idle',
         }
         return block
       }

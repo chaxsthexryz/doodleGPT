@@ -193,7 +193,10 @@ async function fetchCachedBytes(
   if (!res.body) {
     const buf = new Uint8Array(await res.arrayBuffer())
     onProgress(buf.byteLength, buf.byteLength)
-    if (cache) cache.put(absoluteUrl, new Response(buf.slice())).catch(() => {})
+    if (cache) {
+      cache.put(absoluteUrl, new Response(buf.slice())).catch(() => {})
+      navigator.storage?.persist?.().catch(() => {})
+    }
     return buf
   }
 
@@ -217,6 +220,7 @@ async function fetchCachedBytes(
   }
   if (cache) {
     cache.put(absoluteUrl, new Response(bytes.slice())).catch(() => {})
+    navigator.storage?.persist?.().catch(() => {})
   }
   return bytes
 }

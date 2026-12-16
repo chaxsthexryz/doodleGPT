@@ -1,6 +1,5 @@
 import React, { useMemo, useState } from 'react'
 import { Brush, Dices, RotateCw, Search, Sparkles, Trash2 } from 'lucide-react'
-import { CURATED_DOODLES, type CuratedDoodle } from '../data/curatedDoodles'
 import { DRAWING_IDEAS, DRAWING_STYLE_INFO, FEATURED_WRITERS, INK_PRESETS } from '../data/templates'
 import { spans } from '../engine/drawEngine'
 import type { DrawingBlock, HandwritingBlock, LetterBlock, ModelState } from '../types/letter'
@@ -16,9 +15,6 @@ interface RightInspectorProps {
   onUpdateHandwriting: (id: string, patch: Partial<HandwritingBlock>, regenerate?: boolean) => void
   onUpdateDrawing: (id: string, patch: Partial<DrawingBlock>, regenerate?: boolean, liveTune?: boolean) => void
   onSelectDrawingCandidate: (blockId: string, index: number) => void
-  onConvertCuratedToAi: (blockId: string) => void
-  onApplyCuratedMatch: (blockId: string, doodle: CuratedDoodle) => void
-  onRedrawBlock: (blockId: string) => void
   onDeleteBlock: (id: string) => void
   onHideAdSlot: () => void
 }
@@ -41,9 +37,6 @@ export const RightInspector: React.FC<RightInspectorProps> = ({
   onUpdateHandwriting,
   onUpdateDrawing,
   onSelectDrawingCandidate,
-  onConvertCuratedToAi,
-  onApplyCuratedMatch,
-  onRedrawBlock,
   onDeleteBlock,
   onHideAdSlot,
 }) => {
@@ -68,40 +61,6 @@ export const RightInspector: React.FC<RightInspectorProps> = ({
     const unique = Array.from(new Set(['', ...raw]))
     return unique
   }, [drawState.writers])
-
-  const instantMatches = useMemo(() => {
-    if (!selectedBlock || selectedBlock.kind !== 'drawing' || selectedBlock.isCurated) return []
-    const cleaned = selectedBlock.prompt
-      .trim()
-      .toLowerCase()
-      .replace(/^(a|an|the)\s+/i, '')
-      .replace(/[^a-z0-9\s-]/g, ' ')
-      .replace(/\s+/g, ' ')
-      .trim()
-    if (cleaned.length < 2) return []
-
-    const escapeRe = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
-    const pluralStem = (s: string) =>
-      s.length > 3 && s.endsWith('s') && !s.endsWith('ss') ? s.slice(0, -1) : s
-    const qStem = pluralStem(cleaned)
-    const wordRe = new RegExp(`\\b${escapeRe(cleaned)}s?\\b`)
-    const stemRe = new RegExp(`\\b${escapeRe(qStem)}s?\\b`)
-
-    const scored: Array<{ doodle: CuratedDoodle; score: number }> = []
-    for (const d of CURATED_DOODLES) {
-      const lbl = d.label.toLowerCase()
-      const lblStem = pluralStem(lbl)
-      if (lbl === cleaned || lblStem === qStem) {
-        scored.push({ doodle: d, score: 3 })
-      } else if (wordRe.test(lbl) || stemRe.test(lbl)) {
-        scored.push({ doodle: d, score: 2 })
-      } else if (new RegExp(`\\b${escapeRe(lbl)}s?\\b`).test(cleaned)) {
-        scored.push({ doodle: d, score: 1 })
-      }
-    }
-    scored.sort((a, b) => b.score - a.score || a.doodle.label.length - b.doodle.label.length)
-    return scored.slice(0, 2).map((s) => s.doodle)
-  }, [selectedBlock])
 
   const drawPct = drawState.totalBytes
     ? Math.min(100, Math.round((drawState.gotBytes / drawState.totalBytes) * 100))
@@ -327,106 +286,7 @@ export const RightInspector: React.FC<RightInspectorProps> = ({
           </>
         )}
 
-        {selectedBlock?.kind === 'drawing' && selectedBlock.isCurated && (
-          <section className="panel-section">
-            <div className="section-head">
-              <h2>Instant doodle</h2>
-              <span className="section-hint">{selectedBlock.prompt}</span>
-            </div>
-
-            <p className="muted-tip" style={{ marginTop: 0, marginBottom: 14, fontSize: 12.5 }}>
-              Clean vector stroke doodle — draws immediately with zero AI wait time.
-            </p>
-
-            <div className="ink-swatches" role="radiogroup" aria-label="Doodle ink color">
-              {INK_PRESETS.map((preset) => (
-                <button
-                  key={preset.id}
-                  type="button"
-                  className={`ink-dot ${selectedBlock.inkColor.toLowerCase() === preset.color.toLowerCase() ? 'is-selected' : ''}`}
-                  style={{ backgroundColor: preset.color }}
-                  title={preset.name}
-                  onClick={() => onUpdateDrawing(selectedBlock.id, { inkColor: preset.color }, false)}
-                />
-              ))}
-              <label className="ink-picker" title="Custom ink color">
-                <input
-                  type="color"
-                  value={selectedBlock.inkColor}
-                  onChange={(e) => onUpdateDrawing(selectedBlock.id, { inkColor: e.target.value }, false)}
-                />
-              </label>
-            </div>
-
-            <div className="field-label" style={{ marginBottom: 12 }}>
-              <span>Nib style</span>
-              <div className="writer-tabs" style={{ marginBottom: 0 }}>
-                <button
-                  type="button"
-                  className={(selectedBlock.nibStyle ?? 'fountain') === 'fountain' ? 'is-active' : ''}
-                  onClick={() => onUpdateDrawing(selectedBlock.id, { nibStyle: 'fountain' }, false)}
-                >
-                  Fountain pen
-                </button>
-                <button
-                  type="button"
-                  className={selectedBlock.nibStyle === 'monoline' ? 'is-active' : ''}
-                  onClick={() => onUpdateDrawing(selectedBlock.id, { nibStyle: 'monoline' }, false)}
-                >
-                  Fine-liner
-                </button>
-              </div>
-            </div>
-
-            <label className="slider-row">
-              <div className="slider-labels">
-                <span>Nib thickness</span>
-                <span>{selectedBlock.strokeWidth.toFixed(1)}</span>
-              </div>
-              <input
-                type="range"
-                min={1}
-                max={3.8}
-                step={0.1}
-                value={selectedBlock.strokeWidth}
-                onChange={(e) =>
-                  onUpdateDrawing(selectedBlock.id, { strokeWidth: Number(e.target.value) }, false)
-                }
-              />
-            </label>
-
-            <div className="action-pair" style={{ marginBottom: 8 }}>
-              <button
-                type="button"
-                className="btn btn-secondary btn-sm"
-                onClick={() => onRedrawBlock(selectedBlock.id)}
-              >
-                <RotateCw size={13} />
-                <span>Redraw</span>
-              </button>
-              <button
-                type="button"
-                className="btn btn-ghost btn-sm is-danger"
-                onClick={() => onDeleteBlock(selectedBlock.id)}
-              >
-                <Trash2 size={13} />
-                <span>Delete</span>
-              </button>
-            </div>
-
-            <button
-              type="button"
-              className="btn btn-primary btn-sm"
-              style={{ width: '100%' }}
-              onClick={() => onConvertCuratedToAi(selectedBlock.id)}
-            >
-              <Brush size={13} />
-              <span>Generate AI variations instead</span>
-            </button>
-          </section>
-        )}
-
-        {selectedBlock?.kind === 'drawing' && !selectedBlock.isCurated && (
+        {selectedBlock?.kind === 'drawing' && (
           <>
             <section className="panel-section">
               <div className="section-head">
@@ -484,22 +344,6 @@ export const RightInspector: React.FC<RightInspectorProps> = ({
                   <span>Draw</span>
                 </button>
               </form>
-
-              {instantMatches.length > 0 && (
-                <div className="instant-match-bar">
-                  <span>Instant match (0s):</span>
-                  {instantMatches.map((m) => (
-                    <button
-                      key={m.id}
-                      type="button"
-                      className="instant-match-btn"
-                      onClick={() => onApplyCuratedMatch(selectedBlock.id, m)}
-                    >
-                      Use {m.label}
-                    </button>
-                  ))}
-                </div>
-              )}
 
               <div className="chip-grid">
                 {DRAWING_IDEAS.slice(0, 8).map((idea) => (

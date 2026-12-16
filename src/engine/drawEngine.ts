@@ -53,19 +53,33 @@ export interface QuantizedMatrix {
 
 export interface MatvecBackend {
   matvec: (W: QuantizedMatrix, x: Float32Array, out?: Float32Array) => Float32Array
+  matvec2: (W: QuantizedMatrix, x0: Float32Array, x1: Float32Array) => [Float32Array, Float32Array]
   row: (W: QuantizedMatrix, i: number) => Float32Array
   fast: boolean
 }
 
 const MATVEC_WASM_B64 =
-  'AGFzbQEAAAABCgFgBn9/f39/fwADAgEABQMBAAEHEwIGbWVtb3J5AgAGbWF0dmVjAAAKoQIBngIDBH8DewF9IAVBeHEhCAJAA0AgBiAETw0B/QwAAAAAAAAAAAAAAAAAAAAAIQr9DAAAAAAAAAAAAAAAAAAAAAAhC0EAIQcCQANAIAcgCE8NASAAIAdq/QEDACEMIAIgB0ECdGohCSAKIAz9pwH9+gEgCf0ABAD95gH95AEhCiALIAz9qAH9+gEgCf0ABBD95gH95AEhCyAHQQhqIQcMAAsLIAogC/3kASEKIAr9HwAgCv0fAZIgCv0fAiAK/R8DkpIhDQJAA0AgByAFTw0BIA0gACAHaiwAALIgAiAHQQJ0aioCAJSSIQ0gB0EBaiEHDAALCyADIAZBAnRqIA0gASAGQQJ0aioCAJQ4AgAgACAFaiEAIAZBAWohBgwACwsL'
+  'AGFzbQEAAAABFQJgBn9/f39/fwBgCH9/f39/f39/AAMDAgABBQMBAAEHHQMGbWVtb3J5AgAGbWF0dmVjAAAHbWF0dmVjMgABCuoFAp4CAwR/A3sBfSAFQXhxIQgCQANAIAYgBE8NAf0MAAAAAAAAAAAAAAAAAAAAACEK/QwAAAAAAAAAAAAAAAAAAAAAIQtBACEHAkADQCAHIAhPDQEgACAHav0BAwAhDCACIAdBAnRqIQkgCiAM/acB/foBIAn9AAQA/eYB/eQBIQogCyAM/agB/foBIAn9AAQQ/eYB/eQBIQsgB0EIaiEHDAALCyAKIAv95AEhCiAK/R8AIAr9HwGSIAr9HwIgCv0fA5KSIQ0CQANAIAcgBU8NASANIAAgB2osAACyIAIgB0ECdGoqAgCUkiENIAdBAWohBwwACwsgAyAGQQJ0aiANIAEgBkECdGoqAgCUOAIAIAAgBWohACAGQQFqIQYMAAsLC8cDAwR/BnsEfSAHQXhxIQoCQANAIAggBk8NAf0MAAAAAAAAAAAAAAAAAAAAACEM/QwAAAAAAAAAAAAAAAAAAAAAIQ39DAAAAAAAAAAAAAAAAAAAAAAhDv0MAAAAAAAAAAAAAAAAAAAAACEPQQAhCQJAA0AgCSAKTw0BIAAgCWr9AQMAIRAgCUECdCELIBD9pwH9+gEhESAMIBEgAiALav0ABAD95gH95AEhDCAOIBEgAyALav0ABAD95gH95AEhDiAQ/agB/foBIREgDSARIAIgC2r9AAQQ/eYB/eQBIQ0gDyARIAMgC2r9AAQQ/eYB/eQBIQ8gCUEIaiEJDAALCyAMIA395AEhDCAM/R8AIAz9HwGSIAz9HwIgDP0fA5KSIRIgDiAP/eQBIQ4gDv0fACAO/R8BkiAO/R8CIA79HwOSkiETAkADQCAJIAdPDQEgACAJaiwAALIhFSAJQQJ0IQsgEiAVIAIgC2oqAgCUkiESIBMgFSADIAtqKgIAlJIhEyAJQQFqIQkMAAsLIAhBAnQhCyABIAtqKgIAIRQgBCALaiASIBSUOAIAIAUgC2ogEyAUlDgCACAAIAdqIQAgCEEBaiEIDAALCws='
 
-const X_OFFSET = 0
-const OUT_OFFSET = 1 << 15
+const X0_OFFSET = 0
+const X1_OFFSET = 16384
+const OUT0_OFFSET = 32768
+const OUT1_OFFSET = 49152
+const MAX_SCRATCH2_FLOATS = 4096
 
 interface WasmSimdExports {
   memory: WebAssembly.Memory
   matvec: (p: number, sp: number, x: number, out: number, r: number, c: number) => void
+  matvec2: (
+    p: number,
+    sp: number,
+    x0: number,
+    x1: number,
+    out0: number,
+    out1: number,
+    r: number,
+    c: number
+  ) => void
 }
 
 function jsMatvec(
@@ -94,10 +108,39 @@ function jsMatvec(
   return out
 }
 
+function jsMatvec2(
+  W: QuantizedMatrix,
+  x0: Float32Array,
+  x1: Float32Array
+): [Float32Array, Float32Array] {
+  return [jsMatvec(W, x0), jsMatvec(W, x1)]
+}
+
+function unpackQ4(packed: Uint8Array, rows: number, cols: number): Int8Array {
+  const out = new Int8Array(rows * cols)
+  const rowBytes = (cols + 1) >> 1
+  for (let i = 0; i < rows; i++) {
+    const srcBase = i * rowBytes
+    const dstBase = i * cols
+    let j = 0
+    for (let b = 0; b < rowBytes; b++) {
+      const byte = packed[srcBase + b]
+      out[dstBase + j] = (byte >> 4) - 8
+      j++
+      if (j < cols) {
+        out[dstBase + j] = (byte & 15) - 8
+        j++
+      }
+    }
+  }
+  return out
+}
+
 export function createJsBackend(): MatvecBackend {
   return {
     fast: false,
     matvec: (W, x, out) => jsMatvec(W, x, out),
+    matvec2: (W, x0, x1) => jsMatvec2(W, x0, x1),
     row: (W, i) => {
       const q = W.q!.subarray(i * W.c, (i + 1) * W.c)
       const out = new Float32Array(W.c)
@@ -130,14 +173,35 @@ export async function createAcceleratedBackend(weights: Record<string, Quantized
       delete W.q
     }
 
+    const runMatvec = (W: QuantizedMatrix, x: Float32Array): Float32Array => {
+      if (W.p === undefined || W.sp === undefined) return jsMatvec(W, x)
+      const f = new Float32Array(simd.memory.buffer)
+      f.set(x, X0_OFFSET >> 2)
+      simd.matvec(W.p, W.sp, X0_OFFSET, OUT0_OFFSET, W.r, W.c)
+      return f.slice(OUT0_OFFSET >> 2, (OUT0_OFFSET >> 2) + W.r)
+    }
+
     return {
       fast: true,
-      matvec: (W, x) => {
-        if (W.p === undefined || W.sp === undefined) return jsMatvec(W, x)
+      matvec: runMatvec,
+      matvec2: (W, x0, x1) => {
+        if (
+          W.p === undefined ||
+          W.sp === undefined ||
+          x0.length > MAX_SCRATCH2_FLOATS ||
+          x1.length > MAX_SCRATCH2_FLOATS ||
+          W.r > MAX_SCRATCH2_FLOATS
+        ) {
+          return [runMatvec(W, x0), runMatvec(W, x1)]
+        }
         const f = new Float32Array(simd.memory.buffer)
-        f.set(x, X_OFFSET)
-        simd.matvec(W.p, W.sp, X_OFFSET, OUT_OFFSET, W.r, W.c)
-        return f.slice(OUT_OFFSET >> 2, (OUT_OFFSET >> 2) + W.r)
+        f.set(x0, X0_OFFSET >> 2)
+        f.set(x1, X1_OFFSET >> 2)
+        simd.matvec2(W.p, W.sp, X0_OFFSET, X1_OFFSET, OUT0_OFFSET, OUT1_OFFSET, W.r, W.c)
+        return [
+          f.slice(OUT0_OFFSET >> 2, (OUT0_OFFSET >> 2) + W.r),
+          f.slice(OUT1_OFFSET >> 2, (OUT1_OFFSET >> 2) + W.r),
+        ]
       },
       row: (W, i) => {
         const q = W.q
@@ -355,6 +419,7 @@ export class Pen {
   n_head = 0
   bands = 0
   grid = 0.02
+  q4_cols?: Record<string, number>
   encoder: ((text: string) => Float32Array) | null = null
 
   w: Record<string, QuantizedMatrix | NumericTypedArray> = {}
@@ -394,8 +459,21 @@ export class Pen {
       throw new Error(`This model uses format ${this.format}, supported up to ${FORMAT}`)
     }
     const w: Record<string, QuantizedMatrix | NumericTypedArray> = (this.w = {})
+    const q4Cols = this.q4_cols ?? {}
     for (const [k, a] of Object.entries(z)) {
       if (['meta', 'merges', 'writers'].includes(k) || k.endsWith('.scale')) continue
+      if (k.endsWith('.q4')) {
+        const base = k.slice(0, -3)
+        const rows = a.shape[0]
+        const cols = q4Cols[base] ?? a.shape[1] * 2
+        w[base] = {
+          q: unpackQ4(a.data as Uint8Array, rows, cols),
+          s: z[base + '.scale'].data as Float32Array,
+          r: rows,
+          c: cols,
+        }
+        continue
+      }
       w[k] =
         a.shape.length === 2
           ? {
@@ -462,6 +540,10 @@ export class Pen {
 
   private mv(W: QuantizedMatrix, x: Float32Array): Float32Array {
     return this.backend.matvec(W, x)
+  }
+
+  private mv2(W: QuantizedMatrix, x0: Float32Array, x1: Float32Array): [Float32Array, Float32Array] {
+    return this.backend.matvec2(W, x0, x1)
   }
 
   private row(W: QuantizedMatrix, i: number): Float32Array {
@@ -614,32 +696,86 @@ export class Pen {
       this.layers.forEach((L, i) => {
         const a0 = residScale[i]
         const b0 = x0Scale[i]
-        xs.forEach((x, s) => {
-          for (let d = 0; d < C; d++) x[d] = a0 * x[d] + b0 * x0[d]
-          const a = rms(x)
-          const kv = this.mv(L['attn.kv'] as QuantizedMatrix, a)
-          const q = headnorm(this.mv(L['attn.q'] as QuantizedMatrix, a), L['attn.q_norm'] as Float32Array, H)
-          const k = headnorm(kv.subarray(0, C), L['attn.k_norm'] as Float32Array, H)
-          rotate(q, cos, sin, H)
-          rotate(k, cos, sin, H)
-          K[i][s].set(k, t * C)
-          V[i][s].set(kv.subarray(C), t * C)
-          add(x, this.mv(L['attn.proj'] as QuantizedMatrix, attend(q, K[i][s], V[i][s], t + 1, H)))
-          const cq = headnorm(
-            this.mv(L['cross_attn.q'] as QuantizedMatrix, rms(x)),
-            L['cross_attn.q_norm'] as Float32Array,
-            H
+        if (S === 2) {
+          const xCond = xs[0]
+          const xUncond = xs[1]
+          for (let d = 0; d < C; d++) {
+            xCond[d] = a0 * xCond[d] + b0 * x0[d]
+            xUncond[d] = a0 * xUncond[d] + b0 * x0[d]
+          }
+          const aCond = rms(xCond)
+          const aUncond = rms(xUncond)
+          const [kv0, kv1] = this.mv2(L['attn.kv'] as QuantizedMatrix, aCond, aUncond)
+          const [q0Raw, q1Raw] = this.mv2(L['attn.q'] as QuantizedMatrix, aCond, aUncond)
+          const qNorm = L['attn.q_norm'] as Float32Array
+          const kNorm = L['attn.k_norm'] as Float32Array
+          const q0 = headnorm(q0Raw, qNorm, H)
+          const q1 = headnorm(q1Raw, qNorm, H)
+          const k0 = headnorm(kv0.subarray(0, C), kNorm, H)
+          const k1 = headnorm(kv1.subarray(0, C), kNorm, H)
+          rotate(q0, cos, sin, H)
+          rotate(k0, cos, sin, H)
+          rotate(q1, cos, sin, H)
+          rotate(k1, cos, sin, H)
+          K[i][0].set(k0, t * C)
+          V[i][0].set(kv0.subarray(C), t * C)
+          K[i][1].set(k1, t * C)
+          V[i][1].set(kv1.subarray(C), t * C)
+          const [ap0, ap1] = this.mv2(
+            L['attn.proj'] as QuantizedMatrix,
+            attend(q0, K[i][0], V[i][0], t + 1, H),
+            attend(q1, K[i][1], V[i][1], t + 1, H)
           )
-          const toldCtx = cross[s][i]
-          add(x, this.mv(L['cross_attn.proj'] as QuantizedMatrix, attend(cq, toldCtx.K, toldCtx.V, toldCtx.n, H)))
-          const h = this.mv(L['fc'] as QuantizedMatrix, rms(x))
-          for (let d = 0; d < h.length; d++) h[d] = Math.max(h[d], 0) ** 2
-          add(x, this.mv(L['fc_out'] as QuantizedMatrix, h))
-        })
+          add(xCond, ap0)
+          add(xUncond, ap1)
+          const [cq0Raw, cq1Raw] = this.mv2(L['cross_attn.q'] as QuantizedMatrix, rms(xCond), rms(xUncond))
+          const cqNorm = L['cross_attn.q_norm'] as Float32Array
+          const cq0 = headnorm(cq0Raw, cqNorm, H)
+          const cq1 = headnorm(cq1Raw, cqNorm, H)
+          const ctx0 = cross[0][i]
+          const ctx1 = cross[1][i]
+          const [cap0, cap1] = this.mv2(
+            L['cross_attn.proj'] as QuantizedMatrix,
+            attend(cq0, ctx0.K, ctx0.V, ctx0.n, H),
+            attend(cq1, ctx1.K, ctx1.V, ctx1.n, H)
+          )
+          add(xCond, cap0)
+          add(xUncond, cap1)
+          const [h0, h1] = this.mv2(L['fc'] as QuantizedMatrix, rms(xCond), rms(xUncond))
+          for (let d = 0; d < h0.length; d++) {
+            h0[d] = Math.max(h0[d], 0) ** 2
+            h1[d] = Math.max(h1[d], 0) ** 2
+          }
+          const [fo0, fo1] = this.mv2(L['fc_out'] as QuantizedMatrix, h0, h1)
+          add(xCond, fo0)
+          add(xUncond, fo1)
+        } else {
+          xs.forEach((x, s) => {
+            for (let d = 0; d < C; d++) x[d] = a0 * x[d] + b0 * x0[d]
+            const a = rms(x)
+            const kv = this.mv(L['attn.kv'] as QuantizedMatrix, a)
+            const q = headnorm(this.mv(L['attn.q'] as QuantizedMatrix, a), L['attn.q_norm'] as Float32Array, H)
+            const k = headnorm(kv.subarray(0, C), L['attn.k_norm'] as Float32Array, H)
+            rotate(q, cos, sin, H)
+            rotate(k, cos, sin, H)
+            K[i][s].set(k, t * C)
+            V[i][s].set(kv.subarray(C), t * C)
+            add(x, this.mv(L['attn.proj'] as QuantizedMatrix, attend(q, K[i][s], V[i][s], t + 1, H)))
+            const cq = headnorm(
+              this.mv(L['cross_attn.q'] as QuantizedMatrix, rms(x)),
+              L['cross_attn.q_norm'] as Float32Array,
+              H
+            )
+            const toldCtx = cross[s][i]
+            add(x, this.mv(L['cross_attn.proj'] as QuantizedMatrix, attend(cq, toldCtx.K, toldCtx.V, toldCtx.n, H)))
+            const h = this.mv(L['fc'] as QuantizedMatrix, rms(x))
+            for (let d = 0; d < h.length; d++) h[d] = Math.max(h[d], 0) ** 2
+            add(x, this.mv(L['fc_out'] as QuantizedMatrix, h))
+          })
+        }
       })
       if (t < given - 1) continue
-      const logp = xs.map((x) => {
-        const l = this.mv(w['head.weight'] as QuantizedMatrix, rms(x))
+      const toLogp = (l: Float32Array) => {
         let top = -Infinity
         let total = 0
         for (let i = 0; i < l.length; i++) {
@@ -649,7 +785,11 @@ export class Pen {
         for (let i = 0; i < l.length; i++) total += Math.exp(l[i] - top)
         const logTotal = Math.log(total)
         return l.map((u) => u - top - logTotal)
-      })
+      }
+      const logp =
+        S === 2
+          ? this.mv2(w['head.weight'] as QuantizedMatrix, rms(xs[0]), rms(xs[1])).map(toLogp)
+          : xs.map((x) => toLogp(this.mv(w['head.weight'] as QuantizedMatrix, rms(x))))
       const baseG = pushed()
       const rampTokens = set.strokes ? Math.max(90, set.strokes * 12) : 200
       const effG =
@@ -970,6 +1110,7 @@ export class Words {
   n_head = 8
   n_layer = 12
   eps = 1e-5
+  q4_cols?: Record<string, number>
   w: Record<string, QuantizedMatrix | Float32Array> = {}
   ids = new Map<string, number>()
   ranks = new Map<string, number>()
@@ -992,8 +1133,21 @@ export class Words {
       vocab: string[]
       merges: string[]
     }
+    const q4Cols = this.q4_cols ?? {}
     for (const [k, a] of Object.entries(z)) {
       if (['meta', 'tokenizer'].includes(k) || k.endsWith('.scale')) continue
+      if (k.endsWith('.q4')) {
+        const base = k.slice(0, -3)
+        const rows = a.shape[0]
+        const cols = q4Cols[base] ?? a.shape[1] * 2
+        w[base] = {
+          q: unpackQ4(a.data as Uint8Array, rows, cols),
+          s: z[base + '.scale'].data as Float32Array,
+          r: rows,
+          c: cols,
+        }
+        continue
+      }
       w[k] =
         a.shape.length === 2
           ? {

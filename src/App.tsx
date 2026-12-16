@@ -7,11 +7,6 @@ import { LetterCanvas } from './components/LetterCanvas'
 import { RightInspector } from './components/RightInspector'
 import { TopBar } from './components/TopBar'
 import {
-  CURATED_DOODLES,
-  curatedStrokesToPoints,
-  type CuratedDoodle,
-} from './data/curatedDoodles'
-import {
   PAPER_TEMPLATES,
   createBlockFromPreset,
   createOccasionBlocks,
@@ -207,7 +202,7 @@ export function App() {
       if (hash.startsWith('#letter=')) {
         const shared = await decodeLetterFromHash(hash)
         if (!cancelled && shared && PAPER_TEMPLATES[shared.t]) {
-          const hydrated = hydrateSharedBlocks(shared, CURATED_DOODLES)
+          const hydrated = hydrateSharedBlocks(shared)
           setTemplateId(shared.t)
           setShowWaxSeal(Boolean(shared.wx))
           setShowStamp(Boolean(shared.st))
@@ -217,7 +212,7 @@ export function App() {
           setIsPaused(true)
           for (const b of hydrated) {
             if (b.kind === 'handwriting') runHandwritingBlock(b)
-            else if (!b.isCurated) runDrawingBlock(b)
+            else runDrawingBlock(b)
           }
           return
         }
@@ -225,7 +220,7 @@ export function App() {
 
       for (const block of blocksRef.current) {
         if (block.kind === 'handwriting') runHandwritingBlock(block)
-        else if (!block.isCurated) runDrawingBlock(block)
+        else runDrawingBlock(block)
       }
     }
 
@@ -284,35 +279,6 @@ export function App() {
     else runDrawingBlock(newBlock)
   }
 
-  const handleDropCuratedDoodle = (doodle: CuratedDoodle, x: number, y: number) => {
-    setIsPaused(false)
-    penEngine.setPaused(false)
-    const newBlock: DrawingBlock = {
-      id: nextBlockId('doodle'),
-      kind: 'drawing',
-      x,
-      y,
-      width: 170,
-      height: 170,
-      prompt: doodle.label.toLowerCase(),
-      source: 'icons',
-      isCurated: true,
-      curatedId: doodle.id,
-      guidance: 2.5,
-      inkDensity: 0,
-      inkColor: template.defaultInk,
-      strokeWidth: 1.9,
-      seed: 0,
-      points: curatedStrokesToPoints(doodle.strokes),
-      candidates: [],
-      selectedCandidateIndex: 0,
-      status: 'done',
-    }
-    setBlocks((prev) => [...prev, newBlock])
-    setSelectedBlockId(newBlock.id)
-    setRedrawBlockNonce((prev) => ({ ...prev, [newBlock.id]: 1 }))
-  }
-
   const findOpenDrawingSpot = (w: number, h: number, tpl: PaperTemplate, list: LetterBlock[]) => {
     const pad = 14
     const boxes = list.map((b) => {
@@ -349,53 +315,6 @@ export function App() {
       }
     }
     return bestSpot
-  }
-
-  const handleAddCuratedDoodle = (doodle: CuratedDoodle) => {
-    const { x, y } = findOpenDrawingSpot(170, 170, template, blocks)
-    handleDropCuratedDoodle(doodle, x, y)
-  }
-
-  const handleConvertCuratedToAi = (blockId: string) => {
-    const target = blocks.find((b) => b.id === blockId)
-    if (!target || target.kind !== 'drawing') return
-    const updated: DrawingBlock = {
-      ...target,
-      isCurated: false,
-      curatedId: undefined,
-      source: 'icons',
-      strokeHint: target.strokeHint ?? 12,
-      seed: Math.floor(Math.random() * 10000),
-      points: null,
-      candidates: [],
-      selectedCandidateIndex: 0,
-      status: 'queued',
-    }
-    setBlocks((prev) => prev.map((b) => (b.id === blockId ? updated : b)))
-    runDrawingBlock(updated)
-  }
-
-  const handleApplyCuratedMatch = (blockId: string, doodle: CuratedDoodle) => {
-    penEngine.cancelBlockJobs(blockId)
-    setIsPaused(false)
-    penEngine.setPaused(false)
-    setBlocks((prev) =>
-      prev.map((b) => {
-        if (b.id !== blockId || b.kind !== 'drawing') return b
-        return {
-          ...b,
-          isCurated: true,
-          curatedId: doodle.id,
-          prompt: doodle.label.toLowerCase(),
-          points: curatedStrokesToPoints(doodle.strokes),
-          candidates: [],
-          selectedCandidateIndex: 0,
-          status: 'done',
-          error: undefined,
-        }
-      })
-    )
-    setRedrawBlockNonce((prev) => ({ ...prev, [blockId]: (prev[blockId] ?? 0) + 1 }))
   }
 
   const handleDeleteBlockRef = useRef<(id: string) => void>(() => {})
@@ -577,6 +496,7 @@ export function App() {
     }
     for (const b of starter) {
       if (b.kind === 'handwriting') runHandwritingBlock(b)
+      else runDrawingBlock(b)
     }
   }
 
@@ -590,6 +510,7 @@ export function App() {
     setIsSharedView(false)
     for (const b of starter) {
       if (b.kind === 'handwriting') runHandwritingBlock(b)
+      else runDrawingBlock(b)
     }
   }
 
@@ -734,7 +655,6 @@ export function App() {
           onToggleWaxSeal={() => setShowWaxSeal((v) => !v)}
           onToggleStamp={() => setShowStamp((v) => !v)}
           onAddPreset={handleAddPreset}
-          onAddCuratedDoodle={handleAddCuratedDoodle}
           onApplyOccasion={handleApplyOccasion}
           onResetSample={handleResetSample}
           onClearLetter={handleClearLetter}
@@ -757,7 +677,6 @@ export function App() {
           onUpdateBlockPosition={handleUpdatePosition}
           onUpdateBlockSize={handleUpdateSize}
           onDropPreset={handleDropPreset}
-          onDropCuratedDoodle={handleDropCuratedDoodle}
           onRedrawBlock={handleRedrawBlock}
           onDuplicateBlock={handleDuplicateBlock}
           onDeleteBlock={handleDeleteBlock}
@@ -774,9 +693,6 @@ export function App() {
           onUpdateHandwriting={handleUpdateHandwriting}
           onUpdateDrawing={handleUpdateDrawing}
           onSelectDrawingCandidate={handleSelectDrawingCandidate}
-          onConvertCuratedToAi={handleConvertCuratedToAi}
-          onApplyCuratedMatch={handleApplyCuratedMatch}
-          onRedrawBlock={handleRedrawBlock}
           onDeleteBlock={handleDeleteBlock}
           onHideAdSlot={() => setShowAdSlot(false)}
         />
