@@ -1,0 +1,5 @@
+# TODO: replace placeholder domain (yourdomain.com) here and in sitemap.xml
+User-agent: *
+Allow: /
+
+Sitemap: https://yourdomain.com/sitemap.xml

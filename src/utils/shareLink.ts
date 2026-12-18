@@ -1,5 +1,42 @@
 import { nextBlockId } from '../data/templates'
-import type { DrawingBlock, HandwritingBlock, HandwritingRole, LetterBlock, PaperTemplateId } from '../types/letter'
+import type {
+  DrawingBlock,
+  FreehandBlock,
+  HandwritingBlock,
+  HandwritingRole,
+  LetterBlock,
+  PaperTemplateId,
+  PenType,
+} from '../types/letter'
+
+const PEN_TYPES: PenType[] = ['gel', 'fountain', 'crayon', 'pencil']
+const asPenType = (v: unknown): PenType | undefined =>
+  PEN_TYPES.includes(v as PenType) ? (v as PenType) : undefined
+const ROLES: HandwritingRole[] = ['date', 'greeting', 'paragraph', 'signature']
+
+/** Hash bodies longer than this are rejected before decoding; inflated JSON is capped at MAX_INFLATED. */
+export const MAX_HASH_BODY = 200_000
+const MAX_INFLATED = 5_000_000
+
+// Untrusted input: required fields must be present, and any field present must have the right type.
+const STR_FIELDS = ['tx', 'p', 'id', 'c', 'wr', 'r', 'sr', 'nb', 'pt']
+const NUM_FIELDS = ['x', 'y', 'w', 'h', 'sc', 'sw', 'tm', 'g', 'in', 'sd']
+const REQUIRED: Record<string, string[]> = {
+  h: ['x', 'y', 'w', 'tx'],
+  c: ['x', 'y', 'w', 'h', 'id'],
+  d: ['x', 'y', 'w', 'h', 'p'],
+  f: ['s'],
+}
+function isValidItem(item: unknown): item is CompactBlock {
+  if (!item || typeof item !== 'object') return false
+  const o = item as Record<string, unknown>
+  const req = typeof o.k === 'string' && Object.hasOwn(REQUIRED, o.k) ? REQUIRED[o.k] : null
+  if (!req || !req.every((f) => o[f] != null)) return false
+  return (
+    STR_FIELDS.every((f) => o[f] == null || typeof o[f] === 'string') &&
+    NUM_FIELDS.every((f) => o[f] == null || Number.isFinite(o[f]))
+  )
+}
 
 type CompactBlock =
   | {
@@ -16,6 +53,8 @@ type CompactBlock =
       sw: number
       nb: 'fountain' | 'monoline'
       sd: number
+      pt?: PenType
+      hd?: 1
     }
   | {
       k: 'c'
@@ -42,6 +81,17 @@ type CompactBlock =
       sw: number
       nb: 'fountain' | 'monoline'
       sd: number
+      pt?: PenType
+      hd?: 1
+    }
+  | {
+      k: 'f'
+      /** strokes: flat x,y pairs, rounded to 0.1px */
+      s: number[][]
+      c: string
+      pt: PenType
+      sw: number
+      hd?: 1
     }
 
 export interface SharedLetterPayload {
@@ -50,6 +100,10 @@ export interface SharedLetterPayload {
   wx: boolean
   st: boolean
   b: CompactBlock[]
+  /** Optional envelope: recipient, sender, seal color id. Untrusted on decode. */
+  to?: string
+  fr?: string
+  sl?: string
 }
 
 function bytesToBase64Url(bytes: Uint8Array): string {
@@ -73,11 +127,29 @@ async function deflateBytes(input: Uint8Array): Promise<Uint8Array> {
   return new Uint8Array(await new Response(stream).arrayBuffer())
 }
 
-async function inflateBytes(input: Uint8Array): Promise<Uint8Array> {
+async function inflateBytes(input: Uint8Array): Promise<Uint8Array | null> {
   const copy = new Uint8Array(input.byteLength)
   copy.set(input)
-  const stream = new Blob([copy]).stream().pipeThrough(new DecompressionStream('deflate-raw'))
-  return new Uint8Array(await new Response(stream).arrayBuffer())
+  const reader = new Blob([copy]).stream().pipeThrough(new DecompressionStream('deflate-raw')).getReader()
+  const chunks: Uint8Array[] = []
+  let total = 0
+  for (;;) {
+    const { done, value } = await reader.read()
+    if (done) break
+    total += value.byteLength
+    if (total > MAX_INFLATED) {
+      void reader.cancel()
+      return null
+    }
+    chunks.push(value)
+  }
+  const out = new Uint8Array(total)
+  let off = 0
+  for (const c of chunks) {
+    out.set(c, off)
+    off += c.byteLength
+  }
+  return out
 }
 
 export function serializeLetterPayload(
@@ -102,6 +174,18 @@ export function serializeLetterPayload(
         sw: b.strokeWidth,
         nb: b.nibStyle ?? 'fountain',
         sd: b.seed,
+        pt: b.penType,
+        hd: b.hidden ? 1 : undefined,
+      }
+    }
+    if (b.kind === 'freehand') {
+      return {
+        k: 'f',
+        s: b.strokes.map((st) => st.map((v) => Math.round(v * 10) / 10)),
+        c: b.inkColor,
+        pt: b.penType,
+        sw: b.strokeWidth,
+        hd: b.hidden ? 1 : undefined,
       }
     }
     return {
@@ -118,6 +202,8 @@ export function serializeLetterPayload(
       sw: b.strokeWidth,
       nb: b.nibStyle ?? 'fountain',
       sd: b.seed,
+      pt: b.penType,
+      hd: b.hidden ? 1 : undefined,
     }
   })
   return { v: 1, t: templateId, wx: showWaxSeal, st: showStamp, b: compactBlocks }
@@ -136,9 +222,11 @@ export async function decodeLetterFromHash(hash: string): Promise<SharedLetterPa
   if (!hash.startsWith('#letter=')) return null
   try {
     const body = hash.slice('#letter='.length)
-    let jsonBytes: Uint8Array
+    if (body.length > MAX_HASH_BODY) return null
+    let jsonBytes: Uint8Array | null
     if (body.startsWith('z.') && typeof DecompressionStream !== 'undefined') {
       jsonBytes = await inflateBytes(base64UrlToBytes(body.slice(2)))
+      if (!jsonBytes) return null
     } else if (body.startsWith('u.')) {
       jsonBytes = base64UrlToBytes(body.slice(2))
     } else {
@@ -154,12 +242,13 @@ export async function decodeLetterFromHash(hash: string): Promise<SharedLetterPa
 
 export function hydrateSharedBlocks(payload: SharedLetterPayload): LetterBlock[] {
   return payload.b
+    .filter(isValidItem)
     .map((item): LetterBlock | null => {
       if (item.k === 'h') {
         const block: HandwritingBlock = {
           id: nextBlockId('write'),
           kind: 'handwriting',
-          role: item.r || 'paragraph',
+          role: ROLES.includes(item.r) ? item.r : 'paragraph',
           x: item.x,
           y: item.y,
           width: item.w,
@@ -170,6 +259,8 @@ export function hydrateSharedBlocks(payload: SharedLetterPayload): LetterBlock[]
           inkColor: item.c || '#1B2B65',
           strokeWidth: item.sw ?? 1.55,
           nibStyle: item.nb ?? 'fountain',
+          penType: asPenType(item.pt),
+          hidden: item.hd === 1 || undefined,
           seed: item.sd ?? 1,
           items: [],
           status: 'idle',
@@ -216,11 +307,31 @@ export function hydrateSharedBlocks(payload: SharedLetterPayload): LetterBlock[]
           inkColor: item.c || '#1B2B65',
           strokeWidth: item.sw ?? 2.0,
           nibStyle: item.nb ?? 'fountain',
+          penType: asPenType(item.pt),
+          hidden: item.hd === 1 || undefined,
           seed: item.sd ?? 1,
           points: null,
           candidates: [],
           selectedCandidateIndex: 0,
           status: 'idle',
+        }
+        return block
+      }
+      if (item.k === 'f') {
+        // Untrusted input: keep only arrays of finite numbers with at least one x,y pair.
+        const strokes = (Array.isArray(item.s) ? item.s : [])
+          .filter((st): st is number[] => Array.isArray(st) && st.every(Number.isFinite))
+          .map((st) => st.slice(0, st.length - (st.length % 2)))
+          .filter((st) => st.length >= 2)
+        if (!strokes.length) return null
+        const block: FreehandBlock = {
+          id: nextBlockId('pen'),
+          kind: 'freehand',
+          strokes,
+          inkColor: item.c || '#1B2B65',
+          penType: asPenType(item.pt) ?? 'gel',
+          strokeWidth: item.sw ?? 2,
+          hidden: item.hd === 1 || undefined,
         }
         return block
       }

@@ -1,0 +1,171 @@
+/*
+ * canvas.css — LetterCanvas: desk stage, paper, tool cursors, selection box/handles, status. See src/REVAMP_CONTRACT.md.
+ * Placement inside the dotted workspace lives in shell.css (`.studio-workspace > .desk-stage`).
+ */
+
+.desk-stage {
+  padding: 26px 24px 36px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  min-width: 0;
+}
+
+.paper-frame {
+  /* Fit the paper inside the first viewport: stage height minus top pills (76px), block toolbar + dock (150px). */
+  width: min(100%, calc((var(--stage-h, 100vh) - 226px) * var(--paper-aspect, 0.77)));
+  position: relative;
+}
+
+/* Paper: pans/zooms with the page in select mode; drawing tools take every touch. */
+.letter-svg {
+  display: block;
+  width: 100%;
+  height: auto;
+  border-radius: 2px;
+  box-shadow: var(--shadow-paper);
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
+  touch-action: pan-x pan-y pinch-zoom;
+  transition: box-shadow 0.15s ease-out;
+}
+
+.letter-svg[data-tool='pen'],
+.letter-svg[data-tool='eraser'] {
+  touch-action: none;
+}
+
+.letter-svg[data-tool='pen'] {
+  cursor: crosshair;
+}
+
+/* The eraser's SVG ring is the cursor, so it matches the real erase radius at any zoom. */
+.letter-svg[data-tool='eraser'] {
+  cursor: none;
+}
+
+.letter-svg[data-tool='text'] {
+  cursor: text;
+}
+
+.letter-svg[data-tool='doodle'] {
+  cursor: copy;
+}
+
+.letter-svg.is-drop-target {
+  box-shadow: 0 0 0 3px var(--color-primary-soft), 0 0 0 4px var(--color-primary), var(--shadow-paper);
+}
+
+/* Block hit box doubles as the selection rectangle. */
+.block-hit {
+  stroke: transparent;
+  stroke-width: 1.5;
+  cursor: grab;
+  touch-action: none;
+}
+
+.block-hit:active {
+  cursor: grabbing;
+}
+
+.letter-svg[data-tool='select'] .block-hit:hover {
+  stroke: var(--color-primary);
+  stroke-opacity: 0.35;
+}
+
+.block-hit.is-selected,
+.letter-svg[data-tool='select'] .block-hit.is-selected:hover {
+  stroke: var(--color-primary);
+  stroke-opacity: 1;
+}
+
+.block-handle {
+  fill: var(--color-bg);
+  stroke: var(--color-primary);
+  stroke-width: 1.5;
+  touch-action: none;
+}
+
+.eraser-cursor {
+  fill: var(--color-bg);
+  fill-opacity: 0.35;
+  stroke: var(--color-ink);
+  stroke-opacity: 0.55;
+  stroke-width: 1;
+}
+
+/* Floating action bar under the selected block */
+.selection-bar {
+  margin-top: 12px;
+  padding: 6px 6px 6px 12px;
+  background: var(--color-bg);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-lg);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+  box-shadow: var(--shadow-float);
+}
+
+.selection-label {
+  font-size: var(--text-sm);
+  font-weight: 600;
+  color: var(--color-ink);
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.selection-actions {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.mini-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 5px 9px;
+  border-radius: var(--radius-sm);
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--color-ink);
+  font-size: var(--text-xs);
+  font-weight: 500;
+  cursor: pointer;
+  transition: background 0.12s ease-out, color 0.12s ease-out;
+}
+
+.mini-btn svg {
+  color: var(--color-muted);
+}
+
+.mini-btn:hover {
+  background: var(--color-panel);
+}
+
+.mini-btn.is-danger:hover svg {
+  color: inherit;
+}
+
+.mini-btn:focus-visible {
+  outline: 2px solid var(--color-primary);
+  outline-offset: 1px;
+}
+
+.canvas-status {
+  margin-top: 12px;
+  width: 100%;
+  max-width: 690px;
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+  font-size: var(--text-xs);
+  color: var(--color-muted);
+}

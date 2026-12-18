@@ -64,13 +64,19 @@ async function renderSvgToCanvas(
   }
 }
 
+/** Raster scale for a requested long edge in pixels; 2.5x when none is given. */
+function exportScale(width: number, height: number, longEdgePx?: number): number {
+  return longEdgePx ? longEdgePx / Math.max(width, height) : 2.5
+}
+
 export async function exportLetterAsPng(
   svgEl: SVGSVGElement,
   width: number,
   height: number,
-  filename = 'drawgpt.png'
+  filename = 'drawgpt.png',
+  longEdgePx?: number
 ): Promise<void> {
-  const canvas = await renderSvgToCanvas(svgEl, width, height, 2.5)
+  const canvas = await renderSvgToCanvas(svgEl, width, height, exportScale(width, height, longEdgePx))
   const blob = await new Promise<Blob>((resolve, reject) => {
     canvas.toBlob((b) => (b ? resolve(b) : reject(new Error('PNG encoding failed'))), 'image/png')
   })
@@ -82,9 +88,10 @@ export async function exportLetterAsPdf(
   width: number,
   height: number,
   orientation: 'portrait' | 'landscape',
-  filename = 'drawgpt.pdf'
+  filename = 'drawgpt.pdf',
+  longEdgePx?: number
 ): Promise<void> {
-  const canvas = await renderSvgToCanvas(svgEl, width, height, 2.5)
+  const canvas = await renderSvgToCanvas(svgEl, width, height, exportScale(width, height, longEdgePx))
   const dataUrl = canvas.toDataURL('image/png')
 
   const doc = new jsPDF({

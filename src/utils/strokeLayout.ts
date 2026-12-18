@@ -7,6 +7,13 @@ const TOP_OFFSET_UNITS = 0.36
 
 export type StrokePolyline = Array<[number, number]>
 
+/** Freehand strokes are stored flat ([x0,y0,x1,y1,…]); this pairs them up. */
+export function flatToPolyline(flat: number[]): StrokePolyline {
+  const out: StrokePolyline = []
+  for (let i = 0; i + 1 < flat.length; i += 2) out.push([flat[i], flat[i + 1]])
+  return out
+}
+
 export interface LayoutResult {
   strokes: StrokePolyline[]
   height: number

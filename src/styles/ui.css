@@ -1,0 +1,353 @@
+/*
+ * UI primitives (src/components/ui/*). Ported from the Doop components Button, Chip, Swatch,
+ * ToolButton and the "C: Canvas studio" floating panel. Owned by the foundation; extend, don't fork.
+ */
+
+/* Button */
+.ui-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  height: 34px;
+  padding: 0 14px;
+  border: 0;
+  border-radius: var(--radius-md);
+  font: 600 var(--text-sm) / 1 var(--font-sans);
+  white-space: nowrap;
+  cursor: pointer;
+  background: var(--color-primary);
+  color: #fff;
+  transition: background-color 120ms ease-out, filter 120ms ease-out;
+}
+.ui-btn[data-size='sm'] {
+  height: 26px;
+  padding: 0 9px;
+  border-radius: var(--radius-sm);
+  font-size: var(--text-xs);
+}
+.ui-btn-icon {
+  display: inline-flex;
+}
+.ui-btn[data-tone='primary']:hover:not(:disabled) {
+  filter: brightness(0.95);
+}
+.ui-btn[data-tone='dark'] {
+  background: var(--color-ink);
+}
+.ui-btn[data-tone='dark']:hover:not(:disabled) {
+  background: #000;
+}
+.ui-btn[data-tone='ghost'] {
+  background: transparent;
+  color: var(--color-ink);
+  font-weight: 500;
+  padding: 0 8px;
+}
+.ui-btn[data-tone='ghost']:hover:not(:disabled) {
+  background: var(--color-panel);
+}
+.ui-btn:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+/* Chip + ChipTrack */
+/* Motion inspired by Motion Brew pill-tabs (MIT, (c) 2026 Md Eftakher) https://motion-brew.com/components/pill-tabs */
+.ui-chip-track {
+  position: relative;
+  display: inline-flex;
+  gap: 2px;
+  padding: 3px;
+  background: var(--color-panel);
+  border-radius: 999px;
+  --chip-glide: 300ms cubic-bezier(0.22, 1, 0.36, 1);
+  --chip-lag: 70ms;
+}
+/* The one white pill under the active chip; ChipTrack sets its box. Edges move separately = rubber stretch. */
+.ui-chip-pill {
+  position: absolute;
+  z-index: 0;
+  pointer-events: none;
+  background: var(--color-bg);
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.1), 0 0 0 0.5px rgba(0, 0, 0, 0.06);
+  opacity: 0;
+  transition: left var(--chip-glide), right var(--chip-glide), top var(--chip-glide), height var(--chip-glide);
+}
+.ui-chip-track[data-dir='right'] .ui-chip-pill {
+  transition-delay: var(--chip-lag), 0ms, 0ms, 0ms;
+}
+.ui-chip-track[data-dir='left'] .ui-chip-pill {
+  transition-delay: 0ms, var(--chip-lag), 0ms, 0ms;
+}
+.ui-chip {
+  position: relative;
+  z-index: 1;
+  display: inline-flex;
+  align-items: center;
+  height: 24px;
+  padding: 0 10px;
+  border: 0;
+  border-radius: 999px;
+  font: 500 var(--text-xs) / 1 var(--font-sans);
+  color: var(--color-muted);
+  white-space: nowrap;
+  background: transparent;
+  cursor: pointer;
+  transition: color 120ms ease-out, background-color 120ms ease-out;
+}
+.ui-chip:hover {
+  color: var(--color-ink);
+}
+.ui-chip[data-state='active'] {
+  color: var(--color-ink);
+}
+
+/* Swatch */
+.ui-swatch {
+  display: block;
+  width: 22px;
+  height: 22px;
+  padding: 0;
+  border: 0;
+  border-radius: 999px;
+  background: var(--color-ink-navy);
+  cursor: pointer;
+}
+.ui-swatch[data-ink='gold'] {
+  background: linear-gradient(135deg, #e9c46a, var(--color-ink-gold) 55%, #f3e1a5);
+}
+.ui-swatch[data-ink='custom'] {
+  background: conic-gradient(
+    var(--color-ink-orange),
+    var(--color-ink-pink),
+    var(--color-ink-purple),
+    var(--color-ink-blue),
+    var(--color-ink-teal),
+    var(--color-ink-green),
+    #e9c46a,
+    var(--color-ink-orange)
+  );
+}
+.ui-swatch[data-state='selected'] {
+  box-shadow: 0 0 0 2px var(--color-bg), 0 0 0 3.5px var(--color-primary);
+}
+
+/* ToolButton */
+.ui-tool {
+  width: 40px;
+  height: 40px;
+  padding: 0;
+  border: 0;
+  border-radius: 9px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--color-muted);
+  background: transparent;
+  cursor: pointer;
+  transition: color 120ms ease-out, background-color 120ms ease-out;
+}
+.ui-tool:hover {
+  background: rgba(0, 0, 0, 0.04);
+  color: var(--color-ink);
+}
+.ui-tool[data-state='active'] {
+  background: var(--color-bg);
+  color: var(--color-ink);
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.1), 0 0 0 0.5px rgba(0, 0, 0, 0.06);
+}
+
+/* Panel */
+.ui-panel {
+  display: flex;
+  flex-direction: column;
+  background: var(--color-bg);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-lg);
+  box-shadow: 0 4px 14px rgba(29, 29, 32, 0.05);
+  color: var(--color-ink);
+  font-family: var(--font-sans);
+}
+.ui-panel-section {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 14px;
+}
+.ui-panel-section + .ui-panel-section {
+  border-top: 1px solid var(--color-border);
+}
+.ui-panel-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.ui-panel-title {
+  margin: 0;
+  font-size: var(--text-sm);
+  font-weight: 600;
+}
+.ui-panel-aside {
+  font-size: var(--text-xs);
+  color: var(--color-muted);
+}
+
+/* Shared focus ring for every primitive */
+.ui-btn:focus-visible,
+.ui-chip:focus-visible,
+.ui-swatch:focus-visible,
+.ui-tool:focus-visible {
+  outline: 2px solid var(--color-primary);
+  outline-offset: 2px;
+}
+@media (prefers-reduced-motion: reduce) {
+  .ui-btn,
+  .ui-chip,
+  .ui-tool,
+  .ui-chip-pill {
+    transition: none;
+  }
+}
+
+/* ---------- Toasts ---------- */
+/* Motion inspired by Motion Brew toast-stack (MIT, (c) 2026 Md Eftakher) https://motion-brew.com/components/toast-stack */
+.ui-toasts {
+  position: fixed;
+  z-index: 90; /* above dialogs (80) so "Downloaded" shows over the Download dialog */
+  left: 50%;
+  bottom: 156px; /* above the tool dock (≈72px) and the playback bar that sits on it (≈136px) */
+  translate: -50% 0;
+  width: min(360px, calc(100vw - 24px));
+  height: 0;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  pointer-events: none;
+}
+.ui-toast {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  z-index: calc(10 - var(--i));
+  display: flex;
+  justify-content: center;
+  /* Newest in front; older ones step back, up and quieter. */
+  transform: translateY(calc(var(--i) * -10px)) scale(calc(1 - var(--i) * 0.05));
+  transform-origin: 50% 0%;
+  opacity: calc(1 - var(--i) * 0.25);
+  transition: transform 320ms cubic-bezier(0.22, 1, 0.36, 1), opacity 320ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+.ui-toast-card {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  max-width: 100%;
+  padding: 8px 14px 8px 8px;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-lg);
+  background: var(--color-bg);
+  box-shadow: 0 1px 2px rgba(29, 29, 32, 0.04), 0 12px 32px -12px rgba(29, 29, 32, 0.22);
+  font: 500 var(--text-sm) / 1.35 var(--font-sans);
+  color: var(--color-ink);
+  text-align: left;
+  cursor: grab;
+  touch-action: pan-y;
+  user-select: none;
+  pointer-events: auto;
+  transform: translateX(var(--dx, 0px)) rotate(calc(var(--dx, 0px) / 40px * 1deg));
+  opacity: var(--fade, 1);
+  animation: ui-toast-in 380ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+.ui-toast-card[data-dragging] {
+  cursor: grabbing;
+}
+.ui-toast-card:not([data-dragging]) {
+  transition: transform 260ms cubic-bezier(0.22, 1, 0.36, 1), opacity 260ms ease-out;
+}
+.ui-toast-card:focus-visible {
+  outline: 2px solid var(--color-primary);
+  outline-offset: 2px;
+}
+.ui-toast:not(:first-child) .ui-toast-card {
+  pointer-events: none;
+}
+.ui-toast[data-leaving] .ui-toast-card {
+  animation: ui-toast-out 200ms cubic-bezier(0.4, 0, 1, 1) forwards;
+}
+.ui-toast-icon {
+  flex: none;
+  width: 28px;
+  height: 28px;
+  display: grid;
+  place-items: center;
+  border-radius: 999px;
+  background: var(--color-success-soft);
+  color: var(--color-success);
+}
+.ui-toast[data-tone='error'] .ui-toast-icon {
+  background: color-mix(in srgb, var(--color-ink-red) 10%, var(--color-bg));
+  color: var(--color-ink-red);
+}
+/* The check draws itself as the toast lands. */
+.ui-toast[data-tone='success'] .ui-toast-icon path {
+  stroke-dasharray: 24;
+  stroke-dashoffset: 24;
+  animation: ui-draw 360ms cubic-bezier(0.22, 1, 0.36, 1) 140ms forwards;
+}
+@keyframes ui-toast-in {
+  from {
+    opacity: 0;
+    transform: translateY(40px) scale(0.92);
+    filter: blur(6px);
+  }
+}
+@keyframes ui-toast-out {
+  to {
+    opacity: 0;
+    transform: translateX(var(--dx, 0px)) translateY(8px) scale(0.92);
+    filter: blur(4px);
+  }
+}
+@keyframes ui-draw {
+  to {
+    stroke-dashoffset: 0;
+  }
+}
+/* Phones: stack sits on top of the bottom sheet (vars set on .app-shell in mobile.css). */
+@media (max-width: 767px) {
+  .ui-toasts {
+    bottom: calc(var(--m-bar, 72px) + var(--sheet-h, 154px) + 12px);
+    transition: bottom 260ms var(--sheet-ease, ease-out);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .ui-toasts,
+  .ui-toast,
+  .ui-toast-card,
+  .ui-toast-card:not([data-dragging]) {
+    transition: none;
+  }
+  .ui-toast-card {
+    animation: ui-fade-in 160ms ease-out;
+  }
+  .ui-toast[data-leaving] .ui-toast-card {
+    animation: ui-fade-out 160ms ease-out forwards;
+  }
+  .ui-toast[data-tone='success'] .ui-toast-icon path {
+    animation: none;
+    stroke-dashoffset: 0;
+  }
+}
+@keyframes ui-fade-in {
+  from {
+    opacity: 0;
+  }
+}
+@keyframes ui-fade-out {
+  to {
+    opacity: 0;
+  }
+}

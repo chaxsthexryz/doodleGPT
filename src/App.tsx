@@ -1,12 +1,25 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
+import { AdSlot } from './components/AdSlot'
+import { CookieBanner } from './components/CookieBanner'
 import { CustomModelModal } from './components/CustomModelModal'
+import { DownloadDialog, type DownloadOptions } from './components/DownloadDialog'
 import { EnvelopeModal } from './components/EnvelopeModal'
+import { FirstVisitTips } from './components/FirstVisitTips'
 import { GuideSection } from './components/GuideSection'
 import { LeftPalette } from './components/LeftPalette'
 import { LetterCanvas } from './components/LetterCanvas'
+import { LoadingCard } from './components/LoadingCard'
+import { PlaybackBar } from './components/PlaybackBar'
+import { RecipientView } from './components/RecipientView'
 import { RightInspector } from './components/RightInspector'
+import { MobileSheet } from './components/MobileSheet'
+import { SEAL_COLORS, ShareDialog, type ShareEnvelope } from './components/ShareDialog'
+import { ToolDock } from './components/ToolDock'
 import { TopBar } from './components/TopBar'
+import { ToastStack, toast } from './components/ui/Toast'
 import {
+  INK_PRESETS,
+  PALETTE_PRESETS,
   PAPER_TEMPLATES,
   createBlockFromPreset,
   createOccasionBlocks,
@@ -17,23 +30,39 @@ import {
 } from './data/templates'
 import { penEngine, type EngineSnapshot } from './engine/engineClient'
 import type {
+  FreehandBlock,
   DrawingBlock,
+  EditorTool,
   HandwritingBlock,
   LetterBlock,
   PaperTemplate,
   PaperTemplateId,
+  PenType,
   PlaybackSpeed,
 } from './types/letter'
 import { exportLetterAsPdf, exportLetterAsPng, exportLetterAsSvg } from './utils/exportLetter'
 import { exportLetterAsVideo } from './utils/exportVideo'
+import { addFreehandStroke, eraseFreehandAt } from './utils/freehand'
 import {
   decodeLetterFromHash,
   encodeLetterToHash,
   hydrateSharedBlocks,
   serializeLetterPayload,
+  type SharedLetterPayload,
 } from './utils/shareLink'
 
-export function App() {
+export /** Share links are untrusted: keep only short strings and a known seal id. */
+function readEnvelope(p: SharedLetterPayload): ShareEnvelope | null {
+  const clean = (v: unknown) => (typeof v === 'string' ? v.slice(0, 40) : '')
+  const to = clean(p.to)
+  const from = clean(p.fr)
+  const seal = SEAL_COLORS.find((s) => s.id === p.sl)?.id ?? 'red'
+  return to || from || p.sl ? { to, from, seal } : null
+}
+
+const sealHex = (env: ShareEnvelope | null) => (env ? SEAL_COLORS.find((s) => s.id === env.seal)?.color : undefined)
+
+function App() {
   const [engine, setEngine] = useState<EngineSnapshot>(() => penEngine.getSnapshot())
   const [templateId, setTemplateId] = useState<PaperTemplateId>('cream-cotton')
   const [showWaxSeal, setShowWaxSeal] = useState(true)
@@ -52,8 +81,14 @@ export function App() {
   const [shareCopied, setShareCopied] = useState(false)
   const [envelopeOpen, setEnvelopeOpen] = useState(false)
   const [isSharedView, setIsSharedView] = useState(false)
+  const [envelopeInfo, setEnvelopeInfo] = useState<ShareEnvelope | null>(null)
   const [replayAllNonce, setReplayAllNonce] = useState(0)
   const [redrawBlockNonce, setRedrawBlockNonce] = useState<Record<string, number>>({})
+  const [tool, setTool] = useState<EditorTool>('select')
+  const [activePenType, setActivePenType] = useState<PenType>('gel')
+  const [activeInk, setActiveInk] = useState(INK_PRESETS[0].color)
+  const [downloadOpen, setDownloadOpen] = useState(false)
+  const [shareOpen, setShareOpen] = useState(false)
 
   const svgRef = useRef<SVGSVGElement>(null)
   const editorInputRef = useRef<HTMLTextAreaElement | HTMLInputElement>(null)
@@ -192,6 +227,15 @@ export function App() {
     })
   }, [])
 
+  /** Starts model generation for a block; freehand blocks have nothing to generate. */
+  const runBlock = useCallback(
+    (b: LetterBlock) => {
+      if (b.kind === 'handwriting') runHandwritingBlock(b)
+      else if (b.kind === 'drawing') runDrawingBlock(b)
+    },
+    [runDrawingBlock, runHandwritingBlock]
+  )
+
   // Subscribe to engine & auto-synthesize initial starter letter (or hydrate shared #letter= link)
   useEffect(() => {
     const unsub = penEngine.subscribe(setEngine)
@@ -200,28 +244,27 @@ export function App() {
     const init = async () => {
       const hash = window.location.hash
       if (hash.startsWith('#letter=')) {
-        const shared = await decodeLetterFromHash(hash)
-        if (!cancelled && shared && PAPER_TEMPLATES[shared.t]) {
-          const hydrated = hydrateSharedBlocks(shared)
-          setTemplateId(shared.t)
-          setShowWaxSeal(Boolean(shared.wx))
-          setShowStamp(Boolean(shared.st))
-          setBlocks(hydrated)
-          setIsSharedView(true)
-          setEnvelopeOpen(true)
-          setIsPaused(true)
-          for (const b of hydrated) {
-            if (b.kind === 'handwriting') runHandwritingBlock(b)
-            else runDrawingBlock(b)
+        try {
+          const shared = await decodeLetterFromHash(hash)
+          if (!cancelled && shared && typeof shared.t === 'string' && Object.hasOwn(PAPER_TEMPLATES, shared.t)) {
+            const hydrated = hydrateSharedBlocks(shared)
+            setTemplateId(shared.t)
+            setShowWaxSeal(Boolean(shared.wx))
+            setShowStamp(Boolean(shared.st))
+            setBlocks(hydrated)
+            setIsSharedView(true)
+            setEnvelopeInfo(readEnvelope(shared))
+            setEnvelopeOpen(true)
+            setIsPaused(true)
+            hydrated.forEach(runBlock)
+            return
           }
-          return
+        } catch {
+          // Malformed shared link: fall through to the normal starter letter.
         }
       }
 
-      for (const block of blocksRef.current) {
-        if (block.kind === 'handwriting') runHandwritingBlock(block)
-        else runDrawingBlock(block)
-      }
+      blocksRef.current.forEach(runBlock)
     }
 
     void init()
@@ -230,7 +273,7 @@ export function App() {
       unsub()
       Object.values(debounceTimersRef.current).forEach((t) => window.clearTimeout(t))
     }
-  }, [runDrawingBlock, runHandwritingBlock])
+  }, [runBlock])
 
   const handleTogglePause = () => {
     const next = !isPaused
@@ -258,6 +301,7 @@ export function App() {
     setShowStamp(Boolean(nextTpl.supportsStamp && nextId === 'postcard-airmail'))
     setBlocks((prev) =>
       prev.map((b) => {
+        if (b.kind === 'freehand') return b
         const nextInk = b.inkColor === prevTpl.defaultInk ? nextTpl.defaultInk : b.inkColor
         const clampedX = Math.max(24, Math.min(nextTpl.width - 140, b.x))
         const clampedY = Math.max(24, Math.min(nextTpl.height - 80, b.y))
@@ -275,13 +319,13 @@ export function App() {
     const newBlock = createBlockFromPreset(preset, x, y, template.defaultInk, activeWriter)
     setBlocks((prev) => [...prev, newBlock])
     setSelectedBlockId(newBlock.id)
-    if (newBlock.kind === 'handwriting') runHandwritingBlock(newBlock)
-    else runDrawingBlock(newBlock)
+    runBlock(newBlock)
   }
 
   const findOpenDrawingSpot = (w: number, h: number, tpl: PaperTemplate, list: LetterBlock[]) => {
     const pad = 14
-    const boxes = list.map((b) => {
+    const boxes = list.flatMap((b) => {
+      if (b.kind === 'freehand') return []
       if (b.kind === 'drawing') {
         return { x1: b.x - pad, y1: b.y - pad, x2: b.x + b.width + pad, y2: b.y + b.height + pad }
       }
@@ -323,6 +367,9 @@ export function App() {
     const onKeyDown = (e: KeyboardEvent) => {
       const tag = (document.activeElement?.tagName || '').toLowerCase()
       if (tag === 'input' || tag === 'textarea' || tag === 'select') return
+      // Keys belong to an open dialog, not the canvas behind it.
+      if ((e.target as Element | null)?.closest?.('[role="dialog"], dialog')) return
+      if (document.querySelector('[role="dialog"][aria-modal="true"], dialog[open]')) return
       if (e.key === 'Escape' && selectedBlockId) {
         setSelectedBlockId(null)
       } else if ((e.key === 'Delete' || e.key === 'Backspace') && selectedBlockId) {
@@ -336,6 +383,7 @@ export function App() {
 
   const handleAddPreset = (preset: PalettePreset) => {
     const maxBottom = blocks.reduce((maxY, b) => {
+      if (b.kind === 'freehand') return maxY
       const approxH =
         b.kind === 'drawing'
           ? b.height
@@ -378,6 +426,12 @@ export function App() {
   const handleDuplicateBlock = (id: string) => {
     const orig = blocks.find((b) => b.id === id)
     if (!orig) return
+    if (orig.kind === 'freehand') {
+      const copy: LetterBlock = { ...orig, id: nextBlockId('pen'), strokes: orig.strokes.map((st) => [...st]) }
+      setBlocks((prev) => [...prev, copy])
+      setSelectedBlockId(copy.id)
+      return
+    }
     const copy: LetterBlock =
       orig.kind === 'handwriting'
         ? {
@@ -413,13 +467,13 @@ export function App() {
   handleDeleteBlockRef.current = handleDeleteBlock
 
   const handleUpdatePosition = useCallback((id: string, x: number, y: number) => {
-    setBlocks((prev) => prev.map((b) => (b.id === id ? { ...b, x, y } : b)))
+    setBlocks((prev) => prev.map((b) => (b.id === id && b.kind !== 'freehand' ? { ...b, x, y } : b)))
   }, [])
 
   const handleUpdateSize = useCallback((id: string, width: number, height?: number) => {
     setBlocks((prev) =>
       prev.map((b) => {
-        if (b.id !== id) return b
+        if (b.id !== id || b.kind === 'freehand') return b
         if (b.kind === 'drawing' && height !== undefined) {
           return { ...b, width, height }
         }
@@ -494,10 +548,7 @@ export function App() {
     if (window.location.hash.startsWith('#letter=')) {
       window.history.replaceState(null, '', window.location.pathname + window.location.search)
     }
-    for (const b of starter) {
-      if (b.kind === 'handwriting') runHandwritingBlock(b)
-      else runDrawingBlock(b)
-    }
+    starter.forEach(runBlock)
   }
 
   const handleApplyOccasion = (occasion: OccasionId) => {
@@ -508,10 +559,7 @@ export function App() {
     setBlocks(starter)
     setSelectedBlockId(null)
     setIsSharedView(false)
-    for (const b of starter) {
-      if (b.kind === 'handwriting') runHandwritingBlock(b)
-      else runDrawingBlock(b)
-    }
+    starter.forEach(runBlock)
   }
 
   const handleClearLetter = () => {
@@ -537,63 +585,144 @@ export function App() {
     }
   }
 
-  const handleExportPng = async () => {
-    if (!svgRef.current) return
-    setExporting('png')
-    try {
-      await exportLetterAsPng(svgRef.current, template.width, template.height, `drawgpt-${template.id}.png`)
-    } finally {
-      setExporting(null)
+  const handleSetTool = (next: EditorTool) => setTool(next)
+
+  const handleAddFreehandStroke = (points: number[]) => {
+    setBlocks((prev) => addFreehandStroke(prev, points, activeInk, activePenType))
+  }
+
+  const handleEraseAt = (x: number, y: number, radius: number) => {
+    setBlocks((prev) => eraseFreehandAt(prev, x, y, radius))
+  }
+
+  const handleCreateTextAt = (x: number, y: number) => {
+    const preset = PALETTE_PRESETS.find((p) => p.role === 'paragraph')
+    if (!preset) return
+    const w = Math.min(preset.defaultWidth, template.width - 48)
+    const cx = Math.round(Math.max(24, Math.min(template.width - w - 24, x)))
+    const cy = Math.round(Math.max(24, Math.min(template.height - 80, y)))
+    handleDropPreset({ ...preset, defaultWidth: w }, cx, cy)
+    setTool('select')
+  }
+
+  /** Doodle tool: drop the AI-drawing preset centred on the click, then hand back to Select so the prompt is editable. */
+  const handleCreateDoodleAt = (x: number, y: number) => {
+    const preset = PALETTE_PRESETS.find((p) => p.kind === 'drawing')
+    if (!preset) return
+    const h = preset.defaultHeight ?? 200
+    const cx = Math.round(Math.max(24, Math.min(template.width - preset.defaultWidth - 24, x - preset.defaultWidth / 2)))
+    const cy = Math.round(Math.max(24, Math.min(template.height - h - 24, y - h / 2)))
+    handleDropPreset(preset, cx, cy)
+    setTool('select')
+  }
+
+  const handleUpdateFreehand = (id: string, patch: Partial<Pick<FreehandBlock, 'inkColor' | 'strokeWidth'>>) =>
+    setBlocks((prev) => prev.map((b) => (b.id === id && b.kind === 'freehand' ? { ...b, ...patch } : b)))
+
+  /** 'up' moves a layer one step toward the front (later in `blocks`, drawn on top). */
+  const handleReorderLayer = (id: string, dir: 'up' | 'down') => {
+    setBlocks((prev) => {
+      const i = prev.findIndex((b) => b.id === id)
+      const j = dir === 'up' ? i + 1 : i - 1
+      if (i < 0 || j < 0 || j >= prev.length) return prev
+      const next = [...prev]
+      ;[next[i], next[j]] = [next[j], next[i]]
+      return next
+    })
+  }
+
+  const handleToggleLayerVisible = (id: string) => {
+    setBlocks((prev) => prev.map((b) => (b.id === id ? { ...b, hidden: !b.hidden } : b)))
+  }
+
+  /** id=null sets the pen for new strokes; otherwise restyles that block (nibStyle kept in sync). */
+  const handleSetPenType = (id: string | null, penType: PenType) => {
+    if (id === null) {
+      setActivePenType(penType)
+      return
     }
-  }
-
-  const handleExportPdf = async () => {
-    if (!svgRef.current) return
-    setExporting('pdf')
-    try {
-      await exportLetterAsPdf(
-        svgRef.current,
-        template.width,
-        template.height,
-        template.orientation,
-        `drawgpt-${template.id}.pdf`
-      )
-    } finally {
-      setExporting(null)
-    }
-  }
-
-  const handleExportSvg = () => {
-    if (!svgRef.current) return
-    exportLetterAsSvg(svgRef.current, template.width, template.height, `drawgpt-${template.id}.svg`)
-  }
-
-  const handleExportVideo = async () => {
-    if (!svgRef.current) return
-    setExporting('video')
-    setVideoProgress(0)
-    try {
-      await exportLetterAsVideo({
-        svgEl: svgRef.current,
-        template,
-        blocks,
-        onProgress: (pct) => setVideoProgress(pct),
+    const nibStyle = penType === 'fountain' ? 'fountain' : 'monoline'
+    setBlocks((prev) =>
+      prev.map((b) => {
+        if (b.id !== id) return b
+        return b.kind === 'freehand' ? { ...b, penType } : { ...b, penType, nibStyle }
       })
-    } finally {
-      setExporting(null)
-      setVideoProgress(null)
+    )
+  }
+
+  /** Runs an export with the live SVG, then toasts the result. Rethrows so DownloadDialog can roll back. */
+  const exportWithToast = async (name: string, job: (svg: SVGSVGElement) => void | Promise<void>) => {
+    try {
+      if (!svgRef.current) throw new Error('Letter not ready')
+      await job(svgRef.current)
+      toast(`Downloaded ${name}`)
+    } catch (err) {
+      toast(`Couldn't save the ${name}. Try again.`, 'error')
+      throw err
     }
   }
 
-  const handleCopyShareLink = async () => {
-    const payload = serializeLetterPayload(templateId, showWaxSeal, showStamp, blocks)
+  const handleExportPng = (opts?: DownloadOptions) =>
+    exportWithToast('PNG', async (svg) => {
+      setExporting('png')
+      try {
+        await exportLetterAsPng(svg, template.width, template.height, `drawgpt-${template.id}.png`, opts?.pixels)
+      } finally {
+        setExporting(null)
+      }
+    })
+
+  const handleExportPdf = (opts?: DownloadOptions) =>
+    exportWithToast('PDF', async (svg) => {
+      setExporting('pdf')
+      try {
+        await exportLetterAsPdf(
+          svg,
+          template.width,
+          template.height,
+          template.orientation,
+          `drawgpt-${template.id}.pdf`,
+          opts?.pixels
+        )
+      } finally {
+        setExporting(null)
+      }
+    })
+
+  const handleExportSvg = () =>
+    exportWithToast('SVG', (svg) => exportLetterAsSvg(svg, template.width, template.height, `drawgpt-${template.id}.svg`))
+
+  const handleExportVideo = () =>
+    exportWithToast('video', async (svg) => {
+      setExporting('video')
+      setVideoProgress(0)
+      try {
+        await exportLetterAsVideo({
+          svgEl: svg,
+          template,
+          blocks,
+          onProgress: (pct) => setVideoProgress(pct),
+        })
+      } finally {
+        setExporting(null)
+        setVideoProgress(null)
+      }
+    })
+
+  const handleCopyShareLink = async (env?: ShareEnvelope) => {
+    const payload: SharedLetterPayload = serializeLetterPayload(templateId, showWaxSeal, showStamp, blocks)
+    if (env?.to) payload.to = env.to.slice(0, 40)
+    if (env?.from) payload.fr = env.from.slice(0, 40)
+    if (env) payload.sl = env.seal
     const hash = await encodeLetterToHash(payload)
     window.history.replaceState(null, '', hash)
     const fullUrl = window.location.href
     try {
       await navigator.clipboard.writeText(fullUrl)
+      toast('Link copied')
     } catch {
       // Clipboard may be unavailable in non-secure contexts; hash is still updated in URL bar
+      toast("Couldn't copy — link is in the address bar", 'error')
     }
     setShareCopied(true)
     window.setTimeout(() => setShareCopied(false), 2600)
@@ -614,40 +743,30 @@ export function App() {
   }
 
   return (
-    <div className="app-shell">
+    <div className={`app-shell${isSharedView && !envelopeOpen ? ' is-recipient' : ''}`}>
       <TopBar
         handState={engine.hand}
         drawState={engine.draw}
-        isAnimating={isAnimating}
-        isPaused={isPaused}
-        speed={speed}
         showAdSlot={showAdSlot}
         exporting={exporting}
         videoProgress={videoProgress}
-        shareCopied={shareCopied}
-        onTogglePause={handleTogglePause}
         onReplayAll={handleReplayAll}
-        onChangeSpeed={setSpeed}
-        onExportPng={handleExportPng}
-        onExportPdf={handleExportPdf}
-        onExportSvg={handleExportSvg}
-        onExportVideo={handleExportVideo}
-        onCopyShareLink={handleCopyShareLink}
         onOpenModels={() => setModelsOpen(true)}
         onToggleAdSlot={() => setShowAdSlot((v) => !v)}
+        onOpenDownload={() => setDownloadOpen(true)}
+        onOpenShare={() => setShareOpen(true)}
       />
-
-      {isSharedView && !envelopeOpen && (
-        <div className="shared-banner">
-          <span>Viewing a shared letter — edit anything or export your copy.</span>
-          <button type="button" className="btn btn-secondary btn-sm" onClick={handleResetSample}>
-            Start my own letter
-          </button>
-        </div>
-      )}
 
       <div className="studio-workspace">
         <LeftPalette
+          blocks={blocks}
+          selectedBlockId={selectedBlockId}
+          onSelectBlock={setSelectedBlockId}
+          onReorderLayer={handleReorderLayer}
+          onToggleLayerVisible={handleToggleLayerVisible}
+          onDeleteBlock={handleDeleteBlock}
+          onUpdateHandwriting={handleUpdateHandwriting}
+          editorInputRef={editorInputRef}
           activeTemplateId={templateId}
           showWaxSeal={showWaxSeal}
           showStamp={showStamp}
@@ -682,23 +801,66 @@ export function App() {
           onDeleteBlock={handleDeleteBlock}
           onFocusEditor={() => editorInputRef.current?.focus()}
           onAnimatingChange={setIsAnimating}
+          tool={tool}
+          onAddFreehandStroke={handleAddFreehandStroke}
+          onEraseAt={handleEraseAt}
+          onCreateTextAt={handleCreateTextAt}
+          onCreateDoodleAt={handleCreateDoodleAt}
+          activeInk={activeInk}
+          activePenType={activePenType}
         />
 
         <RightInspector
           selectedBlock={selectedBlock}
           handState={engine.hand}
           drawState={engine.draw}
-          showAdSlot={showAdSlot}
           editorInputRef={editorInputRef}
           onUpdateHandwriting={handleUpdateHandwriting}
           onUpdateDrawing={handleUpdateDrawing}
           onSelectDrawingCandidate={handleSelectDrawingCandidate}
           onDeleteBlock={handleDeleteBlock}
-          onHideAdSlot={() => setShowAdSlot(false)}
+          onUpdateFreehand={handleUpdateFreehand}
+          activePenType={activePenType}
+          onSetPenType={handleSetPenType}
+          activeInk={activeInk}
+          onSetActiveInk={setActiveInk}
         />
+
+        <MobileSheet tool={tool} />
       </div>
 
+      <ToolDock
+        tool={tool}
+        onSetTool={handleSetTool}
+        speed={speed}
+        onChangeSpeed={setSpeed}
+        isPaused={isPaused}
+        onTogglePause={handleTogglePause}
+        isAnimating={isAnimating}
+      />
+      <AdSlot visible={showAdSlot} onHide={() => setShowAdSlot(false)} />
+      <PlaybackBar
+        isAnimating={isAnimating}
+        isPaused={isPaused}
+        speed={speed}
+        onTogglePause={handleTogglePause}
+        onReplayAll={handleReplayAll}
+        onChangeSpeed={setSpeed}
+      />
+      <LoadingCard hand={engine.hand} draw={engine.draw} />
+      <FirstVisitTips disabled={isSharedView || engine.hand.status === 'loading'} />
+      <RecipientView
+        active={isSharedView && !envelopeOpen}
+        onStartOwnLetter={handleResetSample}
+        to={envelopeInfo?.to}
+        from={envelopeInfo?.from}
+        sealColor={sealHex(envelopeInfo)}
+        onWatchAgain={handleReplayAll}
+        onSaveImage={() => void handleExportPng().catch(() => {})}
+      />
+
       <GuideSection />
+      <CookieBanner />
 
       <CustomModelModal
         open={modelsOpen}
@@ -708,8 +870,31 @@ export function App() {
         onUploadModel={handleUploadCustomModel}
       />
 
+      <DownloadDialog
+        open={downloadOpen}
+        onClose={() => setDownloadOpen(false)}
+        onExportPng={handleExportPng}
+        onExportPdf={handleExportPdf}
+        onExportSvg={handleExportSvg}
+        onExportVideo={handleExportVideo}
+        exporting={exporting}
+        videoProgress={videoProgress}
+      />
+
+      <ShareDialog
+        open={shareOpen}
+        onClose={() => setShareOpen(false)}
+        onCopyShareLink={handleCopyShareLink}
+        shareCopied={shareCopied}
+      />
+
+      <ToastStack />
+
       <EnvelopeModal
         open={envelopeOpen}
+        to={envelopeInfo?.to}
+        from={envelopeInfo?.from}
+        sealColor={sealHex(envelopeInfo)}
         onOpenWatch={handleOpenEnvelopeWatch}
         onSkipInstant={handleOpenEnvelopeInstant}
       />

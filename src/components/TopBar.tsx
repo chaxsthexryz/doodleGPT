@@ -1,267 +1,156 @@
 import React, { useEffect, useRef, useState } from 'react'
-import {
-  Check,
-  ChevronDown,
-  Cpu,
-  Download,
-  FileImage,
-  FileText,
-  Megaphone,
-  Pause,
-  Play,
-  RotateCcw,
-  Share2,
-  Video,
-} from 'lucide-react'
-import type { ModelState, PlaybackSpeed } from '../types/letter'
+import { Cpu, Download, Megaphone, MoreHorizontal, PenLine } from 'lucide-react'
+import type { ModelState } from '../types/letter'
+import { Button } from './ui/Button'
 
 interface TopBarProps {
   handState: ModelState
   drawState: ModelState
-  isAnimating: boolean
-  isPaused: boolean
-  speed: PlaybackSpeed
   showAdSlot: boolean
   exporting: string | null
   videoProgress: number | null
-  shareCopied: boolean
-  onTogglePause: () => void
   onReplayAll: () => void
-  onChangeSpeed: (speed: PlaybackSpeed) => void
-  onExportPng: () => void
-  onExportPdf: () => void
-  onExportSvg: () => void
-  onExportVideo: () => void
-  onCopyShareLink: () => void
   onOpenModels: () => void
   onToggleAdSlot: () => void
+  /** Opens DownloadDialog. */
+  onOpenDownload: () => void
+  /** Opens ShareDialog. */
+  onOpenShare: () => void
+  /** Optional document name shown after the wordmark. */
+  docTitle?: string
+}
+
+function modelStatus(hand: ModelState, draw: ModelState): { tone: string; text: string } {
+  if (hand.status === 'error' || draw.status === 'error') return { tone: 'error', text: 'Model failed to load' }
+  if (hand.status === 'loading') {
+    const pct = hand.totalBytes ? Math.min(100, Math.round((hand.gotBytes / hand.totalBytes) * 100)) : 0
+    return { tone: 'loading', text: `Loading handwriting · ${pct}%` }
+  }
+  if (hand.status !== 'ready') return { tone: 'loading', text: 'Starting models…' }
+  if (draw.status === 'loading') return { tone: 'loading', text: 'Loading sketch model…' }
+  return {
+    tone: 'ready',
+    text: hand.customName ? `Custom model · runs in browser` : 'Model ready · runs in browser',
+  }
 }
 
 export const TopBar: React.FC<TopBarProps> = ({
   handState,
   drawState,
-  isAnimating,
-  isPaused,
-  speed,
   showAdSlot,
   exporting,
   videoProgress,
-  shareCopied,
-  onTogglePause,
   onReplayAll,
-  onChangeSpeed,
-  onExportPng,
-  onExportPdf,
-  onExportSvg,
-  onExportVideo,
-  onCopyShareLink,
   onOpenModels,
   onToggleAdSlot,
+  onOpenDownload,
+  onOpenShare,
+  docTitle,
 }) => {
-  const [exportOpen, setExportOpen] = useState(false)
-  const exportWrapRef = useRef<HTMLDivElement>(null)
+  const [moreOpen, setMoreOpen] = useState(false)
+  const moreRef = useRef<HTMLDivElement>(null)
+  const triggerRef = useRef<HTMLButtonElement>(null)
 
   useEffect(() => {
-    if (!exportOpen) return
-    const handlePointerDown = (e: MouseEvent) => {
-      if (exportWrapRef.current && !exportWrapRef.current.contains(e.target as Node)) {
-        setExportOpen(false)
+    if (!moreOpen) return
+    moreRef.current?.querySelector<HTMLButtonElement>('[role="menuitem"]')?.focus()
+    const onPointerDown = (e: MouseEvent) => {
+      if (!moreRef.current?.contains(e.target as Node)) setMoreOpen(false)
+    }
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        setMoreOpen(false)
+        triggerRef.current?.focus()
       }
     }
-    const handleKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') setExportOpen(false)
-    }
-    window.addEventListener('mousedown', handlePointerDown)
-    window.addEventListener('keydown', handleKeyDown)
+    window.addEventListener('mousedown', onPointerDown)
+    window.addEventListener('keydown', onKeyDown)
     return () => {
-      window.removeEventListener('mousedown', handlePointerDown)
-      window.removeEventListener('keydown', handleKeyDown)
+      window.removeEventListener('mousedown', onPointerDown)
+      window.removeEventListener('keydown', onKeyDown)
     }
-  }, [exportOpen])
+  }, [moreOpen])
 
-  const handPct = handState.totalBytes
-    ? Math.min(100, Math.round((handState.gotBytes / handState.totalBytes) * 100))
-    : 0
+  const onMenuKeyDown = (e: React.KeyboardEvent<HTMLDivElement>) => {
+    const step = { ArrowDown: 1, ArrowUp: -1 }[e.key]
+    if (!step) return
+    e.preventDefault()
+    const items = Array.from(e.currentTarget.querySelectorAll<HTMLButtonElement>('[role="menuitem"]'))
+    const i = items.indexOf(document.activeElement as HTMLButtonElement)
+    items[(i + step + items.length) % items.length]?.focus()
+  }
 
-  const exportLabel =
-    exporting === 'png'
-      ? 'Saving PNG…'
-      : exporting === 'pdf'
-        ? 'Saving PDF…'
-        : exporting === 'svg'
-          ? 'Saving SVG…'
-          : exporting === 'video'
-            ? `Video ${videoProgress ?? 0}%`
-            : 'Export'
+  const pick = (action: () => void) => () => {
+    setMoreOpen(false)
+    triggerRef.current?.focus()
+    action()
+  }
+
+  const status = modelStatus(handState, drawState)
+  const downloadLabel = exporting === 'video' ? `Video ${videoProgress ?? 0}%` : exporting ? 'Exporting…' : 'Download'
 
   return (
     <header className="topbar">
-      <div className="topbar-brand">
-        <span className="brand-wordmark">DrawGPT</span>
-        <span className="brand-tag">Local Sketch &amp; Letter Studio</span>
-        <button
-          type="button"
-          className={`model-pill status-${handState.status}`}
+      <div className="topbar-pill doc-pill">
+        <span className="doc-pill-mark" aria-hidden="true">
+          <PenLine size={16} strokeWidth={2.2} />
+        </span>
+        <h1 className="doc-pill-title">
+          DrawGPT
+          {docTitle && <span className="doc-pill-doc"> / {docTitle}</span>}
+        </h1>
+        <span className="doc-pill-status" data-tone={status.tone} role="status">
+          {status.text}
+        </span>
+        <Button
+          tone="ghost"
+          size="sm"
+          className="doc-pill-models"
+          icon={<Cpu size={13} />}
           onClick={onOpenModels}
-          title="Inspect DrawGPT models or swap in your own trained .npz file"
+          title="Inspect DrawGPT models or load your own .npz"
         >
-          <Cpu size={14} />
-          <span>
-            {handState.status === 'loading'
-              ? `Loading handwriting (${handPct}%)`
-              : handState.status === 'ready'
-                ? handState.customName
-                  ? `Custom: ${handState.customName}`
-                  : `${handState.writers.length.toLocaleString()} hands${handState.fast ? ' · SIMD' : ''}`
-                : handState.status === 'error'
-                  ? 'Model error'
-                  : 'Initializing…'}
-            {drawState.status === 'ready' ? ' · Sketch ready' : ''}
-          </span>
-        </button>
+          Models
+        </Button>
       </div>
 
-      <div className="topbar-controls">
-        <div className="control-group toolbar-cluster" role="group" aria-label="Playback controls">
+      <div className="topbar-pill topbar-actions" role="group" aria-label="Letter actions">
+        <Button tone="ghost" onClick={onReplayAll} title="Replay the whole letter stroke by stroke">
+          Replay
+        </Button>
+        <Button tone="ghost" onClick={onOpenShare}>
+          Share
+        </Button>
+        <Button icon={<Download size={14} strokeWidth={2.2} />} onClick={onOpenDownload} disabled={Boolean(exporting)}>
+          {downloadLabel}
+        </Button>
+
+        <div className="topbar-more" ref={moreRef}>
           <button
+            ref={triggerRef}
             type="button"
-            className="btn btn-secondary btn-compact"
-            onClick={onReplayAll}
-            title="Replay the entire letter stroke by stroke"
+            className="topbar-more-trigger"
+            aria-label="More options"
+            title="More options"
+            aria-haspopup="menu"
+            aria-expanded={moreOpen}
+            onClick={() => setMoreOpen((v) => !v)}
           >
-            <RotateCcw size={14} />
-            <span>Replay</span>
+            <MoreHorizontal size={18} />
           </button>
-          <button
-            type="button"
-            className="btn btn-secondary btn-compact"
-            onClick={onTogglePause}
-            disabled={!isAnimating && !isPaused}
-            title={isPaused ? 'Resume pen animation' : 'Pause pen animation'}
-          >
-            {isPaused ? <Play size={14} /> : <Pause size={14} />}
-            <span>{isPaused ? 'Resume' : 'Pause'}</span>
-          </button>
-          <label className="speed-select" title="Pen playback speed">
-            <span>Speed</span>
-            <select
-              value={String(speed)}
-              onChange={(e) => {
-                const v = e.target.value
-                onChangeSpeed(v === 'instant' ? 'instant' : (Number(v) as PlaybackSpeed))
-              }}
-            >
-              <option value="0.5">0.5×</option>
-              <option value="1">1×</option>
-              <option value="2">2×</option>
-              <option value="instant">Instant</option>
-            </select>
-          </label>
+          {moreOpen && (
+            <div className="topbar-menu" role="menu" aria-label="More options" onKeyDown={onMenuKeyDown}>
+              <button type="button" role="menuitem" className="topbar-menu-item" onClick={pick(onOpenModels)}>
+                <Cpu size={15} aria-hidden="true" />
+                Custom models
+              </button>
+              <button type="button" role="menuitem" className="topbar-menu-item" onClick={pick(onToggleAdSlot)}>
+                <Megaphone size={15} aria-hidden="true" />
+                {showAdSlot ? 'Hide ad preview' : 'Show ad preview'}
+              </button>
+            </div>
+          )}
         </div>
-
-        <div className="control-group" role="group" aria-label="Share and export letter">
-          <div className="export-dropdown" ref={exportWrapRef}>
-            <button
-              type="button"
-              className="btn btn-primary btn-compact"
-              aria-expanded={exportOpen}
-              aria-haspopup="menu"
-              disabled={Boolean(exporting)}
-              onClick={() => setExportOpen((prev) => !prev)}
-              title="Export your letter as PNG, PDF, SVG, or WebM timelapse video"
-            >
-              <Download size={14} />
-              <span>{exportLabel}</span>
-              <ChevronDown size={13} className={`export-chevron ${exportOpen ? 'is-open' : ''}`} />
-            </button>
-
-            {exportOpen && (
-              <div className="export-menu" role="menu" aria-label="Export format options">
-                <button
-                  type="button"
-                  role="menuitem"
-                  className="export-menu-item"
-                  onClick={() => {
-                    setExportOpen(false)
-                    onExportPng()
-                  }}
-                >
-                  <FileImage size={15} />
-                  <span>
-                    <strong>PNG image</strong>
-                    <small>High-resolution raster</small>
-                  </span>
-                </button>
-                <button
-                  type="button"
-                  role="menuitem"
-                  className="export-menu-item"
-                  onClick={() => {
-                    setExportOpen(false)
-                    onExportPdf()
-                  }}
-                >
-                  <FileText size={15} />
-                  <span>
-                    <strong>Printable PDF</strong>
-                    <small>Print-ready letter sheet</small>
-                  </span>
-                </button>
-                <button
-                  type="button"
-                  role="menuitem"
-                  className="export-menu-item"
-                  onClick={() => {
-                    setExportOpen(false)
-                    onExportSvg()
-                  }}
-                >
-                  <Download size={15} />
-                  <span>
-                    <strong>Vector SVG</strong>
-                    <small>Clean paths for plotters</small>
-                  </span>
-                </button>
-                <button
-                  type="button"
-                  role="menuitem"
-                  className="export-menu-item"
-                  onClick={() => {
-                    setExportOpen(false)
-                    onExportVideo()
-                  }}
-                >
-                  <Video size={15} />
-                  <span>
-                    <strong>Writing video</strong>
-                    <small>Animated stroke timelapse (.webm)</small>
-                  </span>
-                </button>
-              </div>
-            )}
-          </div>
-
-          <button
-            type="button"
-            className={`btn btn-compact ${shareCopied ? 'btn-primary' : 'btn-secondary'}`}
-            onClick={onCopyShareLink}
-            title="Copy a sealed-envelope replay link to share this letter"
-          >
-            {shareCopied ? <Check size={14} /> : <Share2 size={14} />}
-            <span>{shareCopied ? 'Copied!' : 'Share'}</span>
-          </button>
-        </div>
-
-        <button
-          type="button"
-          className={`btn btn-ghost btn-compact ad-toggle-btn ${showAdSlot ? 'is-active' : ''}`}
-          onClick={onToggleAdSlot}
-          aria-pressed={showAdSlot}
-          title={showAdSlot ? 'Hide sidebar ad placement preview' : 'Show sidebar ad placement preview'}
-        >
-          <Megaphone size={14} />
-          <span>{showAdSlot ? 'Ads on' : 'Ads off'}</span>
-        </button>
       </div>
     </header>
   )

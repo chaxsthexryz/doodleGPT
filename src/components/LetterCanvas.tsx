@@ -1,13 +1,19 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react'
 import { Copy, RotateCw, Trash2 } from 'lucide-react'
 import { PALETTE_PRESETS, type PalettePreset } from '../data/templates'
-import type { LetterBlock, ModelState, PaperTemplate, PlaybackSpeed } from '../types/letter'
-import {
-  layoutDrawingBlock,
-  layoutHandwritingBlock,
-  sliceStrokesForProgress,
-  type LayoutResult,
-} from '../utils/strokeLayout'
+import type {
+  DrawingBlock,
+  EditorTool,
+  HandwritingBlock,
+  LetterBlock,
+  ModelState,
+  PaperTemplate,
+  PenType,
+  PlaybackSpeed,
+} from '../types/letter'
+import { flatToPolyline, layoutDrawingBlock, layoutHandwritingBlock, type LayoutResult } from '../utils/strokeLayout'
+import { FREEHAND_WIDTH, pushIfFar, simplifyStroke } from '../utils/freehand'
+import { PEN_FILTER_IDS, penGroupAttrs, penLook, penStrokePath, resolvePenType, slicePenStrokes } from '../utils/penTypes'
 
 interface LetterCanvasProps {
   svgRef: React.RefObject<SVGSVGElement>
@@ -31,7 +37,23 @@ interface LetterCanvasProps {
   onDeleteBlock: (id: string) => void
   onFocusEditor: () => void
   onAnimatingChange: (animating: boolean) => void
+  /** Active editor tool; 'select' keeps the classic move/resize behaviour. */
+  tool: EditorTool
+  /** Pen tool: one finished stroke as flat x,y pairs in paper coords. */
+  onAddFreehandStroke: (points: number[]) => void
+  /** Eraser tool: remove freehand strokes within `radius` of (x, y). */
+  onEraseAt: (x: number, y: number, radius: number) => void
+  /** Text tool: click on the paper adds a paragraph block at (x, y). */
+  onCreateTextAt: (x: number, y: number) => void
+  /** Doodle tool: click on the paper adds an AI drawing block centred on (x, y). Falls back to the drawing preset drop. */
+  onCreateDoodleAt?: (x: number, y: number) => void
+  /** Pen tool live preview look; defaults to navy gel. */
+  activeInk?: string
+  activePenType?: PenType
 }
+
+const ERASER_RADIUS = 10
+const HANDLE = 8
 
 interface DropPreview {
   x: number
@@ -56,6 +78,9 @@ type DragSession =
       kind: 'resize'
       blockId: string
       isDrawing: boolean
+      /** Which corner is dragged: 0 = left/top edge moves, 1 = right/bottom edge moves. */
+      hx: 0 | 1
+      hy: 0 | 1
       startSvgX: number
       startSvgY: number
       origX: number
@@ -67,7 +92,7 @@ type DragSession =
 export const LetterCanvas: React.FC<LetterCanvasProps> = ({
   svgRef,
   template,
-  blocks,
+  blocks: allBlocks,
   selectedBlockId,
   showWaxSeal,
   showStamp,
@@ -86,7 +111,28 @@ export const LetterCanvas: React.FC<LetterCanvasProps> = ({
   onDeleteBlock,
   onFocusEditor,
   onAnimatingChange,
+  tool,
+  onAddFreehandStroke,
+  onEraseAt,
+  onCreateTextAt,
+  onCreateDoodleAt,
+  activeInk = '#22358C',
+  activePenType = 'gel',
 }) => {
+  // Generated blocks drive the reveal animation; freehand strokes render as-is.
+  const blocks = useMemo(
+    () =>
+      allBlocks.filter(
+        (b): b is HandwritingBlock | DrawingBlock => b.kind !== 'freehand' && !b.hidden
+      ),
+    [allBlocks]
+  )
+  // Pen/eraser gestures write straight to the DOM through refs so a stroke never re-renders the sheet.
+  const draftRef = useRef<number[] | null>(null)
+  const draftPathRef = useRef<SVGPathElement>(null)
+  const eraserCursorRef = useRef<SVGCircleElement>(null)
+  const erasingRef = useRef(false)
+  const createdOnDownRef = useRef(false)
   const [dropPreview, setDropPreview] = useState<DropPreview | null>(null)
   const [, setTick] = useState(0)
   const revealedRef = useRef<Record<string, number>>({})
@@ -260,7 +306,83 @@ export const LetterCanvas: React.FC<LetterCanvasProps> = ({
     onDropPreset(preset, x, y)
   }
 
+  const previewLook = penLook(activePenType, FREEHAND_WIDTH, activeInk)
+
+  const drawDraft = () => {
+    const flat = draftRef.current
+    draftPathRef.current?.setAttribute('d', flat ? penStrokePath(flatToPolyline(flat), activePenType, previewLook.width) : '')
+  }
+
+  const moveEraserCursor = (x: number, y: number, visible: boolean) => {
+    const c = eraserCursorRef.current
+    if (!c) return
+    c.setAttribute('cx', String(x))
+    c.setAttribute('cy', String(y))
+    c.style.visibility = visible ? 'visible' : 'hidden'
+  }
+
+  const handleToolPointerDown = (e: React.PointerEvent<SVGSVGElement>) => {
+    createdOnDownRef.current = false
+    if (tool === 'select' || e.button > 0) return
+    const [sx, sy] = clientToSvg(e.clientX, e.clientY)
+    createdOnDownRef.current = tool === 'text' || tool === 'doodle'
+    if (tool === 'text') {
+      onCreateTextAt(Math.round(sx), Math.round(sy))
+      return
+    }
+    if (tool === 'doodle') {
+      if (onCreateDoodleAt) {
+        onCreateDoodleAt(Math.round(sx), Math.round(sy))
+        return
+      }
+      const preset = PALETTE_PRESETS.find((p) => p.kind === 'drawing')
+      if (!preset) return
+      const w = preset.defaultWidth
+      const h = preset.defaultHeight ?? w
+      const x = Math.round(Math.max(24, Math.min(template.width - w - 24, sx - w / 2)))
+      const y = Math.round(Math.max(24, Math.min(template.height - h - 24, sy - h / 2)))
+      onDropPreset(preset, x, y)
+      return
+    }
+    e.preventDefault()
+    e.currentTarget.setPointerCapture(e.pointerId)
+    if (tool === 'pen') {
+      draftRef.current = [sx, sy]
+      drawDraft()
+    } else {
+      erasingRef.current = true
+      moveEraserCursor(sx, sy, true)
+      onEraseAt(sx, sy, ERASER_RADIUS)
+    }
+  }
+
+  const finishToolStroke = () => {
+    erasingRef.current = false
+    const flat = draftRef.current
+    draftRef.current = null
+    drawDraft()
+    if (!flat) return
+    // A tap still leaves a dot: duplicate the point so the stroke has two.
+    const points = flat.length >= 4 ? simplifyStroke(flat) : [flat[0], flat[1], flat[0] + 0.01, flat[1]]
+    onAddFreehandStroke(points.map((v) => Math.round(v * 100) / 100))
+  }
+
   const handlePointerMove = (e: React.PointerEvent<SVGSVGElement>) => {
+    if (tool === 'pen' || tool === 'eraser') {
+      // Coalesced events keep fast strokes smooth on high-rate pens and touchscreens.
+      const events = e.nativeEvent.getCoalescedEvents?.() ?? []
+      const samples = events.length ? events : [e.nativeEvent]
+      let last: [number, number] = [0, 0]
+      let changed = false
+      for (const ev of samples) {
+        last = clientToSvg(ev.clientX, ev.clientY)
+        if (draftRef.current) changed = pushIfFar(draftRef.current, last[0], last[1]) || changed
+        else if (erasingRef.current) onEraseAt(last[0], last[1], ERASER_RADIUS)
+      }
+      if (changed) drawDraft()
+      if (tool === 'eraser') moveEraserCursor(last[0], last[1], true)
+      return
+    }
     const drag = dragRef.current
     if (!drag) return
     const [sx, sy] = clientToSvg(e.clientX, e.clientY)
@@ -271,21 +393,26 @@ export const LetterCanvas: React.FC<LetterCanvasProps> = ({
       const nextX = Math.round(Math.max(16, Math.min(template.width - Math.min(drag.width, 160) - 16, drag.origX + dx)))
       const nextY = Math.round(Math.max(16, Math.min(template.height - 48, drag.origY + dy)))
       onUpdateBlockPosition(drag.blockId, nextX, nextY)
-    } else {
-      const maxW = template.width - drag.origX - 18
-      const nextW = Math.round(Math.max(120, Math.min(maxW, drag.origW + dx)))
-      if (drag.isDrawing) {
-        const maxH = template.height - drag.origY - 18
-        const nextH = Math.round(Math.max(96, Math.min(maxH, drag.origH + dy)))
-        onUpdateBlockSize(drag.blockId, nextW, nextH)
-      } else {
-        onUpdateBlockSize(drag.blockId, nextW)
-      }
+      return
     }
+    // Resize from any corner: the opposite edge stays put.
+    const span = (orig: number, size: number, d: number, far: 0 | 1, min: number, limit: number) => {
+      if (far) return [orig, Math.round(Math.max(min, Math.min(limit - orig - 18, size + d)))]
+      const end = orig + size
+      const start = Math.round(Math.max(16, Math.min(end - min, orig + d)))
+      return [start, end - start]
+    }
+    const [nextX, nextW] = span(drag.origX, drag.origW, dx, drag.hx, 120, template.width)
+    const [nextY, nextH] = drag.isDrawing
+      ? span(drag.origY, drag.origH, dy, drag.hy, 96, template.height)
+      : [drag.origY, drag.origH]
+    onUpdateBlockSize(drag.blockId, nextW, drag.isDrawing ? nextH : undefined)
+    if (!drag.hx || (drag.isDrawing && !drag.hy)) onUpdateBlockPosition(drag.blockId, nextX, nextY)
   }
 
   const handlePointerUp = () => {
     dragRef.current = null
+    finishToolStroke()
   }
 
   // Compute rendered slices + active pen tip
@@ -297,15 +424,17 @@ export const LetterCanvas: React.FC<LetterCanvasProps> = ({
       speed === 'instant'
         ? layout.totalPoints
         : (revealedRef.current[block.id] ?? 0)
-    const nib = block.nibStyle ?? 'fountain'
-    const sliced = sliceStrokesForProgress(layout.strokes, revealed, nib, block.strokeWidth)
+    const penType = resolvePenType(block)
+    const look = penLook(penType, block.strokeWidth, block.inkColor)
+    const sliced = slicePenStrokes(layout.strokes, revealed, penType, look.width)
     if (!activePenTip && sliced.penTip && !isPaused) {
       activePenTip = [block.x + sliced.penTip[0], block.y + sliced.penTip[1]]
       activePenColor = block.inkColor
     }
-    return { block, layout, sliced }
+    return { block, layout, sliced, look }
   })
 
+  const renderedById = new Map(renderedBlocks.map((r) => [r.block.id, r]))
   const selectedRender = renderedBlocks.find((r) => r.block.id === selectedBlockId)
 
   // Notebook line spacing calculation
@@ -344,7 +473,13 @@ export const LetterCanvas: React.FC<LetterCanvasProps> = ({
 
   return (
     <main className="desk-stage">
-      <div className="paper-frame" style={{ maxWidth: template.orientation === 'landscape' ? 860 : 690 }}>
+      <div
+        className="paper-frame"
+        style={{
+          maxWidth: template.orientation === 'landscape' ? 860 : 690,
+          ['--paper-aspect' as string]: template.width / template.height,
+        }}
+      >
         <svg
           ref={svgRef}
           className={`letter-svg ${dropPreview ? 'is-drop-target' : ''}`}
@@ -354,10 +489,23 @@ export const LetterCanvas: React.FC<LetterCanvasProps> = ({
           onDragOver={handleDragOver}
           onDragLeave={() => setDropPreview(null)}
           onDrop={handleDrop}
+          data-tool={tool}
+          onPointerDown={handleToolPointerDown}
           onPointerMove={handlePointerMove}
           onPointerUp={handlePointerUp}
-          onPointerLeave={handlePointerUp}
+          onPointerCancel={handlePointerUp}
+          onPointerLeave={() => {
+            moveEraserCursor(0, 0, false)
+            handlePointerUp()
+          }}
           onClick={(e) => {
+            // Text/doodle create (and select) a block on pointer-down, and the App may already be back
+            // in select mode by now, so a flag rather than `tool` says this click must not deselect it.
+            if (createdOnDownRef.current) {
+              createdOnDownRef.current = false
+              return
+            }
+            if (tool !== 'select') return
             if (e.target === e.currentTarget || (e.target as Element).getAttribute('data-paper-bg') === 'true') {
               onSelectBlock(null)
             }
@@ -375,6 +523,19 @@ export const LetterCanvas: React.FC<LetterCanvasProps> = ({
               <stop offset="65%" stopColor="#F2E8D2" stopOpacity="0" />
               <stop offset="100%" stopColor="#C9B289" stopOpacity="0.28" />
             </radialGradient>
+            {/* Pen textures (see utils/penTypes). Kept outside data-ui-only so exports carry them. */}
+            <filter id={PEN_FILTER_IDS.crayon} x="-10%" y="-10%" width="120%" height="120%">
+              <feTurbulence type="fractalNoise" baseFrequency="0.8" numOctaves="2" seed="4" result="rough" />
+              <feDisplacementMap in="SourceGraphic" in2="rough" scale="2.4" xChannelSelector="R" yChannelSelector="G" result="wobble" />
+              <feTurbulence type="fractalNoise" baseFrequency="1.6" numOctaves="1" seed="9" result="speck" />
+              <feColorMatrix in="speck" type="matrix" values="0 0 0 0 0  0 0 0 0 0  0 0 0 0 0  2.6 0 0 0 -0.55" result="wax" />
+              <feComposite in="wobble" in2="wax" operator="in" />
+            </filter>
+            <filter id={PEN_FILTER_IDS.pencil} x="-10%" y="-10%" width="120%" height="120%">
+              <feTurbulence type="fractalNoise" baseFrequency="2.2" numOctaves="1" seed="7" result="grain" />
+              <feColorMatrix in="grain" type="matrix" values="0 0 0 0 0  0 0 0 0 0  0 0 0 0 0  2.4 0 0 0 -0.3" result="tooth" />
+              <feComposite in="SourceGraphic" in2="tooth" operator="in" />
+            </filter>
             <linearGradient id="waxGrad" x1="0%" y1="0%" x2="100%" y2="100%">
               <stop offset="0%" stopColor="#A63434" />
               <stop offset="55%" stopColor="#852121" />
@@ -555,7 +716,7 @@ export const LetterCanvas: React.FC<LetterCanvasProps> = ({
                 y={24}
                 textAnchor="middle"
                 fontSize={8.5}
-                fontFamily="Plus Jakarta Sans, sans-serif"
+                fontFamily="Inter, system-ui, sans-serif"
                 fontWeight={600}
                 fill="#9B4D45"
                 letterSpacing={1}
@@ -567,7 +728,7 @@ export const LetterCanvas: React.FC<LetterCanvasProps> = ({
                 y={80}
                 textAnchor="middle"
                 fontSize={8}
-                fontFamily="Newsreader, serif"
+                fontFamily="Georgia, serif"
                 fill="#4A5568"
               >
                 PEN POST
@@ -592,14 +753,33 @@ export const LetterCanvas: React.FC<LetterCanvasProps> = ({
             </g>
           )}
 
-          {/* Render all letter blocks */}
-          {renderedBlocks.map(({ block, layout, sliced }) => {
+          {/* Render all letter blocks in layer (array) order; freehand strokes are in paper coords */}
+          {allBlocks.map((b) => {
+            if (b.kind === 'freehand') {
+              if (b.hidden) return null
+              const fbLook = penLook(b.penType, b.strokeWidth, b.inkColor)
+              return (
+                <g key={b.id} {...penGroupAttrs(fbLook)} pointerEvents="none">
+                  {b.strokes.map((st, i) => (
+                    <path key={i} d={penStrokePath(flatToPolyline(st), b.penType, fbLook.width, i)} />
+                  ))}
+                </g>
+              )
+            }
+            const rendered = renderedById.get(b.id)
+            if (!rendered) return null
+            const { block, layout, sliced, look } = rendered
             const isSelected = block.id === selectedBlockId
             const boxW = block.width
             const boxH = block.kind === 'drawing' ? block.height : layout.height
 
             return (
-              <g key={block.id} data-block-layer="true" transform={`translate(${block.x}, ${block.y})`}>
+              <g
+                key={block.id}
+                data-block-layer="true"
+                transform={`translate(${block.x}, ${block.y})`}
+                pointerEvents={tool === 'select' || tool === 'doodle' ? undefined : 'none'}
+              >
                 {/* Invisible hit box so users can grab and drag the block easily */}
                 <rect
                   data-ui-only="true"
@@ -607,13 +787,10 @@ export const LetterCanvas: React.FC<LetterCanvasProps> = ({
                   y={-8}
                   width={boxW + 16}
                   height={boxH + 16}
-                  rx={6}
+                  className={`block-hit ${isSelected ? 'is-selected' : ''}`}
                   fill="transparent"
-                  stroke={isSelected ? '#1E3A8A' : 'transparent'}
-                  strokeWidth={isSelected ? 1.5 : 0}
-                  strokeDasharray={isSelected ? '5 4' : undefined}
-                  style={{ cursor: 'grab' }}
                   onPointerDown={(e) => {
+                    if (e.button > 0) return
                     e.stopPropagation()
                     onSelectBlock(block.id)
                     const [sx, sy] = clientToSvg(e.clientX, e.clientY)
@@ -644,8 +821,8 @@ export const LetterCanvas: React.FC<LetterCanvasProps> = ({
                       width={boxW}
                       height={Math.max(54, boxH)}
                       rx={6}
-                      fill="rgba(30, 58, 138, 0.04)"
-                      stroke="rgba(30, 58, 138, 0.25)"
+                      fill="rgba(26, 115, 232, 0.04)"
+                      stroke="rgba(26, 115, 232, 0.25)"
                       strokeDasharray="4 4"
                     />
                     <text
@@ -653,7 +830,7 @@ export const LetterCanvas: React.FC<LetterCanvasProps> = ({
                       y={Math.max(54, boxH) / 2 + 4}
                       textAnchor="middle"
                       fontSize={12.5}
-                      fontFamily="Plus Jakarta Sans, sans-serif"
+                      fontFamily="Inter, system-ui, sans-serif"
                       fill="#525B6B"
                     >
                       {block.status === 'error'
@@ -674,80 +851,56 @@ export const LetterCanvas: React.FC<LetterCanvasProps> = ({
                 )}
 
                 {/* Exported DrawGPT ink strokes */}
-                <g
-                  fill={block.nibStyle === 'monoline' ? 'none' : block.inkColor}
-                  stroke={block.nibStyle === 'monoline' ? block.inkColor : 'none'}
-                  strokeWidth={block.nibStyle === 'monoline' ? block.strokeWidth : 0}
-                  strokeLinecap="round"
-                  strokeLinejoin="round"
-                  pointerEvents="none"
-                >
+                <g {...penGroupAttrs(look)} pointerEvents="none">
                   {sliced.paths.map((d, i) => (
                     <path key={i} d={d} />
                   ))}
                 </g>
 
-                {/* Resize handle when selected */}
+                {/* Selection handles: any corner resizes (handwriting only changes width) */}
                 {isSelected && (
                   <g data-ui-only="true">
-                    {block.kind === 'handwriting' ? (
-                      <rect
-                        x={boxW + 3}
-                        y={boxH / 2 - 12}
-                        width={9}
-                        height={24}
-                        rx={4}
-                        fill="#1E3A8A"
-                        stroke="#FFFFFF"
-                        strokeWidth={1.5}
-                        style={{ cursor: 'ew-resize' }}
-                        onPointerDown={(e) => {
-                          e.stopPropagation()
-                          const [sx, sy] = clientToSvg(e.clientX, e.clientY)
-                          dragRef.current = {
-                            kind: 'resize',
-                            blockId: block.id,
-                            isDrawing: false,
-                            startSvgX: sx,
-                            startSvgY: sy,
-                            origX: block.x,
-                            origY: block.y,
-                            origW: block.width,
-                            origH: boxH,
-                          }
-                        }}
-                      />
-                    ) : (
-                      <circle
-                        cx={boxW + 7}
-                        cy={boxH + 7}
-                        r={6.5}
-                        fill="#1E3A8A"
-                        stroke="#FFFFFF"
-                        strokeWidth={1.5}
-                        style={{ cursor: 'nwse-resize' }}
-                        onPointerDown={(e) => {
-                          e.stopPropagation()
-                          const [sx, sy] = clientToSvg(e.clientX, e.clientY)
-                          dragRef.current = {
-                            kind: 'resize',
-                            blockId: block.id,
-                            isDrawing: true,
-                            startSvgX: sx,
-                            startSvgY: sy,
-                            origX: block.x,
-                            origY: block.y,
-                            origW: block.width,
-                            origH: block.height,
-                          }
-                        }}
-                      />
+                    {([0, 1] as const).flatMap((hy) =>
+                      ([0, 1] as const).map((hx) => (
+                        <rect
+                          key={`${hx}${hy}`}
+                          className="block-handle"
+                          x={-8 + hx * (boxW + 16) - HANDLE / 2}
+                          y={-8 + hy * (boxH + 16) - HANDLE / 2}
+                          width={HANDLE}
+                          height={HANDLE}
+                          style={{ cursor: hx === hy ? 'nwse-resize' : 'nesw-resize' }}
+                          onPointerDown={(e) => {
+                            if (e.button > 0) return
+                            e.stopPropagation()
+                            const [sx, sy] = clientToSvg(e.clientX, e.clientY)
+                            dragRef.current = {
+                              kind: 'resize',
+                              blockId: block.id,
+                              isDrawing: block.kind === 'drawing',
+                              hx,
+                              hy,
+                              startSvgX: sx,
+                              startSvgY: sy,
+                              origX: block.x,
+                              origY: block.y,
+                              origW: block.width,
+                              origH: boxH,
+                            }
+                          }}
+                        />
+                      ))
                     )}
                   </g>
                 )}
               </g>
             )
           })}
+          {tool === 'pen' && (
+            <g data-ui-only="true" {...penGroupAttrs(previewLook)} pointerEvents="none">
+              <path ref={draftPathRef} />
+            </g>
+          )}
 
           {/* Drop target preview when dragging from LeftPalette */}
           {dropPreview && (
@@ -758,8 +911,8 @@ export const LetterCanvas: React.FC<LetterCanvasProps> = ({
                 width={dropPreview.width}
                 height={dropPreview.height}
                 rx={8}
-                fill="rgba(30, 58, 138, 0.08)"
-                stroke="#1E3A8A"
+                fill="rgba(26, 115, 232, 0.08)"
+                stroke="#1A73E8"
                 strokeWidth={2}
                 strokeDasharray="6 4"
               />
@@ -769,12 +922,23 @@ export const LetterCanvas: React.FC<LetterCanvasProps> = ({
                 textAnchor="middle"
                 fontSize={13}
                 fontWeight={600}
-                fontFamily="Plus Jakarta Sans, sans-serif"
-                fill="#1E3A8A"
+                fontFamily="Inter, system-ui, sans-serif"
+                fill="#1A73E8"
               >
                 Drop {dropPreview.title} here
               </text>
             </g>
+          )}
+
+          {tool === 'eraser' && (
+            <circle
+              ref={eraserCursorRef}
+              data-ui-only="true"
+              className="eraser-cursor"
+              r={ERASER_RADIUS}
+              pointerEvents="none"
+              style={{ visibility: 'hidden' }}
+            />
           )}
 
           {/* Live animated fountain-pen nib cursor at active writing tip */}

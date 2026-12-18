@@ -1,0 +1,349 @@
+/*
+ * shell.css — owned by the Shell agent: studio workspace layout (dotted canvas, floating panel
+ * positions), top bar pills, floating ad, shared banner. See src/REVAMP_CONTRACT.md.
+ * Floating panels are absolute inside the first viewport of the page, so the Guide below scrolls normally.
+ */
+
+:root {
+  --stage-h: 100vh;
+  --float-shadow: 0 4px 14px rgba(29, 29, 32, 0.05);
+  --float-gap: 16px;
+  --float-top: 76px; /* below the top pills */
+  --ad-h: 273px; /* label + gap + 250px box */
+}
+@supports (height: 100dvh) {
+  :root {
+    --stage-h: 100dvh;
+  }
+}
+
+.app-shell {
+  position: relative;
+}
+
+/* Recipient of a shared letter: RecipientView supplies its own header and actions. */
+.app-shell.is-recipient .topbar,
+.app-shell.is-recipient .tool-dock,
+.app-shell.is-recipient .panel-left,
+.app-shell.is-recipient .panel-right,
+.app-shell.is-recipient .canvas-status {
+  display: none;
+}
+
+/* Workspace: the dotted canvas, one viewport tall */
+.studio-workspace {
+  display: block;
+  position: relative;
+  height: var(--stage-h);
+  overflow: hidden;
+  background-color: var(--color-canvas);
+  background-image: radial-gradient(var(--color-canvas-dot) 1px, transparent 1px);
+  background-size: 20px 20px;
+}
+
+/* Paper centered in the viewport; side padding clears the floating panels */
+.studio-workspace > .desk-stage {
+  position: absolute;
+  inset: 0;
+  overflow: auto;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: safe center;
+  padding: var(--float-top) 332px 150px;
+  background: transparent;
+}
+
+.panel-left,
+.panel-right {
+  position: absolute;
+  top: var(--float-top);
+  z-index: 20;
+  height: auto;
+  max-height: calc(var(--stage-h) - var(--float-top) - var(--float-gap));
+  overflow-y: auto;
+}
+
+.panel-left {
+  left: var(--float-gap);
+  width: 272px;
+}
+
+.panel-right {
+  right: var(--float-gap);
+  width: 300px;
+}
+
+/* Leave room for the floating ad under the right panel */
+@media (min-width: 1200px) {
+  body:has(> .ad-float) .panel-right {
+    max-height: calc(var(--stage-h) - var(--float-top) - var(--float-gap) - var(--ad-h) - 12px);
+  }
+}
+
+/* Top bar: two floating pills over the canvas */
+.topbar {
+  position: absolute;
+  top: var(--float-gap);
+  left: var(--float-gap);
+  right: var(--float-gap);
+  z-index: 30;
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+  pointer-events: none;
+}
+
+.topbar-pill {
+  pointer-events: auto;
+  display: flex;
+  align-items: center;
+  height: 44px;
+  background: var(--color-bg);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-lg);
+  box-shadow: var(--float-shadow);
+}
+
+.doc-pill {
+  gap: 10px;
+  min-width: 0;
+  padding: 0 6px 0 8px;
+}
+
+.doc-pill-mark {
+  flex-shrink: 0;
+  width: 28px;
+  height: 28px;
+  border-radius: var(--radius-md);
+  background: var(--color-primary);
+  color: var(--color-bg);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.doc-pill-title {
+  margin: 0;
+  font: 600 var(--text-base) / 1.2 var(--font-sans);
+  color: var(--color-ink);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  min-width: 0;
+}
+
+.doc-pill-doc {
+  font-weight: 500;
+  color: var(--color-muted);
+}
+
+.doc-pill-status {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: var(--text-xs);
+  color: var(--color-muted);
+  white-space: nowrap;
+}
+
+.doc-pill-status::before {
+  content: '';
+  width: 6px;
+  height: 6px;
+  border-radius: 999px;
+  background: var(--color-success);
+}
+
+.doc-pill-status[data-tone='loading']::before {
+  background: var(--color-primary);
+  animation: doc-pill-pulse 1.2s ease-in-out infinite;
+}
+
+.doc-pill-status[data-tone='error']::before {
+  background: var(--color-ink-red);
+}
+
+@keyframes doc-pill-pulse {
+  50% {
+    opacity: 0.35;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .doc-pill-status[data-tone='loading']::before {
+    animation: none;
+  }
+}
+
+.doc-pill-models {
+  color: var(--color-muted);
+}
+
+.doc-pill-models:hover:not(:disabled) {
+  color: var(--color-ink);
+}
+
+.topbar-actions {
+  gap: 4px;
+  padding: 0 5px 0 8px;
+}
+
+.topbar-more {
+  position: relative;
+}
+
+.topbar-more-trigger {
+  width: 34px;
+  height: 34px;
+  border: 0;
+  border-radius: var(--radius-md);
+  background: transparent;
+  color: var(--color-muted);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  transition: color 120ms ease-out, background-color 120ms ease-out;
+}
+
+.topbar-more-trigger:hover,
+.topbar-more-trigger[aria-expanded='true'] {
+  background: var(--color-panel);
+  color: var(--color-ink);
+}
+
+.topbar-menu {
+  position: absolute;
+  top: calc(100% + 10px);
+  right: -5px;
+  min-width: 200px;
+  padding: 6px;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  background: var(--color-bg);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-lg);
+  box-shadow: var(--shadow-menu);
+  z-index: 40;
+}
+
+.topbar-menu-item {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  height: 32px;
+  padding: 0 10px;
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  font: 400 var(--text-sm) / 1 var(--font-sans);
+  color: var(--color-ink);
+  text-align: left;
+  cursor: pointer;
+}
+
+.topbar-menu-item svg {
+  color: var(--color-muted);
+  flex-shrink: 0;
+}
+
+.topbar-menu-item:hover,
+.topbar-menu-item:focus-visible {
+  background: var(--color-panel);
+}
+
+/* Floating ad (AdSlot is portaled to <body>) */
+.ad-float {
+  position: absolute;
+  top: calc(var(--stage-h) - var(--float-gap) - var(--ad-h));
+  right: var(--float-gap);
+  z-index: 20;
+  width: 300px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.ad-float-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  height: 17px;
+}
+
+.ad-float-label {
+  font-size: 11px;
+  font-weight: 500;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--color-muted);
+}
+
+.ad-float-hide {
+  width: 20px;
+  height: 20px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--color-muted);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+}
+
+.ad-float-hide:hover {
+  background: var(--color-panel);
+  color: var(--color-ink);
+}
+
+.ad-float-box {
+  height: 250px;
+  border-radius: 10px;
+  border: 1px dashed var(--color-border);
+  background: var(--color-bg);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  font-size: var(--text-xs);
+  color: var(--color-muted);
+}
+
+.ad-float-box strong {
+  font-size: var(--text-sm);
+  font-weight: 600;
+}
+
+@media (max-width: 1199px) {
+  .ad-float {
+    display: none;
+  }
+}
+
+/* Shared-letter notice: floating pill, top center */
+.shared-banner {
+  position: absolute;
+  top: var(--float-gap);
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 31;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  height: 44px;
+  padding: 0 6px 0 14px;
+  background: var(--color-primary-soft);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-lg);
+  box-shadow: var(--float-shadow);
+  font-size: var(--text-sm);
+  font-weight: 500;
+  color: var(--color-primary-text);
+  white-space: nowrap;
+}

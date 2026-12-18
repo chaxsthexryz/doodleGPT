@@ -1,23 +1,18 @@
-import type { LetterBlock, PaperTemplate } from '../types/letter'
-import {
-  layoutDrawingBlock,
-  layoutHandwritingBlock,
-  polylineToCalligraphicPath,
-  polylineToSvgPath,
-  type StrokePolyline,
-} from './strokeLayout'
+import type { LetterBlock, PaperTemplate, PenType } from '../types/letter'
+import { flatToPolyline, layoutDrawingBlock, layoutHandwritingBlock, type StrokePolyline } from './strokeLayout'
+import { penLook, penStrokePath, resolvePenType, type PenLook } from './penTypes'
 
 interface PreparedStroke {
   points: StrokePolyline
   fullPath: Path2D
 }
 
+// Pen looks match the screen (penTypes) except the crayon/pencil SVG texture filters, which a 2D canvas can't apply.
 interface PreparedBlock {
   x: number
   y: number
-  inkColor: string
-  strokeWidth: number
-  nibStyle: 'fountain' | 'monoline'
+  penType: PenType
+  look: PenLook
   strokes: PreparedStroke[]
   totalPoints: number
 }
@@ -123,25 +118,39 @@ export async function exportLetterAsVideo(params: {
   const prepared: PreparedBlock[] = []
   let grandTotalPoints = 0
   for (const block of blocks) {
+    if (block.hidden) continue
+    if (block.kind === 'freehand') {
+      const strokes = block.strokes.map(flatToPolyline)
+      const total = strokes.reduce((n, pts) => n + pts.length, 0)
+      if (!total) continue
+      const look = penLook(block.penType, block.strokeWidth, block.inkColor)
+      prepared.push({
+        x: 0,
+        y: 0,
+        penType: block.penType,
+        look,
+        strokes: strokes.map((pts, i) => ({ points: pts, fullPath: new Path2D(penStrokePath(pts, block.penType, look.width, i)) })),
+        totalPoints: total,
+      })
+      grandTotalPoints += total
+      continue
+    }
     const layout =
       block.kind === 'handwriting'
         ? layoutHandwritingBlock(block.items, block.width, block.scale)
         : layoutDrawingBlock(block.points, block.width, block.height)
     if (!layout.totalPoints) continue
-    const nibStyle = block.nibStyle ?? 'fountain'
-    const strokes: PreparedStroke[] = layout.strokes.map((pts) => {
-      const pathStr =
-        nibStyle === 'fountain'
-          ? polylineToCalligraphicPath(pts, block.strokeWidth)
-          : polylineToSvgPath(pts)
-      return { points: pts, fullPath: new Path2D(pathStr) }
-    })
+    const penType = resolvePenType(block)
+    const look = penLook(penType, block.strokeWidth, block.inkColor)
+    const strokes: PreparedStroke[] = layout.strokes.map((pts, i) => ({
+      points: pts,
+      fullPath: new Path2D(penStrokePath(pts, penType, look.width, i)),
+    }))
     prepared.push({
       x: block.x,
       y: block.y,
-      inkColor: block.inkColor,
-      strokeWidth: block.strokeWidth,
-      nibStyle,
+      penType,
+      look,
       strokes,
       totalPoints: layout.totalPoints,
     })
@@ -196,34 +205,31 @@ export async function exportLetterAsVideo(params: {
         if (remaining <= 0) break
         ctx.save()
         ctx.translate(blk.x, blk.y)
-        ctx.fillStyle = blk.inkColor
-        ctx.strokeStyle = blk.inkColor
-        ctx.lineWidth = blk.strokeWidth
+        ctx.fillStyle = blk.look.color
+        ctx.strokeStyle = blk.look.color
+        ctx.lineWidth = blk.look.width
+        ctx.globalAlpha = blk.look.opacity
         ctx.lineCap = 'round'
         ctx.lineJoin = 'round'
+        const paint = (p: Path2D) => (blk.look.filled ? ctx.fill(p) : ctx.stroke(p))
 
-        for (const st of blk.strokes) {
+        for (let si = 0; si < blk.strokes.length; si++) {
+          const st = blk.strokes[si]
           if (remaining <= 0) break
+          if (!st.points.length) continue
           if (remaining >= st.points.length) {
-            if (blk.nibStyle === 'fountain') ctx.fill(st.fullPath)
-            else ctx.stroke(st.fullPath)
+            paint(st.fullPath)
             remaining -= st.points.length
             if (remaining === 0 && st.points.length > 0 && frameIdx < writeFrames) {
               const tip = st.points[st.points.length - 1]
-              activeTip = { x: blk.x + tip[0], y: blk.y + tip[1], color: blk.inkColor }
+              activeTip = { x: blk.x + tip[0], y: blk.y + tip[1], color: blk.look.color }
             }
           } else {
             const partial = st.points.slice(0, remaining)
-            const pathStr =
-              blk.nibStyle === 'fountain'
-                ? polylineToCalligraphicPath(partial, blk.strokeWidth)
-                : polylineToSvgPath(partial)
-            const p2d = new Path2D(pathStr)
-            if (blk.nibStyle === 'fountain') ctx.fill(p2d)
-            else ctx.stroke(p2d)
+            paint(new Path2D(penStrokePath(partial, blk.penType, blk.look.width, si)))
             const tip = partial[partial.length - 1]
             if (tip && frameIdx < writeFrames) {
-              activeTip = { x: blk.x + tip[0], y: blk.y + tip[1], color: blk.inkColor }
+              activeTip = { x: blk.x + tip[0], y: blk.y + tip[1], color: blk.look.color }
             }
             remaining = 0
           }

@@ -1,0 +1,625 @@
+/*
+ * mobile.css — Mobile agent: every viewport-size rule; imported last. See src/REVAMP_CONTRACT.md.
+ * Breakpoints (tokens.css): md 768px, lg 1100px.
+ *   ≥1100      desktop, untouched.
+ *   768–1099   tablet: narrower floating panels; 768–959 also folds the left panel into a rail button.
+ *   <768       phone (Doop M-01/M-02/M-03): floating top bar, MobileSheet over a 72px tool bar,
+ *              the existing .panel-left / .panel-right moved into the sheet, dialogs as bottom sheets.
+ * MobileSheet (components/MobileSheet.tsx) is a direct child of .studio-workspace; its data-tab /
+ * data-panel / data-state attributes drive the :has() rules below.
+ */
+
+/* MobileSheet chrome only exists on phones (sheet) and narrow tablets (rail). */
+.msheet,
+.msheet-rail {
+  display: none;
+}
+
+/* ---------- Tablet ---------- */
+@media (min-width: 768px) and (max-width: 1099px) {
+  .studio-workspace > .desk-stage {
+    padding: var(--float-top) 292px 150px; /* bottom: block toolbar + dock, as shell.css */
+  }
+
+  .studio-workspace .panel-left {
+    width: 240px;
+  }
+
+  .studio-workspace .panel-right {
+    width: 260px;
+  }
+
+  /* Same action lives in the More menu ("Custom models"). */
+  .doc-pill-models {
+    display: none;
+  }
+}
+
+/* Too narrow for both panels beside the paper: the left one folds into a button. */
+@media (min-width: 768px) and (max-width: 959px) {
+  .msheet-rail {
+    position: absolute;
+    top: var(--float-top);
+    left: var(--float-gap);
+    z-index: 21;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    width: 44px;
+    height: 44px;
+    padding: 0;
+    border: 1px solid var(--color-border);
+    border-radius: var(--radius-lg);
+    background: var(--color-bg);
+    color: var(--color-muted);
+    box-shadow: var(--float-shadow);
+    cursor: pointer;
+    transition: color 120ms ease-out, background-color 120ms ease-out;
+  }
+
+  .msheet-rail:hover {
+    color: var(--color-ink);
+  }
+
+  .msheet-rail[aria-expanded='true'] {
+    background: var(--color-primary-soft);
+    color: var(--color-primary);
+  }
+
+  .msheet-rail:focus-visible {
+    outline: 2px solid var(--color-primary);
+    outline-offset: 2px;
+  }
+
+  .studio-workspace:has(> .msheet-rail[aria-expanded='false']) .panel-left {
+    display: none;
+  }
+
+  .studio-workspace .panel-left {
+    top: calc(var(--float-top) + 52px);
+    max-height: calc(var(--stage-h) - var(--float-top) - 52px - var(--float-gap));
+  }
+
+  .studio-workspace > .desk-stage {
+    padding-left: calc(var(--float-gap) * 2 + 44px);
+  }
+}
+
+/* ---------- Phone ---------- */
+@media (max-width: 767px) {
+  .app-shell {
+    --m-top: 68px; /* 12px + 44px top bar + 12px */
+    --m-bar: 72px; /* tool bar */
+    --sheet-head: 75px; /* border + handle 24px + tabs 50px */
+    --sheet-h: 154px; /* collapsed: tabs + one row of the panel */
+    --sheet-ease: cubic-bezier(0.22, 1, 0.36, 1);
+    overflow-x: clip;
+  }
+
+  /* On .app-shell so the fixed toast above the sheet follows it too */
+  .app-shell:has(> .studio-workspace > .msheet[data-state='expanded']) {
+    --sheet-h: calc(var(--stage-h) * 0.55);
+  }
+
+  /* Top bar: compact doc pill + 44px actions */
+  .topbar {
+    top: 12px;
+    left: 12px;
+    right: 12px;
+    gap: 8px;
+  }
+
+  .doc-pill {
+    gap: 8px;
+    padding: 0 12px 0 8px;
+  }
+
+  .doc-pill-status,
+  .doc-pill-models,
+  .topbar-actions > .ui-btn[title^='Replay'] {
+    display: none;
+  }
+
+  .topbar-actions {
+    flex: none;
+    gap: 6px;
+    padding: 0;
+    background: transparent;
+    border: 0;
+    box-shadow: none;
+  }
+
+  .topbar-actions > .ui-btn,
+  .topbar-more-trigger {
+    height: 44px;
+    border-radius: var(--radius-lg);
+  }
+
+  .topbar-actions > .ui-btn[data-tone='ghost'],
+  .topbar-more-trigger {
+    padding: 0 12px;
+    background: var(--color-bg);
+    border: 1px solid var(--color-border);
+    box-shadow: var(--float-shadow);
+  }
+
+  .topbar-more-trigger {
+    width: 44px;
+    padding: 0;
+  }
+
+  .topbar-actions > .ui-btn[data-tone='primary'] {
+    padding: 0 14px;
+    font-size: var(--text-base);
+  }
+
+  .shared-banner {
+    top: calc(var(--m-top) - 4px);
+    left: 12px;
+    right: 12px;
+    transform: none;
+    height: auto;
+    min-height: 44px;
+    padding: 6px 6px 6px 14px;
+    white-space: normal;
+  }
+
+  /* Paper fits between the top bar and the sheet, 12px clear of each */
+  .studio-workspace > .desk-stage {
+    padding: var(--m-top) 12px calc(var(--m-bar) + var(--sheet-h) + 12px);
+    transition: padding-bottom 260ms var(--sheet-ease);
+  }
+
+  .paper-frame {
+    --paper-room: calc(var(--stage-h) - var(--m-top) - var(--m-bar) - var(--sheet-h) - 12px);
+    width: min(100%, max(120px, calc(var(--paper-room) * var(--paper-aspect, 0.77))));
+    transition: width 260ms var(--sheet-ease);
+  }
+
+  /* Leave room for the selection bar under the paper (8px gap + 2px border + 4px padding + 44px) */
+  .paper-frame:has(> .selection-bar) {
+    width: min(100%, max(120px, calc((var(--paper-room) - 58px) * var(--paper-aspect, 0.77))));
+  }
+
+  .selection-bar {
+    margin-top: 8px;
+    padding: 2px;
+    justify-content: center;
+  }
+
+  .selection-label,
+  .canvas-status {
+    display: none;
+  }
+
+  .selection-actions {
+    flex: 1;
+    justify-content: space-around;
+  }
+
+  .mini-btn {
+    height: 44px;
+    padding: 0 12px;
+    font-size: var(--text-sm);
+  }
+
+  /* Tool bar: the ToolDock as a full-width bar with 48px buttons */
+  .tool-dock {
+    top: calc(var(--stage-h) - var(--m-bar));
+    left: 0;
+    right: 0;
+    transform: none;
+    height: var(--m-bar);
+    padding: 0 12px 4px;
+    justify-content: space-around;
+    gap: 0;
+    background: var(--color-bg);
+    border: 0;
+    border-top: 1px solid var(--color-border);
+    border-radius: 0;
+    box-shadow: none;
+  }
+
+  .tool-dock > .ui-tool:not([aria-pressed]),
+  .tool-dock-sep,
+  .tool-dock-speed {
+    display: none;
+  }
+
+  .tool-dock > .ui-tool {
+    width: 48px;
+    height: 48px;
+    border-radius: var(--radius-lg);
+  }
+
+  .tool-dock > .ui-tool[data-state='active'] {
+    background: var(--color-primary-soft);
+    color: var(--color-primary);
+    box-shadow: none;
+  }
+
+  /* While the pen plays back, the playback bar takes the tool bar's slot */
+  .pb {
+    top: calc(var(--stage-h) - 10px);
+  }
+
+  /* Just above the sheet, clear of the paper's top edge */
+  .fv-toast {
+    bottom: calc(var(--m-bar) + var(--sheet-h) + 12px);
+    transition: bottom 260ms var(--sheet-ease);
+  }
+
+  /* Bottom sheet */
+  .msheet {
+    position: absolute;
+    left: 0;
+    right: 0;
+    bottom: var(--m-bar);
+    z-index: 26;
+    display: flex;
+    flex-direction: column;
+    height: var(--sheet-h);
+    background: var(--color-bg);
+    border: 1px solid var(--color-border);
+    border-bottom: 0;
+    border-radius: 20px 20px 0 0;
+    box-shadow: 0 -8px 28px rgba(29, 29, 32, 0.1);
+    font-family: var(--font-sans);
+    transition: height 260ms var(--sheet-ease);
+  }
+
+  .msheet-handle {
+    position: relative;
+    flex: none;
+    display: flex;
+    justify-content: center;
+    width: 100%;
+    height: 24px;
+    padding: 8px 0 0;
+    border: 0;
+    border-radius: 20px 20px 0 0;
+    background: transparent;
+    cursor: grab;
+    touch-action: none;
+  }
+
+  /* 44px hit area: reaches 20px above the sheet edge */
+  .msheet-handle::before {
+    content: '';
+    position: absolute;
+    inset: -20px 0 0;
+  }
+
+  .msheet-grab {
+    width: 40px;
+    height: 5px;
+    border-radius: 999px;
+    background: var(--color-border);
+    transition: background-color 120ms ease-out;
+  }
+
+  .msheet-handle:hover .msheet-grab {
+    background: var(--color-muted);
+  }
+
+  .msheet-handle:focus-visible {
+    outline: none;
+  }
+
+  .msheet-handle:focus-visible .msheet-grab {
+    background: var(--color-primary);
+    box-shadow: 0 0 0 3px var(--color-primary-soft);
+  }
+
+  .msheet-tabs.ui-chip-track {
+    display: grid;
+    grid-template-columns: repeat(4, 1fr);
+    margin: 0 12px;
+    border-radius: var(--radius-lg);
+  }
+
+  .msheet-tabs .ui-chip {
+    justify-content: center;
+    height: 44px;
+    border-radius: 9px;
+    font-size: var(--text-base);
+  }
+
+  .msheet-tabs .ui-chip[data-state='active'] {
+    font-weight: 600;
+  }
+
+  .msheet-tabs .ui-chip:focus-visible {
+    outline: 2px solid var(--color-primary);
+    outline-offset: -2px;
+  }
+
+  /* The existing panels, laid into the sheet under its tabs */
+  .studio-workspace .panel-left,
+  .studio-workspace .panel-right {
+    top: auto;
+    left: 0;
+    right: 0;
+    bottom: var(--m-bar);
+    z-index: 27;
+    width: auto;
+    height: calc(var(--sheet-h) - var(--sheet-head));
+    max-height: none;
+    padding: 4px 0 12px;
+    background: transparent;
+    border: 0;
+    border-radius: 0;
+    box-shadow: none;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    transition: height 260ms var(--sheet-ease);
+  }
+
+  .studio-workspace:has(> .msheet[data-panel='right']) .panel-left,
+  .studio-workspace:has(> .msheet[data-panel='left']) .panel-right {
+    display: none;
+  }
+
+  .studio-workspace :is(.panel-left, .panel-right) > .ui-panel-section {
+    padding: 8px 12px;
+    border-top: 0;
+  }
+
+  /* Tab → sections. Text: text + add. Layers: layers + paper.
+     Doodle: AI doodle (or the empty hint) + ink. Ink: handwriting style, ink, pen, delete. */
+  .studio-workspace:has(> .msheet[data-tab='text']) .panel-left > :is(.lp-layers-section, .lp-paper),
+  .studio-workspace:has(> .msheet[data-tab='layers']) .panel-left > .lp-text,
+  .studio-workspace:has(> .msheet[data-tab='layers']) .panel-left > .ui-panel-section:has(.lp-add-grid),
+  .studio-workspace:has(> .msheet[data-tab='doodle']) .panel-right > .ri-actions,
+  .studio-workspace:has(> .msheet[data-tab='doodle']) .panel-right > .ui-panel-section:has(.ri-pens, .ri-rewrite),
+  .studio-workspace:has(> .msheet[data-tab='ink']) .panel-right > .ui-panel-section:has(.ri-prompt) {
+    display: none;
+  }
+
+  /* Prompt inputs at 16px so iOS doesn't zoom on focus */
+  .lp-textarea,
+  .ri-prompt input,
+  .ri-search input,
+  .ri-select,
+  .dlg-input {
+    font-size: var(--text-md);
+    line-height: 22px;
+  }
+
+  /* Touch targets ≥44px inside the sheet */
+  .studio-workspace :is(.panel-left, .panel-right) .ui-btn,
+  .lp-add,
+  .lp-template,
+  .lp-occasion,
+  .lp-icon-btn,
+  .ri-search,
+  .ri-select:not(.ri-writer-list),
+  .ri-slider input[type='range'] {
+    height: 44px;
+  }
+
+  .lp-toggle,
+  .lp-disclosure,
+  .ri-text-btn {
+    min-height: 44px;
+  }
+
+  .lp-icon-btn {
+    width: 44px;
+  }
+
+  .lp-layer-main,
+  .lp-layer-paper {
+    height: 48px;
+    font-size: var(--text-base);
+  }
+
+  .lp-layer-actions {
+    top: 2px;
+    bottom: 2px;
+  }
+
+  /* No hover on touch: the selected row keeps its actions out */
+  .lp-layer[data-state='active'] .lp-layer-actions {
+    display: flex;
+  }
+
+  .lp-add-grid {
+    gap: 8px;
+  }
+
+  .ri-prompt {
+    height: 52px;
+    padding: 0 4px 0 12px;
+  }
+
+  .ri-idea {
+    height: 44px;
+    padding: 0 14px;
+  }
+
+  .ri-tiles {
+    grid-template-columns: repeat(4, 1fr);
+  }
+
+  .ri-tile {
+    height: 72px;
+  }
+
+  .ri-pens.ui-chip-track {
+    display: grid;
+    grid-template-columns: repeat(4, 1fr);
+    align-self: stretch;
+    border-radius: var(--radius-lg);
+  }
+
+  .ri-pens .ui-chip {
+    justify-content: center;
+    height: 44px;
+    border-radius: 9px;
+    font-size: var(--text-sm);
+  }
+
+  .ri-swatches {
+    grid-template-columns: repeat(6, 44px);
+    justify-content: space-between;
+    justify-items: center;
+    gap: 0;
+  }
+
+  .ri-swatches .ui-swatch {
+    position: relative;
+    width: 28px;
+    height: 28px;
+    margin: 8px 0;
+  }
+
+  .ri-swatches .ui-swatch::before {
+    content: '';
+    position: absolute;
+    inset: -8px;
+    border-radius: 999px;
+  }
+
+  /* Dialogs become bottom sheets (Doop M-03) */
+  .dlg-scrim {
+    place-items: end stretch;
+    padding: 0;
+  }
+
+  .dlg {
+    max-width: none;
+    max-height: calc(100dvh - 24px);
+    border-radius: 20px 20px 0 0;
+  }
+
+  .dlg-head {
+    padding: 16px 12px 4px 16px;
+  }
+
+  .dlg-close {
+    width: 44px;
+    height: 44px;
+    border-radius: 999px;
+    background: var(--color-panel);
+  }
+
+  .dlg-desc {
+    padding: 0 16px 4px;
+  }
+
+  .dlg-body {
+    padding: 12px 16px 16px;
+  }
+
+  .dlg-foot {
+    flex-wrap: wrap;
+    padding: 12px 16px 16px;
+    border-radius: 0;
+  }
+
+  .dlg-foot .ui-btn {
+    height: 44px;
+  }
+
+  .dlg-input {
+    height: 44px;
+  }
+
+  .dlg-segmented .ui-chip {
+    height: 44px;
+  }
+
+  .dl-formats {
+    grid-template-columns: repeat(2, 1fr);
+  }
+
+  .dl-format {
+    height: 60px;
+    padding: 0 14px;
+  }
+
+  .dl-format-name {
+    font-size: var(--text-base);
+  }
+
+  .dl-format-hint {
+    font-size: var(--text-xs);
+  }
+
+  /* Download: one full-width action, the note under it; the head's close button replaces Cancel */
+  .dlg-download .dlg-foot {
+    background: var(--color-bg);
+    border-top: 0;
+  }
+
+  .dlg-download .dlg-btn-outline {
+    display: none;
+  }
+
+  .dlg-download .dlg-foot > .ui-btn[data-tone='primary'] {
+    order: -1;
+    flex: 1 1 100%;
+    height: 48px;
+    border-radius: var(--radius-lg);
+    font-size: 15px;
+  }
+
+  .dlg-download .dlg-foot-note {
+    flex: 1 1 100%;
+    text-align: center;
+  }
+
+  .sh-row {
+    flex-wrap: wrap;
+  }
+
+  .model-status-grid {
+    grid-template-columns: 1fr;
+  }
+
+  .rv-actions {
+    left: 12px;
+    right: 12px;
+    bottom: 12px;
+    translate: none;
+  }
+
+  .rv-actions .ui-btn {
+    flex: 1;
+    height: 44px;
+  }
+}
+
+/* Small phones: the mark alone carries the doc pill so the actions keep their size */
+@media (max-width: 379px) {
+  .doc-pill {
+    padding: 0 8px;
+  }
+
+  .doc-pill-title {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+}
+
+@media (max-width: 399px) {
+  .ui-btn.pb-skip {
+    display: none;
+  }
+}
+
+@media (max-width: 767px) and (prefers-reduced-motion: reduce) {
+  .msheet,
+  .studio-workspace .panel-left,
+  .studio-workspace .panel-right,
+  .studio-workspace > .desk-stage,
+  .paper-frame,
+  .fv-toast {
+    transition: none;
+  }
+}

@@ -6,13 +6,19 @@ export interface InkPreset {
   color: string
 }
 
+/** The Doop ink palette (tokens --color-ink-<id>); `id` doubles as the Swatch `ink` name. */
 export const INK_PRESETS: InkPreset[] = [
-  { id: 'indigo', name: 'Fountain Indigo', color: '#1B2B65' },
-  { id: 'black', name: 'Classic Black', color: '#181A1F' },
-  { id: 'sepia', name: 'Vintage Sepia', color: '#5C3A21' },
-  { id: 'pine', name: 'Forest Pine', color: '#1E4D3B' },
-  { id: 'plum', name: 'Burgundy Plum', color: '#6B1D3B' },
-  { id: 'graphite', name: 'Graphite', color: '#4B525E' },
+  { id: 'navy', name: 'Navy', color: '#22358C' },
+  { id: 'black', name: 'Black', color: '#1D1D20' },
+  { id: 'blue', name: 'Blue', color: '#2B5FD9' },
+  { id: 'teal', name: 'Teal', color: '#12808A' },
+  { id: 'green', name: 'Green', color: '#2F7D4F' },
+  { id: 'purple', name: 'Purple', color: '#6B3FA0' },
+  { id: 'red', name: 'Red', color: '#C0392B' },
+  { id: 'pink', name: 'Pink', color: '#D6457A' },
+  { id: 'orange', name: 'Orange', color: '#E8731C' },
+  { id: 'brown', name: 'Brown', color: '#7A4B2A' },
+  { id: 'gold', name: 'Gold', color: '#B8892B' },
 ]
 
 export const PAPER_TEMPLATES: Record<PaperTemplateId, PaperTemplate> = {

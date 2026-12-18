@@ -7,6 +7,11 @@ export type PaperTemplateId =
 
 export type HandwritingRole = 'date' | 'greeting' | 'paragraph' | 'signature'
 
+export type EditorTool = 'select' | 'text' | 'doodle' | 'pen' | 'eraser'
+
+/** Pen look. Legacy `nibStyle`: monoline ≈ gel, fountain = fountain. */
+export type PenType = 'gel' | 'fountain' | 'crayon' | 'pencil'
+
 export type BlockStatus = 'idle' | 'queued' | 'generating' | 'done' | 'error'
 
 export type WordItem =
@@ -27,6 +32,8 @@ export interface HandwritingBlock {
   inkColor: string
   strokeWidth: number
   nibStyle?: 'fountain' | 'monoline'
+  penType?: PenType
+  hidden?: boolean
   seed: number
   items: WordItem[]
   status: BlockStatus
@@ -53,6 +60,8 @@ export interface DrawingBlock {
   inkColor: string
   strokeWidth: number
   nibStyle?: 'fountain' | 'monoline'
+  penType?: PenType
+  hidden?: boolean
   seed: number
   points: Float32Array | null
   candidates: DrawingCandidate[]
@@ -61,7 +70,18 @@ export interface DrawingBlock {
   error?: string
 }
 
-export type LetterBlock = HandwritingBlock | DrawingBlock
+export interface FreehandBlock {
+  id: string
+  kind: 'freehand'
+  /** One array per stroke: flat x,y pairs in paper coords. */
+  strokes: number[][]
+  inkColor: string
+  penType: PenType
+  strokeWidth: number
+  hidden?: boolean
+}
+
+export type LetterBlock = HandwritingBlock | DrawingBlock | FreehandBlock
 
 export interface PaperTemplate {
   id: PaperTemplateId

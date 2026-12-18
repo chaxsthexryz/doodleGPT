@@ -1,0 +1,57 @@
+/*
+ * dock.css — ToolDock (bottom-center floating tool track). See src/REVAMP_CONTRACT.md.
+ * Positioned against .app-shell (shell.css makes it relative), at the bottom of the first viewport.
+ */
+
+.tool-dock {
+  position: absolute;
+  top: calc(var(--stage-h) - 20px - 52px);
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 25;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  height: 52px;
+  padding: 0 6px;
+  background: var(--color-panel);
+  border: 1px solid var(--color-border);
+  border-radius: 14px;
+  box-shadow: 0 8px 24px rgba(29, 29, 32, 0.08);
+}
+
+.tool-dock .ui-tool:disabled {
+  opacity: 0.4;
+  background: transparent;
+  color: var(--color-muted);
+  cursor: not-allowed;
+}
+
+.tool-dock-sep {
+  width: 1px;
+  height: 24px;
+  margin: 0 4px;
+  background: var(--color-border);
+}
+
+.tool-dock-speed {
+  appearance: none;
+  height: 40px;
+  min-width: 48px;
+  padding: 0 8px;
+  border: 0;
+  border-radius: 9px;
+  background: transparent;
+  font: 500 var(--text-xs) / 1 var(--font-sans);
+  font-variant-numeric: tabular-nums;
+  color: var(--color-muted);
+  text-align: center;
+  text-align-last: center;
+  cursor: pointer;
+  transition: color 120ms ease-out, background-color 120ms ease-out;
+}
+
+.tool-dock-speed:hover {
+  background: rgba(0, 0, 0, 0.04);
+  color: var(--color-ink);
+}

@@ -1,0 +1,61 @@
+/*
+ * Design tokens — mirrored from Doop canvas NtImEk9GjH (light/blue theme; the "green" theme is not shipped).
+ * Change values in Doop first, then here. Names match Doop so frame CSS ports 1:1.
+ */
+:root {
+  --color-bg: #ffffff;
+  --color-canvas: #f5f5f5;
+  --color-canvas-dot: #d9d9d9;
+  --color-panel: #f2f2f2;
+  --color-border: #e5e5e5;
+  --color-ink: #1d1d20;
+  --color-muted: #6e6e6e;
+  --color-primary: #1a73e8;
+  --color-primary-soft: #e8f0fe;
+  --color-primary-text: #1557b0;
+  --color-paper: #fbf7ee;
+  --color-success: #1f9d55;
+
+  /* Ink palette (Swatch) */
+  --color-ink-navy: #22358c;
+  --color-ink-black: #1d1d20;
+  --color-ink-blue: #2b5fd9;
+  --color-ink-teal: #12808a;
+  --color-ink-green: #2f7d4f;
+  --color-ink-purple: #6b3fa0;
+  --color-ink-red: #c0392b;
+  --color-ink-pink: #d6457a;
+  --color-ink-orange: #e8731c;
+  --color-ink-brown: #7a4b2a;
+  --color-ink-gold: #b8892b;
+
+  --radius-sm: 6px;
+  --radius-md: 8px;
+  --radius-lg: 12px;
+
+  --font-sans: Inter, system-ui, sans-serif;
+  --font-hand: Caveat, cursive;
+
+  --text-xs: 12px;
+  --text-sm: 13px;
+  --text-base: 14px;
+}
+
+/* Content pages, cookie consent, guide (agent G) — from Doop NtImEk9GjH */
+:root {
+  --color-success-soft: #e7f5ec;
+  --color-warning-soft: #fff4e0;
+  --color-warning-text: #8a5a00;
+  --color-scrim: rgba(29, 29, 32, 0.32);
+
+  --container-article: 680px;
+  --container-page: 1120px;
+  /* Breakpoints are reference values: custom properties can't be used inside @media. */
+  --breakpoint-md: 768px;
+  --breakpoint-lg: 1100px;
+
+  --text-md: 16px;
+  --text-lg: 20px;
+  --text-xl: 28px;
+  --text-2xl: 40px;
+}

@@ -1,56 +1,100 @@
-import React from 'react'
+import { useEffect, useRef, useState, type CSSProperties } from 'react'
 import { MailOpen } from 'lucide-react'
+import { Button } from './ui/Button'
+import { DialogFrame } from './DownloadDialog'
+
+export interface EnvelopeProps {
+  /** Recipient name, written by hand on the front ("To Grandma"). */
+  to?: string
+  /** Sender name; its first letter is pressed into the seal. */
+  from?: string
+  /** Any CSS color, e.g. var(--color-ink-red). */
+  sealColor?: string
+  /** Flap folded back (opening animation). */
+  open?: boolean
+  className?: string
+  style?: CSSProperties
+}
+
+/** Cream envelope with a wax seal, shared by the share preview, the opening modal and the recipient pocket. */
+export function Envelope({ to, from, sealColor = 'var(--color-ink-red)', open = false, className, style }: EnvelopeProps) {
+  const initial = from?.trim().charAt(0).toUpperCase()
+  return (
+    <div
+      className={className ? `env ${className}` : 'env'}
+      data-open={open || undefined}
+      style={{ ...style, ['--seal' as string]: sealColor }}
+      aria-hidden="true"
+    >
+      <svg className="env-creases" viewBox="0 0 260 150" preserveAspectRatio="none">
+        <path d="M0 150 104 70M260 150 156 70" />
+      </svg>
+      <svg className="env-flap" viewBox="0 0 260 87" preserveAspectRatio="none">
+        <path d="M0 0H260L130 87Z" />
+      </svg>
+      <span className="env-seal">{initial}</span>
+      {to?.trim() && <span className="env-to">To {to.trim()}</span>}
+    </div>
+  )
+}
 
 interface EnvelopeModalProps {
   open: boolean
   onOpenWatch: () => void
   onSkipInstant: () => void
+  to?: string
+  from?: string
+  sealColor?: string
 }
 
-export const EnvelopeModal: React.FC<EnvelopeModalProps> = ({ open, onOpenWatch, onSkipInstant }) => {
-  if (!open) return null
+const reducedMotion = () => window.matchMedia('(prefers-reduced-motion: reduce)').matches
+
+export const EnvelopeModal = ({ open, onOpenWatch, onSkipInstant, to, from, sealColor }: EnvelopeModalProps) => {
+  const [opening, setOpening] = useState(false)
+  const timerRef = useRef<number | undefined>(undefined)
+
+  if (!open && opening) setOpening(false)
+
+  // Closing (or unmounting) cancels a pending open so onOpenWatch never fires after a skip.
+  useEffect(() => {
+    if (!open) window.clearTimeout(timerRef.current)
+  }, [open])
+  useEffect(() => () => window.clearTimeout(timerRef.current), [])
+
+  const openAndWatch = () => {
+    if (opening) return
+    if (reducedMotion()) return onOpenWatch()
+    setOpening(true)
+    // Let the flap fold back before the letter starts writing.
+    timerRef.current = window.setTimeout(onOpenWatch, 560)
+  }
+
+  const skip = () => {
+    window.clearTimeout(timerRef.current)
+    onSkipInstant()
+  }
 
   return (
-    <div className="envelope-backdrop" role="dialog" aria-modal="true" aria-labelledby="envelope-title">
-      <div className="envelope-card">
-        <div className="envelope-visual" aria-hidden="true">
-          <svg viewBox="0 0 360 220" width="320" height="196">
-            <defs>
-              <linearGradient id="envPaper" x1="0%" y1="0%" x2="100%" y2="100%">
-                <stop offset="0%" stopColor="#FCF9F2" />
-                <stop offset="100%" stopColor="#F2EAD9" />
-              </linearGradient>
-              <linearGradient id="envSeal" x1="0%" y1="0%" x2="100%" y2="100%">
-                <stop offset="0%" stopColor="#A83232" />
-                <stop offset="100%" stopColor="#651515" />
-              </linearGradient>
-            </defs>
-            <rect x="10" y="14" width="340" height="192" rx="8" fill="url(#envPaper)" stroke="#D4C7AD" strokeWidth="2" />
-            <path d="M12 198 L180 96 L348 198" fill="none" stroke="#DECFA9" strokeWidth="1.5" />
-            <path d="M12 18 L180 126 L348 18 Z" fill="#F6EFE0" stroke="#D4C7AD" strokeWidth="1.8" />
-            <circle cx="180" cy="126" r="24" fill="url(#envSeal)" />
-            <circle cx="180" cy="126" r="18" fill="none" stroke="#DF9F9F" strokeWidth="1" opacity="0.6" />
-            <path d="M180 115 L185 127 L180 137 L175 127 Z" fill="none" stroke="#F8E1E1" strokeWidth="1.5" />
-          </svg>
-        </div>
-
-        <h2 id="envelope-title" className="envelope-title">
-          A handwritten letter for you
-        </h2>
-        <p className="envelope-sub">
-          Open the sealed envelope to watch the pen write this letter live on paper.
-        </p>
-
-        <div className="envelope-actions">
-          <button type="button" className="btn btn-primary" onClick={onOpenWatch}>
-            <MailOpen size={16} />
-            <span>Open &amp; watch it write</span>
-          </button>
-          <button type="button" className="btn btn-ghost" onClick={onSkipInstant}>
-            Skip animation &amp; view letter
-          </button>
-        </div>
+    <DialogFrame
+      open={open}
+      onClose={skip}
+      hideClose
+      closeOnScrim={false}
+      className="dlg-envelope"
+      title={from?.trim() ? `${from.trim()} sent you a handwritten letter` : 'A handwritten letter for you'}
+      description="Open it to watch the pen write every line, live."
+    >
+      <div className="dlg-envelope-stage">
+        <Envelope to={to} from={from} sealColor={sealColor} open={opening} />
       </div>
-    </div>
+      <div className="dlg-envelope-actions">
+        <Button icon={<MailOpen size={15} />} onClick={openAndWatch} data-autofocus>
+          Open &amp; watch it write
+        </Button>
+        <Button tone="ghost" onClick={skip} disabled={opening}>
+          Skip, show the whole letter
+        </Button>
+      </div>
+    </DialogFrame>
   )
 }

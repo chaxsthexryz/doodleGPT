@@ -2,7 +2,7 @@ import type { ModelState, WordItem } from '../types/letter'
 import type { WorkerInboundMessage, WorkerOutboundMessage } from './drawEngine.worker'
 
 const HAND_URL = '/models/hand.npz'
-const SKETCH_URL = '/models/sketch.npz'
+const SKETCH_URL = '/models/sketch.npz?v=8q5'
 const WORDS_URL = '/models/words.npz'
 
 export type SynthesisJob =
