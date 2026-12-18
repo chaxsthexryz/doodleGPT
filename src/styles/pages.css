@@ -215,6 +215,14 @@ a.ui-btn {
   height: 24px;
   border-radius: var(--radius-sm);
 }
+.site-wordmark {
+  display: block;
+  height: 24px;
+  width: auto;
+}
+.site-wordmark-sm {
+  height: 20px;
+}
 .site-nav {
   display: flex;
   gap: 4px;

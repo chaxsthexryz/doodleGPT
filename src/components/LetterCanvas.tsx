@@ -1,14 +1,17 @@
 import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { Minus, Pencil, Plus, RotateCw, Trash2 } from 'lucide-react'
 import type { DrawingBlock, EditorTool, HandwritingBlock, LetterBlock, PaperTemplate, PenType, PlaybackSpeed } from '../types/letter'
-import { flatToPolyline, layoutDrawingBlock, type StrokePolyline } from '../utils/strokeLayout'
+import { flatToPolyline, layoutDrawingBlock, layoutHandwritingBlock, type StrokePolyline } from '../utils/strokeLayout'
 import { FREEHAND_WIDTH, pushIfFar, simplifyStroke } from '../utils/freehand'
 import { PEN_FILTER_IDS, penGroupAttrs, penLook, penStrokePath, resolvePenType, slicePenStrokes } from '../utils/penTypes'
 import { clampToPage, pageAt, pageTop, sheetHeight, type Pagination } from '../utils/paginate'
 
-/** dataTransfer type set by the "Add AI doodle" button; dropping it on a page asks for a doodle there. */
+/** dataTransfer types accepted on page drop: AI doodles and free-placed handwritten notes. */
 export const DOODLE_DRAG_TYPE = 'application/x-drawgpt-doodle'
+export const TEXT_NOTE_DRAG_TYPE = 'application/x-drawgpt-textnote'
 const DOODLE_SIZE = 200
+const NOTE_DEFAULT_W = 280
+const NOTE_DEFAULT_H = 88
 
 interface LetterCanvasProps {
   svgRef: React.RefObject<SVGSVGElement>
@@ -29,8 +32,9 @@ interface LetterCanvasProps {
   onSelectBlock?: (id: string | null) => void
   onUpdateBlockPosition?: (id: string, x: number, y: number) => void
   onUpdateBlockSize?: (id: string, width: number, height?: number) => void
-  /** Doodle button dropped on the sheet: top-left of a DOODLE_SIZE box, already inside one page. */
+  /** Doodle or text note button dropped on the sheet, already kept inside one page. */
   onDropDoodle?: (x: number, y: number) => void
+  onDropTextNote?: (x: number, y: number) => void
   /** Selected doodle's toolbar. */
   onEditBlock?: (id: string) => void
   onRedrawBlock?: (id: string) => void
@@ -70,11 +74,13 @@ type DragSession =
       origY: number
       origW: number
       origH: number
+      lockHeight?: boolean
     }
 
 interface BlockLayout {
   strokes: StrokePolyline[]
   totalPoints: number
+  height?: number
 }
 
 const EMPTY: BlockLayout = { strokes: [], totalPoints: 0 }
@@ -102,6 +108,7 @@ export const LetterCanvas: React.FC<LetterCanvasProps> = ({
   onUpdateBlockPosition,
   onUpdateBlockSize,
   onDropDoodle,
+  onDropTextNote,
   onEditBlock,
   onRedrawBlock,
   onDeleteBlock,
@@ -138,7 +145,7 @@ export const LetterCanvas: React.FC<LetterCanvasProps> = ({
   const [isPanning, setIsPanning] = useState(false)
   const panRef = useRef<{ pointerId: number; startX: number; startY: number; origLeft: number; origTop: number; moved: boolean } | null>(null)
   const justPannedRef = useRef(false)
-  const [dropBox, setDropBox] = useState<{ x: number; y: number } | null>(null)
+  const [dropBox, setDropBox] = useState<{ x: number; y: number; w: number; h: number } | null>(null)
   const [, setTick] = useState(0)
   const revealedRef = useRef<Record<string, number>>({})
   const prevTotalRef = useRef<Record<string, number>>({})
@@ -148,11 +155,16 @@ export const LetterCanvas: React.FC<LetterCanvasProps> = ({
   const currentPageRef = useRef(0)
   const [currentPage, setCurrentPage] = useState(0)
 
-  // Handwriting strokes are already in sheet coordinates; doodles are laid out in their own box.
+  // Flowing handwriting uses paginated sheet coords; floating notes and doodles lay out inside their own box.
   const layouts = useMemo(() => {
     const map: Record<string, BlockLayout> = {}
     for (const b of blocks) {
-      map[b.id] = b.kind === 'handwriting' ? (pages.blocks[b.id] ?? EMPTY) : layoutDrawingBlock(b.points, b.width, b.height)
+      map[b.id] =
+        b.kind === 'handwriting'
+          ? b.floating
+            ? layoutHandwritingBlock(b.items, Math.max(120, b.width || NOTE_DEFAULT_W), b.scale)
+            : (pages.blocks[b.id] ?? EMPTY)
+          : layoutDrawingBlock(b.points, b.width, b.height)
     }
     return map
   }, [blocks, pages])
@@ -390,25 +402,38 @@ export const LetterCanvas: React.FC<LetterCanvasProps> = ({
     return [pt.x, pt.y]
   }
 
-  /** Top-left of a doodle box centred on a sheet point, kept inside one page. */
-  const doodleSpot = (sx: number, sy: number) => ({
-    x: Math.round(Math.max(16, Math.min(W - DOODLE_SIZE - 16, sx - DOODLE_SIZE / 2))),
-    y: clampToPage(sy - DOODLE_SIZE / 2, DOODLE_SIZE, template, pageCount),
+  /** Top-left of a box centred on a sheet point, kept inside one page. */
+  const dropSpot = (sx: number, sy: number, w: number, h: number) => ({
+    x: Math.round(Math.max(16, Math.min(W - w - 16, sx - w / 2))),
+    y: clampToPage(sy - h / 2, h, template, pageCount),
+    w,
+    h,
   })
 
   const handleDragOver = (e: React.DragEvent<SVGSVGElement>) => {
-    if (readOnly || !e.dataTransfer.types.includes(DOODLE_DRAG_TYPE)) return
+    const isDoodle = e.dataTransfer.types.includes(DOODLE_DRAG_TYPE)
+    const isNote = e.dataTransfer.types.includes(TEXT_NOTE_DRAG_TYPE)
+    if (readOnly || (!isDoodle && !isNote)) return
     e.preventDefault()
     e.dataTransfer.dropEffect = 'copy'
-    setDropBox(doodleSpot(...clientToSvg(e.clientX, e.clientY)))
+    const [sx, sy] = clientToSvg(e.clientX, e.clientY)
+    setDropBox(isNote ? dropSpot(sx, sy, NOTE_DEFAULT_W, NOTE_DEFAULT_H) : dropSpot(sx, sy, DOODLE_SIZE, DOODLE_SIZE))
   }
 
   const handleDrop = (e: React.DragEvent<SVGSVGElement>) => {
-    if (!e.dataTransfer.types.includes(DOODLE_DRAG_TYPE)) return
+    const isDoodle = e.dataTransfer.types.includes(DOODLE_DRAG_TYPE)
+    const isNote = e.dataTransfer.types.includes(TEXT_NOTE_DRAG_TYPE)
+    if (!isDoodle && !isNote) return
     e.preventDefault()
     setDropBox(null)
-    const spot = doodleSpot(...clientToSvg(e.clientX, e.clientY))
-    onDropDoodle?.(spot.x, spot.y)
+    const [sx, sy] = clientToSvg(e.clientX, e.clientY)
+    if (isNote) {
+      const spot = dropSpot(sx, sy, NOTE_DEFAULT_W, NOTE_DEFAULT_H)
+      onDropTextNote?.(spot.x, spot.y)
+    } else {
+      const spot = dropSpot(sx, sy, DOODLE_SIZE, DOODLE_SIZE)
+      onDropDoodle?.(spot.x, spot.y)
+    }
   }
 
   const drawing = !readOnly && (tool === 'pen' || tool === 'eraser')
@@ -488,10 +513,15 @@ export const LetterCanvas: React.FC<LetterCanvasProps> = ({
       const start = Math.round(Math.max(16, Math.min(end - min, orig + d)))
       return [start, end - start]
     }
-    const [nextX, nextW] = span(drag.origX, drag.origW, dx, drag.hx, 80, W)
-    const [relY, nextH] = span(drag.origY - top, drag.origH, dy, drag.hy, 80, H)
-    onUpdateBlockSize?.(drag.blockId, nextW, nextH)
-    if (!drag.hx || !drag.hy) onUpdateBlockPosition?.(drag.blockId, nextX, relY + top)
+    const [nextX, nextW] = span(drag.origX, drag.origW, dx, drag.hx, drag.lockHeight ? 120 : 80, W)
+    if (drag.lockHeight) {
+      onUpdateBlockSize?.(drag.blockId, nextW)
+      if (!drag.hx) onUpdateBlockPosition?.(drag.blockId, nextX, drag.origY)
+    } else {
+      const [relY, nextH] = span(drag.origY - top, drag.origH, dy, drag.hy, 80, H)
+      onUpdateBlockSize?.(drag.blockId, nextW, nextH)
+      if (!drag.hx || !drag.hy) onUpdateBlockPosition?.(drag.blockId, nextX, relY + top)
+    }
   }
 
   const handlePointerUp = () => {
@@ -510,7 +540,7 @@ export const LetterCanvas: React.FC<LetterCanvasProps> = ({
       const look = penLook(penType, block.strokeWidth, block.inkColor)
       const sliced = slicePenStrokes(layout.strokes, revealed, penType, look.width)
       if (!activePenTip && sliced.penTip && !isPaused) {
-        const [ox, oy] = block.kind === 'drawing' ? [block.x, block.y] : [0, 0]
+        const [ox, oy] = block.kind === 'drawing' || block.floating ? [block.x, block.y] : [0, 0]
         activePenTip = [ox + sliced.penTip[0], oy + sliced.penTip[1]]
         activePenColor = block.inkColor
       }
@@ -518,7 +548,21 @@ export const LetterCanvas: React.FC<LetterCanvasProps> = ({
     })
   )
 
-  const selected = blocks.find((b): b is DrawingBlock => b.kind === 'drawing' && b.id === selectedBlockId) ?? null
+  const selected =
+    blocks.find((b): b is DrawingBlock | HandwritingBlock => (b.kind === 'drawing' || (b.kind === 'handwriting' && Boolean(b.floating))) && b.id === selectedBlockId) ??
+    null
+  const selectedBox = selected
+    ? selected.kind === 'drawing'
+      ? { x: selected.x, y: selected.y, w: selected.width, h: selected.height, label: `Doodle: ${selected.prompt}`, actionLabel: 'Redraw doodle' }
+      : {
+          x: selected.x,
+          y: selected.y,
+          w: Math.max(120, selected.width || NOTE_DEFAULT_W),
+          h: Math.max(52, layouts[selected.id]?.height ?? NOTE_DEFAULT_H),
+          label: 'Text note',
+          actionLabel: 'Rewrite note',
+        }
+    : null
   const interactive = !readOnly && tool === 'select'
   const pageList = Array.from({ length: pageCount }, (_, k) => k)
   const isPortrait = template.orientation === 'portrait'
@@ -671,7 +715,7 @@ export const LetterCanvas: React.FC<LetterCanvasProps> = ({
               if (!r) return null
               const { sliced, look } = r
 
-              if (b.kind === 'handwriting') {
+              if (b.kind === 'handwriting' && !b.floating) {
                 const boxes = pages.blocks[b.id]?.boxes ?? []
                 const waiting = sliced.paths.length === 0 && boxes[0]
                 return (
@@ -705,6 +749,9 @@ export const LetterCanvas: React.FC<LetterCanvasProps> = ({
                 )
               }
 
+              const isNote = b.kind === 'handwriting' && Boolean(b.floating)
+              const bw = isNote ? Math.max(120, b.width || NOTE_DEFAULT_W) : (b as DrawingBlock).width
+              const bh = isNote ? Math.max(52, layouts[b.id]?.height ?? NOTE_DEFAULT_H) : (b as DrawingBlock).height
               const isSelected = b.id === selectedBlockId
               return (
                 <g
@@ -718,8 +765,8 @@ export const LetterCanvas: React.FC<LetterCanvasProps> = ({
                       data-ui-only="true"
                       x={-8}
                       y={-8}
-                      width={b.width + 16}
-                      height={b.height + 16}
+                      width={bw + 16}
+                      height={bh + 16}
                       className={`block-hit${isSelected ? ' is-selected' : ''}`}
                       fill="transparent"
                       onPointerDown={(e) => {
@@ -727,7 +774,7 @@ export const LetterCanvas: React.FC<LetterCanvasProps> = ({
                         e.stopPropagation()
                         onSelectBlock?.(b.id)
                         const [sx, sy] = clientToSvg(e.clientX, e.clientY)
-                        dragRef.current = { kind: 'move', blockId: b.id, startX: sx, startY: sy, origX: b.x, origY: b.y, width: b.width, height: b.height }
+                        dragRef.current = { kind: 'move', blockId: b.id, startX: sx, startY: sy, origX: b.x, origY: b.y, width: bw, height: bh }
                       }}
                       onDoubleClick={(e) => {
                         e.stopPropagation()
@@ -738,9 +785,19 @@ export const LetterCanvas: React.FC<LetterCanvasProps> = ({
 
                   {sliced.paths.length === 0 && !readOnly && (
                     <g data-ui-only="true" pointerEvents="none">
-                      <rect className="sheet-doodle-wait" x={0} y={0} width={b.width} height={b.height} rx={8} />
-                      <text className="sheet-wait" x={b.width / 2} y={b.height / 2} textAnchor="middle">
-                        {b.status === 'error' ? 'Couldn’t draw this' : b.status === 'generating' ? 'Sketching…' : `Drawing “${b.prompt}”`}
+                      <rect className="sheet-doodle-wait" x={0} y={0} width={bw} height={bh} rx={8} />
+                      <text className="sheet-wait" x={bw / 2} y={bh / 2} textAnchor="middle">
+                        {isNote
+                          ? b.status === 'error'
+                            ? 'Couldn’t write note'
+                            : b.status === 'generating'
+                              ? 'Writing note…'
+                              : `Note: “${b.text.slice(0, 18)}”`
+                          : b.status === 'error'
+                            ? 'Couldn’t draw this'
+                            : b.status === 'generating'
+                              ? 'Sketching…'
+                              : `Drawing “${(b as DrawingBlock).prompt}”`}
                       </text>
                     </g>
                   )}
@@ -758,11 +815,11 @@ export const LetterCanvas: React.FC<LetterCanvasProps> = ({
                           <rect
                             key={`${hx}${hy}`}
                             className="block-handle"
-                            x={-8 + hx * (b.width + 16) - HANDLE / 2}
-                            y={-8 + hy * (b.height + 16) - HANDLE / 2}
+                            x={-8 + hx * (bw + 16) - HANDLE / 2}
+                            y={-8 + hy * (bh + 16) - HANDLE / 2}
                             width={HANDLE}
                             height={HANDLE}
-                            style={{ cursor: hx === hy ? 'nwse-resize' : 'nesw-resize' }}
+                            style={{ cursor: isNote ? 'ew-resize' : hx === hy ? 'nwse-resize' : 'nesw-resize' }}
                             onPointerDown={(e) => {
                               if (e.button > 0) return
                               e.stopPropagation()
@@ -776,8 +833,9 @@ export const LetterCanvas: React.FC<LetterCanvasProps> = ({
                                 startY: sy,
                                 origX: b.x,
                                 origY: b.y,
-                                origW: b.width,
-                                origH: b.height,
+                                origW: bw,
+                                origH: bh,
+                                lockHeight: isNote,
                               }
                             }}
                           />
@@ -801,8 +859,8 @@ export const LetterCanvas: React.FC<LetterCanvasProps> = ({
                 className="sheet-drop"
                 x={dropBox.x}
                 y={dropBox.y}
-                width={DOODLE_SIZE}
-                height={DOODLE_SIZE}
+                width={dropBox.w}
+                height={dropBox.h}
                 rx={8}
                 pointerEvents="none"
               />
@@ -844,21 +902,21 @@ export const LetterCanvas: React.FC<LetterCanvasProps> = ({
             </span>
           ))}
 
-          {selected && interactive && (
+          {selected && selectedBox && interactive && (
             <div
               className="selection-bar"
               role="toolbar"
-              aria-label={`Doodle: ${selected.prompt}`}
+              aria-label={selectedBox.label}
               style={{
-                left: `${((selected.x + selected.width / 2) / W) * 100}%`,
-                top: `${((selected.y + selected.height + 16) / tallH) * 100}%`,
+                left: `${((selectedBox.x + selectedBox.w / 2) / W) * 100}%`,
+                top: `${((selectedBox.y + selectedBox.h + 16) / tallH) * 100}%`,
               }}
             >
               <button type="button" className="mini-btn" onClick={() => onEditBlock?.(selected.id)}>
                 <Pencil size={14} aria-hidden="true" />
                 <span>Edit</span>
               </button>
-              <button type="button" className="mini-btn" onClick={() => onRedrawBlock?.(selected.id)}>
+              <button type="button" className="mini-btn" onClick={() => onRedrawBlock?.(selected.id)} title={selectedBox.actionLabel}>
                 <RotateCw size={14} aria-hidden="true" />
                 <span>Redraw</span>
               </button>
@@ -866,8 +924,8 @@ export const LetterCanvas: React.FC<LetterCanvasProps> = ({
               <button
                 type="button"
                 className="mini-btn is-danger"
-                aria-label="Delete doodle"
-                title="Delete doodle"
+                aria-label={`Delete ${selectedBox.label.toLowerCase()}`}
+                title={`Delete ${selectedBox.label.toLowerCase()}`}
                 onClick={() => onDeleteBlock?.(selected.id)}
               >
                 <Trash2 size={14} aria-hidden="true" />

@@ -35,6 +35,8 @@ export interface HandwritingBlock {
   nibStyle?: 'fountain' | 'monoline'
   penType?: PenType
   hidden?: boolean
+  /** Marks a free-placed draggable text note instead of a flowing letter paragraph. */
+  floating?: boolean
   /** Paragraph starts on a new page (a `---` line before it in the letter text). */
   pageBreakBefore?: boolean
   seed: number

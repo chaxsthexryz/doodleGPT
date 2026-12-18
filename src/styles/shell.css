@@ -209,12 +209,18 @@
   height: 34px;
 }
 
+.ed-toolbar-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin-left: auto;
+}
+
 .ed-doodle-btn {
   display: inline-flex;
   align-items: center;
   gap: 6px;
   height: 32px;
-  margin-left: auto;
   padding: 0 12px;
   border: 0;
   border-radius: var(--radius-md);

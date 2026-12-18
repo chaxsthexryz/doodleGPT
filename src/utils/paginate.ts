@@ -103,7 +103,7 @@ export function paginate(blocks: LetterBlock[], t: PaperTemplate): Pagination {
   let lastPage = -1
 
   for (const b of blocks) {
-    if (b.kind !== 'handwriting' || b.hidden) continue
+    if (b.kind !== 'handwriting' || b.floating || b.hidden) continue
     const m = pageMargins(t, b.scale)
     const contentW = t.width - m.left - m.right
     const LH = LINE_HEIGHT_UNITS * b.scale
@@ -176,6 +176,7 @@ export function paginate(blocks: LetterBlock[], t: PaperTemplate): Pagination {
   for (const b of blocks) {
     if (b.hidden) continue
     if (b.kind === 'drawing') maxPage = Math.max(maxPage, pageAt(b.y + b.height / 2, t))
+    else if (b.kind === 'handwriting' && b.floating) maxPage = Math.max(maxPage, pageAt(b.y + 40, t))
     else if (b.kind === 'freehand') {
       for (const st of b.strokes) for (let i = 1; i < st.length; i += 2) maxPage = Math.max(maxPage, pageAt(st[i], t))
     }

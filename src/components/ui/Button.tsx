@@ -1,8 +1,8 @@
 import { forwardRef, type ButtonHTMLAttributes, type ReactNode } from 'react'
 
 export interface ButtonProps extends ButtonHTMLAttributes<HTMLButtonElement> {
-  /** primary = the one main action; dark = small inline action (Redraw); ghost = quiet text action. */
-  tone?: 'primary' | 'dark' | 'ghost'
+  /** primary = the one main action; accent = brand orange Download CTA; dark = small inline action; ghost = quiet text action. */
+  tone?: 'primary' | 'dark' | 'ghost' | 'accent'
   /** md = 34px tall, sm = 26px. Defaults to sm for tone="dark", md otherwise. */
   size?: 'sm' | 'md'
   icon?: ReactNode

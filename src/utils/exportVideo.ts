@@ -1,5 +1,5 @@
 import type { LetterBlock, PaperTemplate, PenType } from '../types/letter'
-import { flatToPolyline, layoutDrawingBlock, type StrokePolyline } from './strokeLayout'
+import { flatToPolyline, layoutDrawingBlock, layoutHandwritingBlock, type StrokePolyline } from './strokeLayout'
 import { pageAt, pageTop, sheetHeight, type Pagination } from './paginate'
 import { penLook, penStrokePath, resolvePenType, type PenLook } from './penTypes'
 
@@ -142,13 +142,15 @@ export async function exportLetterAsVideo(params: {
       grandTotalPoints += total
       continue
     }
-    // Handwriting strokes are already in sheet coordinates; doodles are relative to their box.
+    // Flowing handwriting strokes are already in sheet coordinates; floating notes & doodles are relative to their box.
     const layout =
       block.kind === 'handwriting'
-        ? (pages.blocks[block.id] ?? { strokes: [], totalPoints: 0 })
+        ? block.floating
+          ? layoutHandwritingBlock(block.items, Math.max(120, block.width || 280), block.scale)
+          : (pages.blocks[block.id] ?? { strokes: [], totalPoints: 0 })
         : layoutDrawingBlock(block.points, block.width, block.height)
     if (!layout.totalPoints) continue
-    const origin = block.kind === 'handwriting' ? { x: 0, y: 0 } : { x: block.x, y: block.y }
+    const origin = block.kind === 'handwriting' && !block.floating ? { x: 0, y: 0 } : { x: block.x, y: block.y }
     const penType = resolvePenType(block)
     const look = penLook(penType, block.strokeWidth, block.inkColor)
     const strokes: PreparedStroke[] = layout.strokes.map((pts, i) => ({

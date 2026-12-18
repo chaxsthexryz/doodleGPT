@@ -105,7 +105,7 @@ export function syncBlocksFromText(text: string, blocks: LetterBlock[], style: L
   }
   const roles = inferRoles(paras.map((p) => p.text))
 
-  const existing = blocks.filter((b): b is HandwritingBlock => b.kind === 'handwriting')
+  const existing = blocks.filter((b): b is HandwritingBlock => b.kind === 'handwriting' && !b.floating)
   const used = new Set<string>()
   const matched: Array<HandwritingBlock | null> = paras.map((p) => {
     const hit = existing.find((b) => !used.has(b.id) && b.text === p.text)
@@ -149,14 +149,14 @@ export function syncBlocksFromText(text: string, blocks: LetterBlock[], style: L
   })
 
   const removed = existing.filter((b) => !used.has(b.id)).map((b) => b.id)
-  return { blocks: [...out, ...blocks.filter((b) => b.kind !== 'handwriting')], stale, removed }
+  return { blocks: [...out, ...blocks.filter((b) => b.kind !== 'handwriting' || b.floating)], stale, removed }
 }
 
 /** Letter text from handwriting blocks (shared links, old letters): paragraphs joined by blank lines. */
 export function textFromBlocks(blocks: LetterBlock[]): string {
   const parts: string[] = []
   for (const b of blocks) {
-    if (b.kind !== 'handwriting') continue
+    if (b.kind !== 'handwriting' || b.floating) continue
     if (b.pageBreakBefore && parts.length) parts.push(PAGE_BREAK)
     parts.push(b.text.trim())
   }

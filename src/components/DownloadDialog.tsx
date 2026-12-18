@@ -290,6 +290,7 @@ export function DownloadDialog({
         </Button>
         {/* Motion inspired by Motion Brew download-button (MIT, (c) 2026 Md Eftakher) https://motion-brew.com/components/download-button */}
         <Button
+          tone="accent"
           className="dl-go"
           data-phase={phase}
           aria-busy={phase === 'saving'}

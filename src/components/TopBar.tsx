@@ -96,7 +96,7 @@ export const TopBar: React.FC<TopBarProps> = ({
         <Button tone="ghost" className="ed-top-secondary" onClick={onOpenShare}>
           Share
         </Button>
-        <Button icon={<Download size={14} strokeWidth={2.2} />} onClick={onOpenDownload} disabled={Boolean(exporting)}>
+        <Button tone="accent" icon={<Download size={14} strokeWidth={2.2} />} onClick={onOpenDownload} disabled={Boolean(exporting)}>
           {downloadLabel}
         </Button>
 

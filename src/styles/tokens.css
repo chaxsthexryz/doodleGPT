@@ -10,9 +10,11 @@
   --color-border: #e5e5e5;
   --color-ink: #1d1d20;
   --color-muted: #6e6e6e;
-  --color-primary: #1a73e8;
-  --color-primary-soft: #e8f0fe;
-  --color-primary-text: #1557b0;
+  --color-primary: #111111;
+  --color-primary-soft: #efefef;
+  --color-primary-text: #111111;
+  --color-accent: #f25c05;
+  --color-accent-hover: #d95004;
   --color-paper: #fbf7ee;
   --color-success: #1f9d55;
 

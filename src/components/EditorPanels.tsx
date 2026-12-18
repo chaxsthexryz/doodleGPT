@@ -2,7 +2,7 @@ import React, { useEffect, useMemo, useRef, useState } from 'react'
 import { Check, Dices, FilePlus2, Plus, RotateCw, Search, Sparkles, Trash2 } from 'lucide-react'
 import { DRAWING_IDEAS, DRAWING_STYLE_INFO, FEATURED_WRITERS, INK_PRESETS, TEMPLATE_LIST } from '../data/templates'
 import { spans } from '../engine/drawEngine'
-import type { DrawingBlock, ModelState, PaperTemplateId, PenType } from '../types/letter'
+import type { DrawingBlock, HandwritingBlock, ModelState, PaperTemplateId, PenType } from '../types/letter'
 import { polylineToSvgPath } from '../utils/strokeLayout'
 import { Button } from './ui/Button'
 import { ChipTrack } from './ui/Chip'
@@ -538,6 +538,124 @@ export function DoodlePanel({
         value={block.inkDensity}
         onChange={(v) => onUpdateDrawing(block.id, { inkDensity: v }, block.status !== 'generating', block.status === 'generating')}
       />
+    </Panel.Section>
+  )
+}
+
+const NOTE_IDEAS = ["P.S. Don't forget!", 'With love,', 'Sent from Lisbon']
+
+/**
+ * Free-placed handwritten text note. When none is selected: add a draggable note onto the page.
+ * When one is selected: edit text, size, or handwriting style in place.
+ */
+export function TextNotePanel({
+  block,
+  handState,
+  pageLabel,
+  onAdd,
+  onUpdateNote,
+}: {
+  block: HandwritingBlock | null
+  handState: ModelState
+  pageLabel: string
+  onAdd: (text: string) => void
+  onUpdateNote: (id: string, patch: Partial<HandwritingBlock>, regenerate?: boolean) => void
+}) {
+  const [draft, setDraft] = useState('')
+  const writers = useMemo(() => {
+    const base = handState.writers.length ? handState.writers : FEATURED_WRITERS.map((w) => w.id)
+    return Array.from(new Set([...FEATURED_WRITERS.map((w) => w.id).filter((id) => base.includes(id)), ...base])).slice(0, 80)
+  }, [handState.writers])
+
+  if (!block) {
+    const add = (txt: string) => {
+      const clean = txt.trim()
+      if (!clean) return
+      onAdd(clean)
+      setDraft('')
+    }
+    return (
+      <Panel.Section title="Add draggable text" aside={`Goes on ${pageLabel}`}>
+        <form
+          className="ri-note-form"
+          onSubmit={(e) => {
+            e.preventDefault()
+            add(draft)
+          }}
+        >
+          <textarea
+            className="ri-note-box"
+            aria-label="Handwritten note text"
+            value={draft}
+            maxLength={400}
+            rows={3}
+            placeholder="P.S. Meet me at 5, postcard note, caption…"
+            onChange={(e) => setDraft(e.target.value)}
+          />
+          <div className="ri-note-foot">
+            <span className="ri-muted">Drag anywhere on the sheet</span>
+            <Button type="submit" tone="dark" icon={<Plus size={13} />} disabled={!draft.trim()}>
+              Add
+            </Button>
+          </div>
+        </form>
+        <div className="ri-ideas">
+          {NOTE_IDEAS.map((idea) => (
+            <button key={idea} type="button" className="ri-idea" onClick={() => add(idea)}>
+              {idea}
+            </button>
+          ))}
+        </div>
+      </Panel.Section>
+    )
+  }
+
+  return (
+    <Panel.Section title="Draggable text note" aside="Drag edges to wrap">
+      <form
+        className="ri-note-form"
+        onSubmit={(e) => {
+          e.preventDefault()
+          onUpdateNote(block.id, { seed: newSeed() }, true)
+        }}
+      >
+        <textarea
+          className="ri-note-box"
+          aria-label="Handwritten note text"
+          value={block.text}
+          maxLength={400}
+          rows={3}
+          placeholder="Type handwritten note…"
+          onChange={(e) => onUpdateNote(block.id, { text: e.target.value }, true)}
+        />
+        <div className="ri-note-foot">
+          <span className="ri-muted">Updates live on paper</span>
+          <Button type="submit" tone="dark" icon={<RotateCw size={13} />}>
+            Rewrite
+          </Button>
+        </div>
+      </form>
+
+      <Slider
+        label="Size"
+        valueText={`${Math.round(block.scale)}px`}
+        min={36}
+        max={96}
+        step={2}
+        value={block.scale}
+        onChange={(v) => onUpdateNote(block.id, { scale: v }, false)}
+      />
+
+      <label className="ri-field">
+        <span>Hand style</span>
+        <select className="ri-select" value={block.writer} onChange={(e) => onUpdateNote(block.id, { writer: e.target.value }, true)}>
+          {writers.map((w) => (
+            <option key={w} value={w}>
+              {writerName(w)}
+            </option>
+          ))}
+        </select>
+      </label>
     </Panel.Section>
   )
 }

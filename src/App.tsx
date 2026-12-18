@@ -1,13 +1,13 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
-import { ChevronDown, ChevronLeft, ChevronRight, Eraser, Lock, PenLine, SeparatorHorizontal, Sparkles } from 'lucide-react'
+import { ChevronDown, ChevronLeft, ChevronRight, Eraser, Lock, PenLine, SeparatorHorizontal, Sparkles, Type } from 'lucide-react'
 import { AdSlot } from './components/AdSlot'
 import { CookieBanner } from './components/CookieBanner'
 import { CustomModelModal } from './components/CustomModelModal'
 import { DownloadDialog, type DownloadOptions } from './components/DownloadDialog'
-import { DoodlePanel, HandPanel, InkPanel, PaperPanel, PenPanel, inkName, writerName, PEN_OPTIONS, type HandStyle } from './components/EditorPanels'
+import { DoodlePanel, HandPanel, InkPanel, PaperPanel, PenPanel, TextNotePanel, inkName, writerName, PEN_OPTIONS, type HandStyle } from './components/EditorPanels'
 import { EnvelopeModal } from './components/EnvelopeModal'
 import { GuideSection } from './components/GuideSection'
-import { DOODLE_DRAG_TYPE, LetterCanvas } from './components/LetterCanvas'
+import { DOODLE_DRAG_TYPE, LetterCanvas, TEXT_NOTE_DRAG_TYPE } from './components/LetterCanvas'
 import { LoadingCard } from './components/LoadingCard'
 import { PlaybackBar } from './components/PlaybackBar'
 import { RecipientView } from './components/RecipientView'
@@ -18,7 +18,7 @@ import { ChipTrack } from './components/ui/Chip'
 import { Popover } from './components/ui/Popover'
 import { ToastStack, toast } from './components/ui/Toast'
 import { ToolButton } from './components/ui/ToolButton'
-import { DRAWING_IDEAS, INK_PRESETS, PAPER_TEMPLATES, SAMPLE_LETTER, createDoodleBlock } from './data/templates'
+import { DRAWING_IDEAS, INK_PRESETS, PAPER_TEMPLATES, SAMPLE_LETTER, createDoodleBlock, nextBlockId } from './data/templates'
 import { penEngine, type EngineSnapshot } from './engine/engineClient'
 import type {
   DrawingBlock,
@@ -62,7 +62,7 @@ function readEnvelope(p: SharedLetterPayload): ShareEnvelope | null {
 
 const sealHex = (env: ShareEnvelope | null) => (env ? SEAL_COLORS.find((s) => s.id === env.seal)?.color : undefined)
 
-type PanelId = 'hand' | 'ink' | 'pen' | 'paper' | 'doodle' | 'doodle-bar'
+type PanelId = 'hand' | 'ink' | 'pen' | 'paper' | 'doodle' | 'doodle-bar' | 'note' | 'note-bar'
 
 const TEXT_SYNC_MS = 600
 const DOODLE = 200
@@ -130,6 +130,8 @@ function App() {
   const page = Math.min(currentPage, pageCount - 1)
   const selectedBlock = blocks.find((b) => b.id === selectedBlockId) ?? null
   const selectedDoodle = selectedBlock?.kind === 'drawing' ? selectedBlock : null
+  const selectedFloatingNote = selectedBlock?.kind === 'handwriting' && selectedBlock.floating ? selectedBlock : null
+  const selectedOverlay = selectedDoodle ?? selectedFloatingNote
   const letterStyle: LetterStyle = { ...hand, inkColor: activeInk, penType: activePenType, strokeWidth }
   const letterStyleRef = useRef(letterStyle)
   letterStyleRef.current = letterStyle
@@ -241,10 +243,10 @@ function App() {
           const shared = await decodeLetterFromHash(hash)
           if (!cancelled && shared && typeof shared.t === 'string' && Object.hasOwn(PAPER_TEMPLATES, shared.t)) {
             const hydrated = hydrateSharedBlocks(shared)
-            const hw = hydrated.filter((b): b is HandwritingBlock => b.kind === 'handwriting')
+            const hw = hydrated.filter((b): b is HandwritingBlock => b.kind === 'handwriting' && !b.floating)
             // Older links placed blocks freely on one page: read them top to bottom.
             if (!shared.pg) hw.sort((a, b) => a.y - b.y || a.x - b.x)
-            const first = hw[0]
+            const first = hw[0] ?? hydrated.find((b): b is HandwritingBlock => b.kind === 'handwriting')
             if (first) {
               setHand({ writer: first.writer, scale: first.scale, temperature: first.temperature })
               setActiveInk(first.inkColor)
@@ -252,7 +254,7 @@ function App() {
               setStrokeWidth(first.strokeWidth)
             }
             const sharedText = textFromBlocks(hw)
-            const { blocks: synced } = syncBlocksFromText(sharedText, [...hw, ...hydrated.filter((b) => b.kind !== 'handwriting')], letterStyleRef.current)
+            const { blocks: synced } = syncBlocksFromText(sharedText, [...hw, ...hydrated.filter((b) => b.kind !== 'handwriting' || b.floating)], letterStyleRef.current)
             setTemplateId(shared.t)
             setShowWaxSeal(Boolean(shared.wx))
             setShowStamp(Boolean(shared.st))
@@ -295,7 +297,7 @@ function App() {
             : live
         })
         const ids = new Set(out.map((b) => b.id))
-        return [...out, ...prev.filter((b) => b.kind !== 'handwriting' && !ids.has(b.id))]
+        return [...out, ...prev.filter((b) => (b.kind !== 'handwriting' || b.floating) && !ids.has(b.id))]
       })
       res.stale.forEach(runHandwritingBlock)
     },
@@ -326,7 +328,7 @@ function App() {
 
   /** Click on written text: select that paragraph in the text area. */
   const handleFocusParagraph = (id: string) => {
-    const n = blocksRef.current.filter((b) => b.kind === 'handwriting').findIndex((b) => b.id === id)
+    const n = blocksRef.current.filter((b) => b.kind === 'handwriting' && !b.floating).findIndex((b) => b.id === id)
     const range = n >= 0 ? paragraphRange(text, n) : null
     if (!range) return
     setTab('text')
@@ -351,16 +353,16 @@ function App() {
     setReplayAllNonce((n) => n + 1)
   }
 
-  /** Re-runs every handwriting block after a letter-wide style change (debounced). */
+  /** Re-runs every flowing handwriting block after a letter-wide style change (debounced). */
   const rewriteAll = () => {
     window.clearTimeout(debounceTimersRef.current.rewrite)
     debounceTimersRef.current.rewrite = window.setTimeout(() => {
-      for (const b of blocksRef.current) if (b.kind === 'handwriting') runHandwritingBlock(b)
+      for (const b of blocksRef.current) if (b.kind === 'handwriting' && !b.floating) runHandwritingBlock(b)
     }, 250)
   }
 
   const updateAllHandwriting = (patch: Partial<HandwritingBlock>) =>
-    setBlocks((prev) => prev.map((b) => (b.kind === 'handwriting' ? { ...b, ...patch } : b)))
+    setBlocks((prev) => prev.map((b) => (b.kind === 'handwriting' && !b.floating ? { ...b, ...patch } : b)))
 
   const handleHandChange = (patch: Partial<HandStyle>, regenerate: boolean) => {
     setHand((h) => ({ ...h, ...patch }))
@@ -369,13 +371,14 @@ function App() {
   }
 
   const handleNewTake = () => {
-    setBlocks((prev) => prev.map((b) => (b.kind === 'handwriting' ? { ...b, seed: newSeed() } : b)))
+    setBlocks((prev) => prev.map((b) => (b.kind === 'handwriting' && !b.floating ? { ...b, seed: newSeed() } : b)))
     rewriteAll()
   }
 
-  // Ink, pen and stroke width restyle the selected doodle, or else the whole letter (and new strokes).
+  // Ink, pen and stroke width restyle the selected doodle/note, or else the whole letter (and new strokes).
   const handleSetInk = (color: string) => {
     if (selectedDoodle) return handleUpdateDrawing(selectedDoodle.id, { inkColor: color })
+    if (selectedFloatingNote) return handleUpdateFloatingNote(selectedFloatingNote.id, { inkColor: color })
     setActiveInk(color)
     updateAllHandwriting({ inkColor: color })
   }
@@ -383,12 +386,14 @@ function App() {
   const handleSetPen = (penType: PenType) => {
     const nibStyle = penType === 'fountain' ? 'fountain' : 'monoline'
     if (selectedDoodle) return handleUpdateDrawing(selectedDoodle.id, { penType, nibStyle })
+    if (selectedFloatingNote) return handleUpdateFloatingNote(selectedFloatingNote.id, { penType, nibStyle })
     setActivePenType(penType)
     updateAllHandwriting({ penType, nibStyle })
   }
 
   const handleSetStrokeWidth = (w: number) => {
     if (selectedDoodle) return handleUpdateDrawing(selectedDoodle.id, { strokeWidth: w })
+    if (selectedFloatingNote) return handleUpdateFloatingNote(selectedFloatingNote.id, { strokeWidth: w })
     setStrokeWidth(w)
     updateAllHandwriting({ strokeWidth: w })
   }
@@ -401,7 +406,7 @@ function App() {
     setShowStamp(Boolean(nextTpl.supportsStamp && nextId === 'postcard-airmail'))
     const recolor = activeInk.toLowerCase() === prevTpl.defaultInk.toLowerCase()
     if (recolor) setActiveInk(nextTpl.defaultInk)
-    // Keep each doodle and pen stroke on the same page, at the same spot within it.
+    // Keep each doodle, floating note and pen stroke on the same page, at the same spot within it.
     const move = (y: number) => {
       const k = pageAt(y, prevTpl)
       return pageTop(k, nextTpl) + Math.min(y - pageTop(k, prevTpl), nextTpl.height - 24)
@@ -412,7 +417,14 @@ function App() {
           return { ...b, strokes: b.strokes.map((st) => st.map((v, i) => (i % 2 ? move(v) : Math.min(v, nextTpl.width - 8)))) }
         }
         const inkColor = recolor && b.inkColor === activeInk ? nextTpl.defaultInk : b.inkColor
-        if (b.kind === 'handwriting') return { ...b, inkColor }
+        if (b.kind === 'handwriting' && !b.floating) return { ...b, inkColor }
+        if (b.kind === 'handwriting') {
+          const width = Math.min(b.width || 280, nextTpl.width - 48)
+          const k = pageAt(b.y + 40, prevTpl)
+          const top = pageTop(k, nextTpl)
+          const y = Math.max(top + 16, Math.min(top + nextTpl.height - 96, move(b.y)))
+          return { ...b, inkColor, width, x: Math.max(16, Math.min(nextTpl.width - width - 16, b.x)), y }
+        }
         const width = Math.min(b.width, nextTpl.width - 48)
         const height = Math.min(b.height, nextTpl.height - 48)
         const k = pageAt(b.y + b.height / 2, prevTpl)
@@ -468,6 +480,50 @@ function App() {
     setOpenPanel(isPhone() ? 'doodle-bar' : 'doodle')
   }
 
+  const addTextNote = (noteText: string, at?: { x: number; y: number }) => {
+    const spot = at ?? findDoodleSpot(page, template)
+    const block: HandwritingBlock = {
+      id: nextBlockId('note'),
+      kind: 'handwriting',
+      floating: true,
+      role: 'paragraph',
+      x: Math.round(Math.max(16, Math.min(template.width - 296, spot.x))),
+      y: spot.y,
+      width: 280,
+      text: noteText,
+      writer: hand.writer,
+      temperature: hand.temperature,
+      scale: hand.scale,
+      inkColor: activeInk,
+      strokeWidth,
+      nibStyle: activePenType === 'fountain' ? 'fountain' : 'monoline',
+      penType: activePenType,
+      seed: newSeed(),
+      items: [],
+      status: 'idle',
+    }
+    setBlocks((prev) => [...prev, block])
+    setSelectedBlockId(block.id)
+    setTool('select')
+    runHandwritingBlock(block)
+    return block
+  }
+
+  const handleDropTextNote = (x: number, y: number) => {
+    addTextNote("P.S. Don't forget!", { x, y })
+    setOpenPanel(isPhone() ? 'note-bar' : 'note')
+  }
+
+  const handleUpdateFloatingNote = (id: string, patch: Partial<HandwritingBlock>, regenerate = false) => {
+    setBlocks((prev) => prev.map((b) => (b.id === id && b.kind === 'handwriting' && b.floating ? { ...b, ...patch } : b)))
+    if (!regenerate) return
+    window.clearTimeout(debounceTimersRef.current[id])
+    debounceTimersRef.current[id] = window.setTimeout(() => {
+      const b = blocksRef.current.find((x) => x.id === id)
+      if (b && b.kind === 'handwriting' && b.floating) runHandwritingBlock(b)
+    }, 240)
+  }
+
   const handleSelectDrawingCandidate = (blockId: string, index: number) => {
     setIsPaused(false)
     penEngine.setPaused(false)
@@ -508,11 +564,20 @@ function App() {
   }, [selectedBlockId])
 
   const handleUpdatePosition = useCallback((id: string, x: number, y: number) => {
-    setBlocks((prev) => prev.map((b) => (b.id === id && b.kind === 'drawing' ? { ...b, x, y } : b)))
+    setBlocks((prev) =>
+      prev.map((b) => (b.id === id && (b.kind === 'drawing' || (b.kind === 'handwriting' && b.floating)) ? { ...b, x, y } : b))
+    )
   }, [])
 
   const handleUpdateSize = useCallback((id: string, width: number, height?: number) => {
-    setBlocks((prev) => prev.map((b) => (b.id === id && b.kind === 'drawing' ? { ...b, width, height: height ?? b.height } : b)))
+    setBlocks((prev) =>
+      prev.map((b) => {
+        if (b.id !== id) return b
+        if (b.kind === 'drawing') return { ...b, width, height: height ?? b.height }
+        if (b.kind === 'handwriting' && b.floating) return { ...b, width }
+        return b
+      })
+    )
   }, [])
 
   const handleUpdateDrawing = (id: string, patch: Partial<DrawingBlock>, regenerate = false, liveTune = false) => {
@@ -676,9 +741,9 @@ function App() {
   const wordCount = countWords(text)
   const writing = isAnimating || blocks.some((b) => b.kind !== 'freehand' && (b.status === 'queued' || b.status === 'generating'))
   const step = !text.trim() ? 1 : writing ? 2 : 3
-  const pillInk = selectedDoodle ? selectedDoodle.inkColor : activeInk
-  const pillPen = selectedDoodle ? (selectedDoodle.penType ?? (selectedDoodle.nibStyle === 'monoline' ? 'gel' : 'fountain')) : activePenType
-  const pillStroke = selectedDoodle ? selectedDoodle.strokeWidth : strokeWidth
+  const pillInk = selectedOverlay ? selectedOverlay.inkColor : activeInk
+  const pillPen = selectedOverlay ? (selectedOverlay.penType ?? (selectedOverlay.nibStyle === 'monoline' ? 'gel' : 'fountain')) : activePenType
+  const pillStroke = selectedOverlay ? selectedOverlay.strokeWidth : strokeWidth
   const panelProps = (id: PanelId) => ({
     open: openPanel === id,
     onOpenChange: (o: boolean) => setOpenPanel(o ? id : null),
@@ -698,6 +763,15 @@ function App() {
       onAdd={(prompt) => addDoodle(prompt)}
       onUpdateDrawing={handleUpdateDrawing}
       onSelectDrawingCandidate={handleSelectDrawingCandidate}
+    />
+  )
+  const textNotePanel = (
+    <TextNotePanel
+      block={selectedFloatingNote}
+      handState={engine.hand}
+      pageLabel={`page ${page + 1}`}
+      onAdd={(noteText) => addTextNote(noteText)}
+      onUpdateNote={handleUpdateFloatingNote}
     />
   )
   const drawToggle = (
@@ -820,28 +894,52 @@ function App() {
                   aria-pressed={undefined}
                   onClick={handleInsertPageBreak}
                 />
-                <Popover
-                  label="AI doodle"
-                  {...panelProps('doodle')}
-                  className="ed-popover"
-                  triggerClassName="ed-doodle-btn"
-                  triggerProps={{
-                    draggable: true,
-                    title: 'Click to add a doodle, or drag it onto a page',
-                    onDragStart: (e) => {
-                      e.dataTransfer.setData(DOODLE_DRAG_TYPE, '1')
-                      e.dataTransfer.effectAllowed = 'copy'
-                    },
-                  }}
-                  trigger={
-                    <>
-                      <Sparkles size={14} aria-hidden="true" />
-                      Add AI doodle
-                    </>
-                  }
-                >
-                  {doodlePanel}
-                </Popover>
+                <div className="ed-toolbar-actions">
+                  <Popover
+                    label="Draggable text note"
+                    {...panelProps('note')}
+                    className="ed-popover"
+                    triggerClassName="ed-doodle-btn"
+                    triggerProps={{
+                      draggable: true,
+                      title: 'Add a free-draggable handwritten note anywhere on a page',
+                      onDragStart: (e) => {
+                        e.dataTransfer.setData(TEXT_NOTE_DRAG_TYPE, '1')
+                        e.dataTransfer.effectAllowed = 'copy'
+                      },
+                    }}
+                    trigger={
+                      <>
+                        <Type size={14} aria-hidden="true" />
+                        Add text
+                      </>
+                    }
+                  >
+                    {textNotePanel}
+                  </Popover>
+                  <Popover
+                    label="AI doodle"
+                    {...panelProps('doodle')}
+                    className="ed-popover"
+                    triggerClassName="ed-doodle-btn"
+                    triggerProps={{
+                      draggable: true,
+                      title: 'Click to add a doodle, or drag it onto a page',
+                      onDragStart: (e) => {
+                        e.dataTransfer.setData(DOODLE_DRAG_TYPE, '1')
+                        e.dataTransfer.effectAllowed = 'copy'
+                      },
+                    }}
+                    trigger={
+                      <>
+                        <Sparkles size={14} aria-hidden="true" />
+                        Add AI doodle
+                      </>
+                    }
+                  >
+                    {doodlePanel}
+                  </Popover>
+                </div>
               </div>
               <label htmlFor="ed-textarea" className="dlg-sr">
                 Letter text. Leave a blank line between paragraphs.
@@ -944,11 +1042,18 @@ function App() {
                 onUpdateBlockPosition={handleUpdatePosition}
                 onUpdateBlockSize={handleUpdateSize}
                 onDropDoodle={handleDropDoodle}
+                onDropTextNote={handleDropTextNote}
                 onEditBlock={(id) => {
+                  const target = blocksRef.current.find((b) => b.id === id)
                   setSelectedBlockId(id)
-                  setOpenPanel(isPhone() ? 'doodle-bar' : 'doodle')
+                  const isNote = target?.kind === 'handwriting' && Boolean(target.floating)
+                  setOpenPanel(isNote ? (isPhone() ? 'note-bar' : 'note') : (isPhone() ? 'doodle-bar' : 'doodle'))
                 }}
-                onRedrawBlock={(id) => handleUpdateDrawing(id, { seed: newSeed() }, true)}
+                onRedrawBlock={(id) => {
+                  const target = blocksRef.current.find((b) => b.id === id)
+                  if (target?.kind === 'handwriting' && target.floating) handleUpdateFloatingNote(id, { seed: newSeed() }, true)
+                  else handleUpdateDrawing(id, { seed: newSeed() }, true)
+                }}
                 onDeleteBlock={handleDeleteBlock}
                 onFocusParagraph={handleFocusParagraph}
                 tool={tool}
@@ -986,6 +1091,21 @@ function App() {
                   <ChevronRight size={18} aria-hidden="true" />
                 </button>
                 <span className="ed-pagebar-sep" aria-hidden="true" />
+                <Popover
+                  label="Draggable text note"
+                  {...panelProps('note-bar')}
+                  placement="up"
+                  className="ed-popover"
+                  triggerClassName="ed-doodle-btn"
+                  trigger={
+                    <>
+                      <Type size={14} aria-hidden="true" />
+                      Text
+                    </>
+                  }
+                >
+                  {textNotePanel}
+                </Popover>
                 <Popover
                   label="AI doodle"
                   {...panelProps('doodle-bar')}

@@ -55,6 +55,8 @@ type CompactBlock =
       sd: number
       pt?: PenType
       hd?: 1
+      /** Free-placed draggable text note. */
+      fl?: 1
       /** Paragraph starts a new page. */
       pb?: 1
     }
@@ -180,6 +182,7 @@ export function serializeLetterPayload(
         sd: b.seed,
         pt: b.penType,
         hd: b.hidden ? 1 : undefined,
+        fl: b.floating ? 1 : undefined,
         pb: b.pageBreakBefore ? 1 : undefined,
       }
     }
@@ -266,6 +269,7 @@ export function hydrateSharedBlocks(payload: SharedLetterPayload): LetterBlock[]
           nibStyle: item.nb ?? 'fountain',
           penType: asPenType(item.pt),
           hidden: item.hd === 1 || undefined,
+          floating: item.fl === 1 || undefined,
           pageBreakBefore: item.pb === 1 || undefined,
           seed: item.sd ?? 1,
           items: [],
