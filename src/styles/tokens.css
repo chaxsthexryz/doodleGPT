@@ -49,7 +49,7 @@
   --color-scrim: rgba(29, 29, 32, 0.32);
 
   --container-article: 680px;
-  --container-page: 1120px;
+  --container-page: 1380px;
   /* Breakpoints are reference values: custom properties can't be used inside @media. */
   --breakpoint-md: 768px;
   --breakpoint-lg: 1100px;

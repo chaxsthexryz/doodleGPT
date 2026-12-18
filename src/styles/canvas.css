@@ -14,13 +14,33 @@
   display: block;
 }
 
-.sheet-scroll {
+.sheet-viewport {
+  position: relative;
+  min-width: 0;
   min-height: 0;
-  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+}
+
+.sheet-scroll {
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+  overflow: auto;
   overscroll-behavior: contain;
-  padding: 28px 24px 96px;
+  padding: 24px 24px 96px;
   scrollbar-width: thin;
   scrollbar-color: var(--color-border) transparent;
+}
+
+.sheet-scroll[data-pannable='true'] {
+  cursor: grab;
+}
+
+.sheet-scroll[data-panning='true'],
+.sheet-scroll[data-panning='true'] * {
+  cursor: grabbing !important;
+  user-select: none;
 }
 
 .sheet-stage[data-readonly] .sheet-scroll {
@@ -30,12 +50,12 @@
 
 .sheet-frame {
   position: relative;
-  width: min(100%, 400px);
+  width: min(100%, 620px);
   margin: 0 auto;
 }
 
 .sheet-frame[data-orientation='landscape'] {
-  width: min(100%, 560px);
+  width: min(100%, 760px);
 }
 
 .sheet-stage[data-readonly] .sheet-frame {
@@ -291,6 +311,66 @@
   stroke: var(--color-muted);
   stroke-width: 8;
   opacity: 0.4;
+}
+
+/* Floating zoom control inside .sheet-viewport */
+.sheet-zoom {
+  position: absolute;
+  right: 14px;
+  bottom: 14px;
+  z-index: 15;
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  padding: 3px;
+  background: var(--color-bg);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+  box-shadow: var(--shadow-float);
+}
+
+.sheet-zoom-btn,
+.sheet-zoom-pct {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  height: 28px;
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--color-ink);
+  font: 500 var(--text-xs) / 1 var(--font-sans);
+  font-variant-numeric: tabular-nums;
+  cursor: pointer;
+  transition: background-color 120ms ease-out, color 120ms ease-out;
+}
+
+.sheet-zoom-btn {
+  width: 28px;
+  padding: 0;
+  color: var(--color-muted);
+}
+
+.sheet-zoom-pct {
+  min-width: 44px;
+  padding: 0 6px;
+}
+
+.sheet-zoom-btn:hover:not(:disabled),
+.sheet-zoom-pct:hover {
+  background: var(--color-panel);
+  color: var(--color-ink);
+}
+
+.sheet-zoom-btn:disabled {
+  opacity: 0.38;
+  cursor: default;
+}
+
+.sheet-zoom-btn:focus-visible,
+.sheet-zoom-pct:focus-visible {
+  outline: 2px solid var(--color-primary);
+  outline-offset: 1px;
 }
 
 @media (prefers-reduced-motion: reduce) {

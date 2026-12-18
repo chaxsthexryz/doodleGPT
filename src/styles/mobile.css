@@ -163,7 +163,11 @@
 
   .sheet-frame,
   .sheet-frame[data-orientation='landscape'] {
-    width: 100%;
+    width: 100% !important;
+  }
+
+  .sheet-zoom {
+    display: none;
   }
 
   .mini-btn {

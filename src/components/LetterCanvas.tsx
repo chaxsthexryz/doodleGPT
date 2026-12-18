@@ -1,5 +1,5 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react'
-import { Pencil, RotateCw, Trash2 } from 'lucide-react'
+import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { Minus, Pencil, Plus, RotateCw, Trash2 } from 'lucide-react'
 import type { DrawingBlock, EditorTool, HandwritingBlock, LetterBlock, PaperTemplate, PenType, PlaybackSpeed } from '../types/letter'
 import { flatToPolyline, layoutDrawingBlock, type StrokePolyline } from '../utils/strokeLayout'
 import { FREEHAND_WIDTH, pushIfFar, simplifyStroke } from '../utils/freehand'
@@ -51,6 +51,9 @@ interface LetterCanvasProps {
 
 const ERASER_RADIUS = 10
 const HANDLE = 14
+const MIN_ZOOM = 0.5
+const MAX_ZOOM = 2.5
+const ZOOM_STEPS = [0.5, 0.75, 1, 1.25, 1.5, 2, 2.5]
 const prefersReducedMotion = () => window.matchMedia('(prefers-reduced-motion: reduce)').matches
 
 type DragSession =
@@ -127,6 +130,14 @@ export const LetterCanvas: React.FC<LetterCanvasProps> = ({
   const erasingRef = useRef(false)
   const scrollRef = useRef<HTMLDivElement>(null)
   const frameRef = useRef<HTMLDivElement>(null)
+  const [zoom, setZoom] = useState(1)
+  const [fitWidth, setFitWidth] = useState<number | null>(null)
+  const zoomRef = useRef(1)
+  zoomRef.current = zoom
+  const pendingAnchorRef = useRef<{ rx: number; ry: number; vx: number; vy: number } | null>(null)
+  const [isPanning, setIsPanning] = useState(false)
+  const panRef = useRef<{ pointerId: number; startX: number; startY: number; origLeft: number; origTop: number; moved: boolean } | null>(null)
+  const justPannedRef = useRef(false)
   const [dropBox, setDropBox] = useState<{ x: number; y: number } | null>(null)
   const [, setTick] = useState(0)
   const revealedRef = useRef<Record<string, number>>({})
@@ -227,6 +238,101 @@ export const LetterCanvas: React.FC<LetterCanvasProps> = ({
     return () => cancelAnimationFrame(rafId)
   }, [blocks, layouts, isPaused, speed, onAnimatingChange])
 
+  const applyZoom = (rawNext: number, clientX?: number, clientY?: number) => {
+    const clamped = Math.max(MIN_ZOOM, Math.min(MAX_ZOOM, Math.abs(rawNext - 1) < 0.015 ? 1 : rawNext))
+    const el = scrollRef.current
+    const frame = frameRef.current
+    if (el && frame && frame.offsetWidth > 0 && frame.offsetHeight > 0) {
+      const sr = el.getBoundingClientRect()
+      const fr = frame.getBoundingClientRect()
+      const vx = clientX != null ? clientX - sr.left : el.clientWidth / 2
+      const vy = clientY != null ? clientY - sr.top : el.clientHeight / 2
+      pendingAnchorRef.current = {
+        rx: (sr.left + vx - fr.left) / fr.width,
+        ry: (sr.top + vy - fr.top) / fr.height,
+        vx,
+        vy,
+      }
+    }
+    setZoom(clamped)
+  }
+
+  const applyZoomRef = useRef(applyZoom)
+  applyZoomRef.current = applyZoom
+
+  const stepZoom = (dir: 1 | -1) => {
+    const cur = zoomRef.current
+    const next =
+      dir > 0
+        ? ZOOM_STEPS.find((z) => z > cur + 0.02) ?? MAX_ZOOM
+        : [...ZOOM_STEPS].reverse().find((z) => z < cur - 0.02) ?? MIN_ZOOM
+    applyZoom(next)
+  }
+
+  // Fit default 100% paper width comfortably to the preview panel on desktop (620px portrait / 760px landscape).
+  useEffect(() => {
+    const el = scrollRef.current
+    if (!el || readOnly) return
+    const maxW = template.orientation === 'portrait' ? 620 : 760
+    const measureFit = () => {
+      if (el.clientWidth <= 0) return
+      setFitWidth(Math.max(280, Math.min(el.clientWidth - 48, maxW)))
+    }
+    measureFit()
+    if (typeof ResizeObserver === 'undefined') return
+    const ro = new ResizeObserver(measureFit)
+    ro.observe(el)
+    return () => ro.disconnect()
+  }, [readOnly, template.orientation])
+
+  useLayoutEffect(() => {
+    const anchor = pendingAnchorRef.current
+    if (!anchor) return
+    pendingAnchorRef.current = null
+    const el = scrollRef.current
+    const frame = frameRef.current
+    if (!el || !frame) return
+    const sr = el.getBoundingClientRect()
+    const fr = frame.getBoundingClientRect()
+    el.scrollLeft += fr.left - sr.left + anchor.rx * fr.width - anchor.vx
+    el.scrollTop += fr.top - sr.top + anchor.ry * fr.height - anchor.vy
+  }, [zoom, fitWidth])
+
+  // Trackpad pinch / Ctrl+wheel zooms paper; plain wheel scrolls normally.
+  useEffect(() => {
+    const el = scrollRef.current
+    if (!el || readOnly) return
+    const onWheel = (e: WheelEvent) => {
+      if (!(e.ctrlKey || e.metaKey)) return
+      e.preventDefault()
+      applyZoomRef.current(zoomRef.current * Math.exp(-e.deltaY * 0.0025), e.clientX, e.clientY)
+    }
+    el.addEventListener('wheel', onWheel, { passive: false })
+    return () => el.removeEventListener('wheel', onWheel)
+  }, [readOnly])
+
+  // Keyboard zoom shortcuts (Ctrl/Cmd + =/-/0) outside text inputs.
+  useEffect(() => {
+    if (readOnly) return
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (!(e.ctrlKey || e.metaKey)) return
+      const target = e.target as HTMLElement | null
+      if (target && (target.tagName === 'TEXTAREA' || target.tagName === 'INPUT' || target.isContentEditable)) return
+      if (e.key === '=' || e.key === '+') {
+        e.preventDefault()
+        stepZoom(1)
+      } else if (e.key === '-' || e.key === '_') {
+        e.preventDefault()
+        stepZoom(-1)
+      } else if (e.key === '0') {
+        e.preventDefault()
+        applyZoomRef.current(1)
+      }
+    }
+    window.addEventListener('keydown', onKeyDown)
+    return () => window.removeEventListener('keydown', onKeyDown)
+  }, [readOnly])
+
   // Which page is in view: the one under the middle of the scroll viewport.
   useEffect(() => {
     const el = scrollRef.current
@@ -259,7 +365,7 @@ export const LetterCanvas: React.FC<LetterCanvasProps> = ({
       el.removeEventListener('scroll', onScroll)
       window.removeEventListener('resize', onScroll)
     }
-  }, [pageCount, tallH, template, readOnly, onPageChange])
+  }, [pageCount, tallH, template, readOnly, onPageChange, zoom, fitWidth])
 
   const scrollToPage = (k: number) => {
     const el = scrollRef.current
@@ -417,15 +523,94 @@ export const LetterCanvas: React.FC<LetterCanvasProps> = ({
   const pageList = Array.from({ length: pageCount }, (_, k) => k)
   const isPortrait = template.orientation === 'portrait'
 
+  const zoomPct = Math.round(zoom * 100)
+  const frameWidth = !readOnly && fitWidth ? `${Math.round(fitWidth * zoom)}px` : undefined
+
+  const handleScrollPointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (readOnly || e.pointerType !== 'mouse') return
+    const canLeftPan = interactive && e.button === 0
+    const canMidPan = e.button === 1
+    if (!canLeftPan && !canMidPan) return
+    const tgt = e.target as Element | null
+    if (tgt?.closest('.block-hit, .block-handle, .selection-bar, button')) return
+    if (canMidPan) e.preventDefault()
+    const el = scrollRef.current
+    if (!el) return
+    panRef.current = {
+      pointerId: e.pointerId,
+      startX: e.clientX,
+      startY: e.clientY,
+      origLeft: el.scrollLeft,
+      origTop: el.scrollTop,
+      moved: false,
+    }
+  }
+
+  const handleScrollPointerMove = (e: React.PointerEvent<HTMLDivElement>) => {
+    const pan = panRef.current
+    if (!pan || pan.pointerId !== e.pointerId) return
+    const dx = e.clientX - pan.startX
+    const dy = e.clientY - pan.startY
+    if (!pan.moved && Math.hypot(dx, dy) < 4) return
+    if (!pan.moved) {
+      pan.moved = true
+      try {
+        e.currentTarget.setPointerCapture(e.pointerId)
+      } catch {
+        // Ignore if pointer already released
+      }
+      setIsPanning(true)
+    }
+    const el = scrollRef.current
+    if (!el) return
+    el.scrollLeft = pan.origLeft - dx
+    el.scrollTop = pan.origTop - dy
+  }
+
+  const finishPan = (e: React.PointerEvent<HTMLDivElement>) => {
+    const pan = panRef.current
+    if (!pan || pan.pointerId !== e.pointerId) return
+    if (pan.moved) {
+      justPannedRef.current = true
+      window.setTimeout(() => {
+        justPannedRef.current = false
+      }, 0)
+    }
+    try {
+      if (e.currentTarget.hasPointerCapture?.(e.pointerId)) e.currentTarget.releasePointerCapture(e.pointerId)
+    } catch {
+      // Ignore if capture was already released
+    }
+    panRef.current = null
+    setIsPanning(false)
+  }
+
   return (
     <div className="sheet-stage" data-readonly={readOnly || undefined}>
-      <div className="sheet-scroll" ref={scrollRef}>
+      <div className="sheet-viewport">
         <div
-          className="sheet-frame"
-          ref={frameRef}
-          data-orientation={template.orientation}
-          style={{ aspectRatio: `${W} / ${tallH}` }}
+          className="sheet-scroll"
+          ref={scrollRef}
+          data-pannable={interactive || undefined}
+          data-panning={isPanning || undefined}
+          onPointerDown={handleScrollPointerDown}
+          onPointerMove={handleScrollPointerMove}
+          onPointerUp={finishPan}
+          onPointerCancel={finishPan}
+          onClickCapture={(e) => {
+            if (justPannedRef.current) {
+              justPannedRef.current = false
+              e.stopPropagation()
+              e.preventDefault()
+            }
+          }}
         >
+          <div
+            className="sheet-frame"
+            ref={frameRef}
+            data-orientation={template.orientation}
+            style={{ aspectRatio: `${W} / ${tallH}`, width: frameWidth }}
+          >
           {/* Page shadows as plain boxes behind the SVG (cheaper than filtering the live sheet). */}
           {pageList.map((k) => (
             <span
@@ -689,7 +874,41 @@ export const LetterCanvas: React.FC<LetterCanvasProps> = ({
               </button>
             </div>
           )}
+          </div>
         </div>
+        {!readOnly && (
+          <div className="sheet-zoom" role="group" aria-label="Paper zoom">
+            <button
+              type="button"
+              className="sheet-zoom-btn"
+              aria-label="Zoom out"
+              title="Zoom out (Ctrl −)"
+              disabled={zoom <= MIN_ZOOM + 0.01}
+              onClick={() => stepZoom(-1)}
+            >
+              <Minus size={14} aria-hidden="true" />
+            </button>
+            <button
+              type="button"
+              className="sheet-zoom-pct"
+              aria-label={`Zoom ${zoomPct}%, reset to fit`}
+              title="Reset zoom to fit (Ctrl 0)"
+              onClick={() => applyZoom(1)}
+            >
+              {zoomPct}%
+            </button>
+            <button
+              type="button"
+              className="sheet-zoom-btn"
+              aria-label="Zoom in"
+              title="Zoom in (Ctrl +)"
+              disabled={zoom >= MAX_ZOOM - 0.01}
+              onClick={() => stepZoom(1)}
+            >
+              <Plus size={14} aria-hidden="true" />
+            </button>
+          </div>
+        )}
       </div>
 
       {!readOnly && (
