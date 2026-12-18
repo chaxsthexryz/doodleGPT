@@ -50,6 +50,13 @@ const run = async () => {
   const back = await decodeLetterFromHash(hash)
   assert(back && hydrateSharedBlocks(back).length === 1, 'round trip keeps the block')
 
+  // Paged letters: page breaks and the paged flag survive; old links (no pg) still decode.
+  const paged = blocks.map((b) => (b.kind === 'handwriting' ? { ...b, pageBreakBefore: true } : b))
+  const pagedBack = await decodeLetterFromHash(await encodeLetterToHash(serializeLetterPayload('clean-white', false, false, paged)))
+  const pb = pagedBack && hydrateSharedBlocks(pagedBack)[0]
+  assert(pagedBack?.pg === 1 && pb?.kind === 'handwriting' && pb.pageBreakBefore === true, 'page break round trips')
+  assert(p!.pg === undefined, 'old links carry no paged flag')
+
   // Decompression bomb: tiny hash, >5 MB of JSON once inflated.
   const bomb = await encodeLetterToHash({ v: 1, t: 'clean-white', wx: false, st: false, b: [], to: 'a'.repeat(6_000_000) })
   assert(bomb.length < MAX_HASH_BODY, `bomb hash is small (${bomb.length})`)

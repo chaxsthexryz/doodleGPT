@@ -1,42 +1,28 @@
 import React, { useEffect, useRef, useState } from 'react'
-import { Cpu, Download, Megaphone, MoreHorizontal, PenLine } from 'lucide-react'
-import type { ModelState } from '../types/letter'
+import { Cpu, Download, FileText, Megaphone, MoreHorizontal, RotateCcw, Share2 } from 'lucide-react'
 import { Button } from './ui/Button'
 
+/** Top bar of the editor card: document name and size, Replay, Share, Download, and a "…" menu. */
 interface TopBarProps {
-  handState: ModelState
-  drawState: ModelState
+  title: string
+  pageCount: number
+  wordCount: number
   showAdSlot: boolean
   exporting: string | null
   videoProgress: number | null
   onReplayAll: () => void
   onOpenModels: () => void
   onToggleAdSlot: () => void
-  /** Opens DownloadDialog. */
   onOpenDownload: () => void
-  /** Opens ShareDialog. */
   onOpenShare: () => void
-  /** Optional document name shown after the wordmark. */
-  docTitle?: string
 }
 
-function modelStatus(hand: ModelState, draw: ModelState): { tone: string; text: string } {
-  if (hand.status === 'error' || draw.status === 'error') return { tone: 'error', text: 'Model failed to load' }
-  if (hand.status === 'loading') {
-    const pct = hand.totalBytes ? Math.min(100, Math.round((hand.gotBytes / hand.totalBytes) * 100)) : 0
-    return { tone: 'loading', text: `Loading handwriting · ${pct}%` }
-  }
-  if (hand.status !== 'ready') return { tone: 'loading', text: 'Starting models…' }
-  if (draw.status === 'loading') return { tone: 'loading', text: 'Loading sketch model…' }
-  return {
-    tone: 'ready',
-    text: hand.customName ? `Custom model · runs in browser` : 'Model ready · runs in browser',
-  }
-}
+const plural = (n: number, word: string) => `${n.toLocaleString()} ${word}${n === 1 ? '' : 's'}`
 
 export const TopBar: React.FC<TopBarProps> = ({
-  handState,
-  drawState,
+  title,
+  pageCount,
+  wordCount,
   showAdSlot,
   exporting,
   videoProgress,
@@ -45,7 +31,6 @@ export const TopBar: React.FC<TopBarProps> = ({
   onToggleAdSlot,
   onOpenDownload,
   onOpenShare,
-  docTitle,
 }) => {
   const [moreOpen, setMoreOpen] = useState(false)
   const moreRef = useRef<HTMLDivElement>(null)
@@ -75,7 +60,9 @@ export const TopBar: React.FC<TopBarProps> = ({
     const step = { ArrowDown: 1, ArrowUp: -1 }[e.key]
     if (!step) return
     e.preventDefault()
-    const items = Array.from(e.currentTarget.querySelectorAll<HTMLButtonElement>('[role="menuitem"]'))
+    const items = Array.from(e.currentTarget.querySelectorAll<HTMLButtonElement>('[role="menuitem"]')).filter(
+      (el) => el.offsetParent !== null
+    )
     const i = items.indexOf(document.activeElement as HTMLButtonElement)
     items[(i + step + items.length) % items.length]?.focus()
   }
@@ -86,39 +73,27 @@ export const TopBar: React.FC<TopBarProps> = ({
     action()
   }
 
-  const status = modelStatus(handState, drawState)
-  const downloadLabel = exporting === 'video' ? `Video ${videoProgress ?? 0}%` : exporting ? 'Exporting…' : 'Download'
+  const pagesText = plural(pageCount, 'page')
+  const downloadLabel =
+    exporting === 'video' ? `Video ${videoProgress ?? 0}%` : exporting ? 'Exporting…' : pageCount > 1 ? `Download ${pagesText}` : 'Download'
 
   return (
-    <header className="topbar">
-      <div className="topbar-pill doc-pill">
-        <span className="doc-pill-mark" aria-hidden="true">
-          <PenLine size={16} strokeWidth={2.2} />
+    <header className="ed-top">
+      <span className="ed-doc-icon" aria-hidden="true">
+        <FileText size={16} />
+      </span>
+      <div className="ed-doc">
+        <h2 className="ed-doc-title">{title}</h2>
+        <span className="ed-doc-meta">
+          {pagesText} · {plural(wordCount, 'word')}
         </span>
-        <h1 className="doc-pill-title">
-          DrawGPT
-          {docTitle && <span className="doc-pill-doc"> / {docTitle}</span>}
-        </h1>
-        <span className="doc-pill-status" data-tone={status.tone} role="status">
-          {status.text}
-        </span>
-        <Button
-          tone="ghost"
-          size="sm"
-          className="doc-pill-models"
-          icon={<Cpu size={13} />}
-          onClick={onOpenModels}
-          title="Inspect DrawGPT models or load your own .npz"
-        >
-          Models
-        </Button>
       </div>
 
-      <div className="topbar-pill topbar-actions" role="group" aria-label="Letter actions">
-        <Button tone="ghost" onClick={onReplayAll} title="Replay the whole letter stroke by stroke">
+      <div className="ed-top-actions" role="group" aria-label="Letter actions">
+        <Button tone="ghost" className="ed-top-secondary" onClick={onReplayAll} title="Replay the whole letter stroke by stroke">
           Replay
         </Button>
-        <Button tone="ghost" onClick={onOpenShare}>
+        <Button tone="ghost" className="ed-top-secondary" onClick={onOpenShare}>
           Share
         </Button>
         <Button icon={<Download size={14} strokeWidth={2.2} />} onClick={onOpenDownload} disabled={Boolean(exporting)}>
@@ -140,6 +115,14 @@ export const TopBar: React.FC<TopBarProps> = ({
           </button>
           {moreOpen && (
             <div className="topbar-menu" role="menu" aria-label="More options" onKeyDown={onMenuKeyDown}>
+              <button type="button" role="menuitem" className="topbar-menu-item topbar-menu-phone" onClick={pick(onReplayAll)}>
+                <RotateCcw size={15} aria-hidden="true" />
+                Replay writing
+              </button>
+              <button type="button" role="menuitem" className="topbar-menu-item topbar-menu-phone" onClick={pick(onOpenShare)}>
+                <Share2 size={15} aria-hidden="true" />
+                Share link
+              </button>
               <button type="button" role="menuitem" className="topbar-menu-item" onClick={pick(onOpenModels)}>
                 <Cpu size={15} aria-hidden="true" />
                 Custom models

@@ -1,4 +1,4 @@
-import type { DrawingBlock, HandwritingBlock, HandwritingRole, LetterBlock, PaperTemplate, PaperTemplateId } from '../types/letter'
+import type { DrawingBlock, PaperTemplate, PaperTemplateId } from '../types/letter'
 
 export interface InkPreset {
   id: string
@@ -137,405 +137,46 @@ export const FEATURED_WRITERS: Array<{ id: string; label: string }> = [
   { id: 'y1i73', label: 'Casual — Light Print' },
 ]
 
-export interface PalettePreset {
-  id: string
-  kind: 'handwriting' | 'drawing'
-  role?: HandwritingRole
-  title: string
-  description: string
-  defaultText: string
-  defaultWidth: number
-  defaultHeight?: number
-  defaultScale?: number
-}
-
-export const PALETTE_PRESETS: PalettePreset[] = [
-  {
-    id: 'preset-date',
-    kind: 'handwriting',
-    role: 'date',
-    title: 'Date & place',
-    description: 'Top corner date line',
-    defaultText: 'December 12, 2026',
-    defaultWidth: 260,
-    defaultScale: 58,
-  },
-  {
-    id: 'preset-greeting',
-    kind: 'handwriting',
-    role: 'greeting',
-    title: 'Greeting',
-    description: 'Salutation line',
-    defaultText: 'Dear Clara,',
-    defaultWidth: 300,
-    defaultScale: 64,
-  },
-  {
-    id: 'preset-paragraph',
-    kind: 'handwriting',
-    role: 'paragraph',
-    title: 'Letter paragraph',
-    description: 'Multi-line handwritten note',
-    defaultText:
-      'I found a quiet table by the window this afternoon and wanted to write you a proper note by hand.',
-    defaultWidth: 580,
-    defaultScale: 62,
-  },
-  {
-    id: 'preset-signature',
-    kind: 'handwriting',
-    role: 'signature',
-    title: 'Sign-off',
-    description: 'Closing and signature',
-    defaultText: 'Warmly,\nAlex',
-    defaultWidth: 240,
-    defaultScale: 64,
-  },
-  {
-    id: 'preset-drawing',
-    kind: 'drawing',
-    title: 'AI pen drawing',
-    description: 'Type anything to sketch on the letter',
-    defaultText: 'a coffee cup',
-    defaultWidth: 200,
-    defaultHeight: 200,
-  },
-]
-
 let idCounter = 1
 export function nextBlockId(prefix = 'blk'): string {
   return `${prefix}-${Date.now().toString(36)}-${idCounter++}`
 }
 
-export function createBlockFromPreset(
-  preset: PalettePreset,
-  x: number,
-  y: number,
-  inkColor: string,
-  writer = 'sam'
-): LetterBlock {
-  if (preset.kind === 'drawing') {
-    const block: DrawingBlock = {
-      id: nextBlockId('draw'),
-      kind: 'drawing',
-      x,
-      y,
-      width: preset.defaultWidth,
-      height: preset.defaultHeight ?? 200,
-      prompt: preset.defaultText,
-      source: 'icons',
-      guidance: 2.5,
-      inkDensity: 0,
-      strokeHint: 12,
-      inkColor,
-      strokeWidth: 2.0,
-      nibStyle: 'fountain',
-      seed: Math.floor(Math.random() * 10000),
-      points: null,
-      candidates: [],
-      selectedCandidateIndex: 0,
-      status: 'idle',
-    }
-    return block
-  }
-
-  const block: HandwritingBlock = {
-    id: nextBlockId('write'),
-    kind: 'handwriting',
-    role: preset.role ?? 'paragraph',
-    x,
-    y,
-    width: preset.defaultWidth,
-    text: preset.defaultText,
-    writer,
-    temperature: 0.15,
-    scale: preset.defaultScale ?? 62,
-    inkColor,
-    strokeWidth: 1.55,
-    nibStyle: 'fountain',
-    seed: Math.floor(Math.random() * 10000),
-    items: [],
-    status: 'idle',
-  }
-  return block
-}
-
-export function createStarterBlocks(template: PaperTemplate): LetterBlock[] {
-  const isPostcard = template.id === 'postcard-airmail'
-  const ink = template.defaultInk
-
-  if (isPostcard) {
-    return [
-      {
-        id: nextBlockId('write'),
-        kind: 'handwriting',
-        role: 'greeting',
-        x: 62,
-        y: 64,
-        width: 440,
-        text: 'Greetings from Kyoto,',
-        writer: 'sam',
-        temperature: 0.12,
-        scale: 60,
-        inkColor: ink,
-        strokeWidth: 1.55,
-        nibStyle: 'fountain',
-        seed: 1,
-        items: [],
-        status: 'idle',
-      },
-      {
-        id: nextBlockId('write'),
-        kind: 'handwriting',
-        role: 'paragraph',
-        x: 62,
-        y: 130,
-        width: 440,
-        text: 'The rain cleared right before sunset and the lanterns along the river came on one by one. Wish you were walking here with us.',
-        writer: 'sam',
-        temperature: 0.15,
-        scale: 56,
-        inkColor: ink,
-        strokeWidth: 1.55,
-        nibStyle: 'fountain',
-        seed: 2,
-        items: [],
-        status: 'idle',
-      },
-      {
-        id: nextBlockId('write'),
-        kind: 'handwriting',
-        role: 'signature',
-        x: 62,
-        y: 392,
-        width: 280,
-        text: 'See you soon,\nSam',
-        writer: 'sam',
-        temperature: 0.12,
-        scale: 58,
-        inkColor: ink,
-        strokeWidth: 1.55,
-        nibStyle: 'fountain',
-        seed: 3,
-        items: [],
-        status: 'idle',
-      },
-    ]
-  }
-
-  return [
-    {
-      id: nextBlockId('write'),
-      kind: 'handwriting',
-      role: 'date',
-      x: 470,
-      y: 72,
-      width: 260,
-      text: 'December 12, 2026',
-      writer: 'sam',
-      temperature: 0.1,
-      scale: 56,
-      inkColor: ink,
-      strokeWidth: 1.5,
-      nibStyle: 'fountain',
-      seed: 1,
-      items: [],
-      status: 'idle',
-    },
-    {
-      id: nextBlockId('write'),
-      kind: 'handwriting',
-      role: 'greeting',
-      x: 96,
-      y: 146,
-      width: 340,
-      text: 'Dear Clara,',
-      writer: 'sam',
-      temperature: 0.12,
-      scale: 64,
-      inkColor: ink,
-      strokeWidth: 1.55,
-      nibStyle: 'fountain',
-      seed: 2,
-      items: [],
-      status: 'idle',
-    },
-    {
-      id: nextBlockId('write'),
-      kind: 'handwriting',
-      role: 'paragraph',
-      x: 96,
-      y: 224,
-      width: 604,
-      text: 'I promised I would write you a real letter before winter settles in. Drag any new section from the left panel onto this page and watch the pen write it out stroke by stroke.\n\nYou can switch paper styles, pick from over a thousand distinct handwriting hands, or drop an AI sketch right beside your words.',
-      writer: 'sam',
-      temperature: 0.15,
-      scale: 62,
-      inkColor: ink,
-      strokeWidth: 1.55,
-      nibStyle: 'fountain',
-      seed: 3,
-      items: [],
-      status: 'idle',
-    },
-    {
-      id: nextBlockId('write'),
-      kind: 'handwriting',
-      role: 'signature',
-      x: 460,
-      y: 720,
-      width: 240,
-      text: 'Yours truly,\nSam',
-      writer: 'sam',
-      temperature: 0.12,
-      scale: 62,
-      inkColor: ink,
-      strokeWidth: 1.55,
-      nibStyle: 'fountain',
-      seed: 4,
-      items: [],
-      status: 'idle',
-    },
-  ]
-}
-
-export type OccasionId = 'classic' | 'love' | 'birthday' | 'thankyou'
-
-export const OCCASION_PRESETS: Array<{ id: OccasionId; label: string }> = [
-  { id: 'classic', label: 'Classic Note' },
-  { id: 'love', label: 'Love Letter' },
-  { id: 'birthday', label: 'Birthday Card' },
-  { id: 'thankyou', label: 'Thank-You' },
-]
-
-export function createOccasionBlocks(occasion: OccasionId, template: PaperTemplate): LetterBlock[] {
-  if (occasion === 'classic') return createStarterBlocks(template)
-  const ink = template.defaultInk
-
-  const copyMap: Record<
-    Exclude<OccasionId, 'classic'>,
-    { date: string; greeting: string; body: string; sign: string; prompt: string }
-  > = {
-    love: {
-      date: 'December 13, 2026',
-      greeting: 'My Dearest,',
-      body: 'Every quiet morning feels brighter just knowing you are part of my days. I wanted to put this down in real ink so you could keep it forever.',
-      sign: 'All my love,\nYours',
-      prompt: 'a rose',
-    },
-    birthday: {
-      date: 'Happy Birthday!',
-      greeting: 'Dear Friend,',
-      body: 'Wishing you a year filled with warm coffee, quiet joy, and bold adventures. May every week bring something worth celebrating.',
-      sign: 'Cheers,\nAlex',
-      prompt: 'a birthday cake',
-    },
-    thankyou: {
-      date: 'With Gratitude',
-      greeting: 'Dear Sam,',
-      body: 'Thank you so much for your kindness and help this week. Thoughtful gestures like yours stay with people far longer than you know.',
-      sign: 'Warmly,\nClara',
-      prompt: 'a bouquet of flowers',
-    },
-  }
-
-  const cfg = copyMap[occasion]
-
-  const list: LetterBlock[] = [
-    {
-      id: nextBlockId('write'),
-      kind: 'handwriting',
-      role: 'date',
-      x: Math.max(40, template.width - 310),
-      y: 68,
-      width: 240,
-      text: cfg.date,
-      writer: 'sam',
-      temperature: 0.1,
-      scale: 54,
-      inkColor: ink,
-      strokeWidth: 1.5,
-      nibStyle: 'fountain',
-      seed: 1,
-      items: [],
-      status: 'idle',
-    },
-    {
-      id: nextBlockId('write'),
-      kind: 'handwriting',
-      role: 'greeting',
-      x: 92,
-      y: 138,
-      width: 340,
-      text: cfg.greeting,
-      writer: 'sam',
-      temperature: 0.12,
-      scale: 64,
-      inkColor: ink,
-      strokeWidth: 1.55,
-      nibStyle: 'fountain',
-      seed: 2,
-      items: [],
-      status: 'idle',
-    },
-    {
-      id: nextBlockId('write'),
-      kind: 'handwriting',
-      role: 'paragraph',
-      x: 92,
-      y: 220,
-      width: Math.min(580, template.width - 150),
-      text: cfg.body,
-      writer: 'sam',
-      temperature: 0.15,
-      scale: 62,
-      inkColor: ink,
-      strokeWidth: 1.55,
-      nibStyle: 'fountain',
-      seed: 3,
-      items: [],
-      status: 'idle',
-    },
-    {
-      id: nextBlockId('write'),
-      kind: 'handwriting',
-      role: 'signature',
-      x: Math.max(92, template.width - 340),
-      y: Math.min(template.height - 200, 680),
-      width: 240,
-      text: cfg.sign,
-      writer: 'sam',
-      temperature: 0.12,
-      scale: 62,
-      inkColor: ink,
-      strokeWidth: 1.55,
-      nibStyle: 'fountain',
-      seed: 4,
-      items: [],
-      status: 'idle',
-    },
-  ]
-
-  list.push({
+/** A new AI doodle box (prompt runs through the sketch model). */
+export function createDoodleBlock(x: number, y: number, prompt: string, inkColor: string, size = 200): DrawingBlock {
+  return {
     id: nextBlockId('draw'),
     kind: 'drawing',
-    x: 96,
-    y: Math.min(template.height - 230, 650),
-    width: 175,
-    height: 175,
-    prompt: cfg.prompt,
-    source: '',
+    x,
+    y,
+    width: size,
+    height: size,
+    prompt,
+    source: 'icons',
     guidance: 2.5,
     inkDensity: 0,
     strokeHint: 12,
-    inkColor: ink,
-    strokeWidth: 1.9,
+    inkColor,
+    strokeWidth: 2.0,
     nibStyle: 'fountain',
-    seed: 1,
+    seed: Math.floor(Math.random() * 10000),
     points: null,
     candidates: [],
     selectedCandidateIndex: 0,
     status: 'idle',
-  })
-  return list
+  }
 }
+
+/** The letter the editor opens with. */
+export const SAMPLE_LETTER = `December 12, 2026
+
+Dear Clara,
+
+I promised I would write you a real letter before winter settled in, so here it is, page after page, the way Grandma used to.
+
+The garden finally gave up its last tomatoes last week. I picked the green ones and lined them up on the windowsill, and every morning one more has turned red.
+
+Tell me about your first month in Lisbon. Is the bakery on the corner as good as you said?
+
+With love,
+Sam`

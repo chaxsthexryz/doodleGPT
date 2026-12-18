@@ -6,7 +6,7 @@ import { Button } from './ui/Button'
  * Writing-in-progress playback strip (Doop "C-03 Writing in progress").
  * Contract: show while `isAnimating`; pause/resume via `onTogglePause`, replay all strokes via
  * `onReplayAll`, speed via `speed`/`onChangeSpeed`. "Skip to end" sets speed 'instant'.
- * App hides the ToolDock while this shows (see revamp_notes/E.md).
+ * Sits at the bottom of the preview pane, over the pages.
  */
 export interface PlaybackBarProps {
   isAnimating: boolean

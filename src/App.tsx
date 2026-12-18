@@ -1,36 +1,26 @@
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import { ChevronDown, ChevronLeft, ChevronRight, Eraser, Lock, PenLine, SeparatorHorizontal, Sparkles } from 'lucide-react'
 import { AdSlot } from './components/AdSlot'
 import { CookieBanner } from './components/CookieBanner'
 import { CustomModelModal } from './components/CustomModelModal'
 import { DownloadDialog, type DownloadOptions } from './components/DownloadDialog'
+import { DoodlePanel, HandPanel, InkPanel, PaperPanel, PenPanel, inkName, writerName, PEN_OPTIONS, type HandStyle } from './components/EditorPanels'
 import { EnvelopeModal } from './components/EnvelopeModal'
-import { FirstVisitTips } from './components/FirstVisitTips'
 import { GuideSection } from './components/GuideSection'
-import { LeftPalette } from './components/LeftPalette'
-import { LetterCanvas } from './components/LetterCanvas'
+import { DOODLE_DRAG_TYPE, LetterCanvas } from './components/LetterCanvas'
 import { LoadingCard } from './components/LoadingCard'
 import { PlaybackBar } from './components/PlaybackBar'
 import { RecipientView } from './components/RecipientView'
-import { RightInspector } from './components/RightInspector'
-import { MobileSheet } from './components/MobileSheet'
 import { SEAL_COLORS, ShareDialog, type ShareEnvelope } from './components/ShareDialog'
-import { ToolDock } from './components/ToolDock'
 import { TopBar } from './components/TopBar'
+import { SiteHeader } from './components/site/SiteHeader'
+import { ChipTrack } from './components/ui/Chip'
+import { Popover } from './components/ui/Popover'
 import { ToastStack, toast } from './components/ui/Toast'
-import {
-  INK_PRESETS,
-  PALETTE_PRESETS,
-  PAPER_TEMPLATES,
-  createBlockFromPreset,
-  createOccasionBlocks,
-  createStarterBlocks,
-  nextBlockId,
-  type OccasionId,
-  type PalettePreset,
-} from './data/templates'
+import { ToolButton } from './components/ui/ToolButton'
+import { DRAWING_IDEAS, INK_PRESETS, PAPER_TEMPLATES, SAMPLE_LETTER, createDoodleBlock } from './data/templates'
 import { penEngine, type EngineSnapshot } from './engine/engineClient'
 import type {
-  FreehandBlock,
   DrawingBlock,
   EditorTool,
   HandwritingBlock,
@@ -43,6 +33,16 @@ import type {
 import { exportLetterAsPdf, exportLetterAsPng, exportLetterAsSvg } from './utils/exportLetter'
 import { exportLetterAsVideo } from './utils/exportVideo'
 import { addFreehandStroke, eraseFreehandAt } from './utils/freehand'
+import {
+  MAX_LETTER_CHARS,
+  PAGE_BREAK,
+  countWords,
+  paragraphRange,
+  syncBlocksFromText,
+  textFromBlocks,
+  type LetterStyle,
+} from './utils/letterText'
+import { pageAt, pageMargins, pageTop, paginate } from './utils/paginate'
 import {
   decodeLetterFromHash,
   encodeLetterToHash,
@@ -62,13 +62,39 @@ function readEnvelope(p: SharedLetterPayload): ShareEnvelope | null {
 
 const sealHex = (env: ShareEnvelope | null) => (env ? SEAL_COLORS.find((s) => s.id === env.seal)?.color : undefined)
 
+type PanelId = 'hand' | 'ink' | 'pen' | 'paper' | 'doodle' | 'doodle-bar'
+
+const TEXT_SYNC_MS = 600
+const DOODLE = 200
+const newSeed = () => Math.floor(Math.random() * 10000)
+const isPhone = () => window.matchMedia('(max-width: 767px)').matches
+const DEFAULT_HAND: HandStyle = { writer: 'sam', scale: 62, temperature: 0.15 }
+const DEFAULT_STROKE = 1.55
+
+/** "Letter to Clara" from a "Dear Clara," greeting. */
+function letterTitle(text: string): string {
+  const m = /^(?:dear(?:est)?|my dear(?:est)?|hi|hello|hey|to)\s+([^,\n]{1,30}),?\s*$/im.exec(text.split(/\n\s*\n/).slice(0, 2).join('\n'))
+  return m ? `Letter to ${m[1].trim()}` : text.trim() ? 'Your letter' : 'New letter'
+}
+
 function App() {
   const [engine, setEngine] = useState<EngineSnapshot>(() => penEngine.getSnapshot())
   const [templateId, setTemplateId] = useState<PaperTemplateId>('cream-cotton')
   const [showWaxSeal, setShowWaxSeal] = useState(true)
   const [showStamp, setShowStamp] = useState(false)
-  const [blocks, setBlocks] = useState<LetterBlock[]>(() =>
-    createStarterBlocks(PAPER_TEMPLATES['cream-cotton'])
+  const [hand, setHand] = useState<HandStyle>(DEFAULT_HAND)
+  const [activePenType, setActivePenType] = useState<PenType>('gel')
+  const [activeInk, setActiveInk] = useState(INK_PRESETS[0].color)
+  const [strokeWidth, setStrokeWidth] = useState(DEFAULT_STROKE)
+  const [text, setText] = useState(SAMPLE_LETTER)
+  const [blocks, setBlocks] = useState<LetterBlock[]>(
+    () =>
+      syncBlocksFromText(SAMPLE_LETTER, [], {
+        ...DEFAULT_HAND,
+        inkColor: INK_PRESETS[0].color,
+        penType: 'gel',
+        strokeWidth: DEFAULT_STROKE,
+      }).blocks
   )
   const [selectedBlockId, setSelectedBlockId] = useState<string | null>(null)
   const [isPaused, setIsPaused] = useState(false)
@@ -85,43 +111,40 @@ function App() {
   const [replayAllNonce, setReplayAllNonce] = useState(0)
   const [redrawBlockNonce, setRedrawBlockNonce] = useState<Record<string, number>>({})
   const [tool, setTool] = useState<EditorTool>('select')
-  const [activePenType, setActivePenType] = useState<PenType>('gel')
-  const [activeInk, setActiveInk] = useState(INK_PRESETS[0].color)
   const [downloadOpen, setDownloadOpen] = useState(false)
   const [shareOpen, setShareOpen] = useState(false)
+  const [currentPage, setCurrentPage] = useState(0)
+  const [scrollRequest, setScrollRequest] = useState<{ page: number; nonce: number }>()
+  const [tab, setTab] = useState<'text' | 'preview'>('text')
+  const [openPanel, setOpenPanel] = useState<PanelId | null>(null)
 
   const svgRef = useRef<SVGSVGElement>(null)
-  const editorInputRef = useRef<HTMLTextAreaElement | HTMLInputElement>(null)
+  const textAreaRef = useRef<HTMLTextAreaElement>(null)
   const debounceTimersRef = useRef<Record<string, number>>({})
   const blocksRef = useRef(blocks)
   blocksRef.current = blocks
 
   const template = PAPER_TEMPLATES[templateId]
+  const pages = useMemo(() => paginate(blocks, template), [blocks, template])
+  const pageCount = pages.pageCount
+  const page = Math.min(currentPage, pageCount - 1)
   const selectedBlock = blocks.find((b) => b.id === selectedBlockId) ?? null
+  const selectedDoodle = selectedBlock?.kind === 'drawing' ? selectedBlock : null
+  const letterStyle: LetterStyle = { ...hand, inkColor: activeInk, penType: activePenType, strokeWidth }
+  const letterStyleRef = useRef(letterStyle)
+  letterStyleRef.current = letterStyle
 
   const runHandwritingBlock = useCallback((block: HandwritingBlock) => {
-    const trimmed = block.text.trim()
-    if (!trimmed) {
+    if (!block.text.trim()) {
       penEngine.cancelBlockJobs(block.id)
       setBlocks((prev) =>
-        prev.map((b) =>
-          b.id === block.id && b.kind === 'handwriting'
-            ? { ...b, items: [], status: 'done', error: undefined }
-            : b
-        )
+        prev.map((b) => (b.id === block.id && b.kind === 'handwriting' ? { ...b, items: [], status: 'done', error: undefined } : b))
       )
       return
     }
-
     setBlocks((prev) =>
-      prev.map((b) =>
-        b.id === block.id && b.kind === 'handwriting'
-          ? { ...b, items: [], status: 'queued', error: undefined }
-          : b
-      )
+      prev.map((b) => (b.id === block.id && b.kind === 'handwriting' ? { ...b, items: [], status: 'queued', error: undefined } : b))
     )
-
-    let started = false
     penEngine.enqueueWrite({
       blockId: block.id,
       text: block.text,
@@ -130,29 +153,15 @@ function App() {
       seed: block.seed,
       onItem: (item) => {
         setBlocks((prev) =>
-          prev.map((b) => {
-            if (b.id !== block.id || b.kind !== 'handwriting') return b
-            started = true
-            return { ...b, status: 'generating', items: [...b.items, item] }
-          })
+          prev.map((b) => (b.id === block.id && b.kind === 'handwriting' ? { ...b, status: 'generating', items: [...b.items, item] } : b))
         )
       },
       onDone: () => {
-        setBlocks((prev) =>
-          prev.map((b) =>
-            b.id === block.id && b.kind === 'handwriting'
-              ? { ...b, status: started ? 'done' : 'done' }
-              : b
-          )
-        )
+        setBlocks((prev) => prev.map((b) => (b.id === block.id && b.kind === 'handwriting' ? { ...b, status: 'done' } : b)))
       },
       onError: (message) => {
         setBlocks((prev) =>
-          prev.map((b) =>
-            b.id === block.id && b.kind === 'handwriting'
-              ? { ...b, status: 'error', error: message }
-              : b
-          )
+          prev.map((b) => (b.id === block.id && b.kind === 'handwriting' ? { ...b, status: 'error', error: message } : b))
         )
       },
     })
@@ -161,27 +170,14 @@ function App() {
   const runDrawingBlock = useCallback((block: DrawingBlock) => {
     const prompt = block.prompt.trim()
     if (!prompt) return
-
-    const initialCandidates = Array.from({ length: 4 }, (_, k) => ({
-      seed: block.seed + k,
-      points: null as Float32Array | null,
-    }))
-
+    const initialCandidates = Array.from({ length: 4 }, (_, k) => ({ seed: block.seed + k, points: null as Float32Array | null }))
     setBlocks((prev) =>
       prev.map((b) =>
         b.id === block.id && b.kind === 'drawing'
-          ? {
-              ...b,
-              points: null,
-              candidates: initialCandidates,
-              selectedCandidateIndex: 0,
-              status: 'queued',
-              error: undefined,
-            }
+          ? { ...b, points: null, candidates: initialCandidates, selectedCandidateIndex: 0, status: 'queued', error: undefined }
           : b
       )
     )
-
     penEngine.enqueueDraw({
       blockId: block.id,
       prompt,
@@ -195,34 +191,17 @@ function App() {
         setBlocks((prev) =>
           prev.map((b) => {
             if (b.id !== block.id || b.kind !== 'drawing') return b
-            const nextCandidates = b.candidates.length
-              ? [...b.candidates]
-              : Array.from({ length: 4 }, (_, idx) => ({ seed: b.seed + idx, points: null }))
-            nextCandidates[k] = { seed, points }
-            return {
-              ...b,
-              status: 'generating',
-              candidates: nextCandidates,
-              points: k === b.selectedCandidateIndex ? points : b.points,
-            }
+            const next = b.candidates.length ? [...b.candidates] : Array.from({ length: 4 }, (_, i) => ({ seed: b.seed + i, points: null }))
+            next[k] = { seed, points }
+            return { ...b, status: 'generating', candidates: next, points: k === b.selectedCandidateIndex ? points : b.points }
           })
         )
       },
       onDone: () => {
-        setBlocks((prev) =>
-          prev.map((b) =>
-            b.id === block.id && b.kind === 'drawing' ? { ...b, status: 'done' } : b
-          )
-        )
+        setBlocks((prev) => prev.map((b) => (b.id === block.id && b.kind === 'drawing' ? { ...b, status: 'done' } : b)))
       },
       onError: (message) => {
-        setBlocks((prev) =>
-          prev.map((b) =>
-            b.id === block.id && b.kind === 'drawing'
-              ? { ...b, status: 'error', error: message }
-              : b
-          )
-        )
+        setBlocks((prev) => prev.map((b) => (b.id === block.id && b.kind === 'drawing' ? { ...b, status: 'error', error: message } : b)))
       },
     })
   }, [])
@@ -236,7 +215,21 @@ function App() {
     [runDrawingBlock, runHandwritingBlock]
   )
 
-  // Subscribe to engine & auto-synthesize initial starter letter (or hydrate shared #letter= link)
+  /** Replaces the whole letter (sample, shared link, clear) and writes it from scratch. */
+  const loadLetter = useCallback(
+    (nextText: string, nextBlocks: LetterBlock[]) => {
+      for (const b of blocksRef.current) penEngine.cancelBlockJobs(b.id)
+      window.clearTimeout(debounceTimersRef.current.text)
+      blocksRef.current = nextBlocks
+      setText(nextText)
+      setBlocks(nextBlocks)
+      setSelectedBlockId(null)
+      nextBlocks.forEach(runBlock)
+    },
+    [runBlock]
+  )
+
+  // Subscribe to the engine and write the sample letter (or hydrate a shared #letter= link).
   useEffect(() => {
     const unsub = penEngine.subscribe(setEngine)
     let cancelled = false
@@ -248,22 +241,32 @@ function App() {
           const shared = await decodeLetterFromHash(hash)
           if (!cancelled && shared && typeof shared.t === 'string' && Object.hasOwn(PAPER_TEMPLATES, shared.t)) {
             const hydrated = hydrateSharedBlocks(shared)
+            const hw = hydrated.filter((b): b is HandwritingBlock => b.kind === 'handwriting')
+            // Older links placed blocks freely on one page: read them top to bottom.
+            if (!shared.pg) hw.sort((a, b) => a.y - b.y || a.x - b.x)
+            const first = hw[0]
+            if (first) {
+              setHand({ writer: first.writer, scale: first.scale, temperature: first.temperature })
+              setActiveInk(first.inkColor)
+              setActivePenType(first.penType ?? (first.nibStyle === 'monoline' ? 'gel' : 'fountain'))
+              setStrokeWidth(first.strokeWidth)
+            }
+            const sharedText = textFromBlocks(hw)
+            const { blocks: synced } = syncBlocksFromText(sharedText, [...hw, ...hydrated.filter((b) => b.kind !== 'handwriting')], letterStyleRef.current)
             setTemplateId(shared.t)
             setShowWaxSeal(Boolean(shared.wx))
             setShowStamp(Boolean(shared.st))
-            setBlocks(hydrated)
             setIsSharedView(true)
             setEnvelopeInfo(readEnvelope(shared))
             setEnvelopeOpen(true)
             setIsPaused(true)
-            hydrated.forEach(runBlock)
+            loadLetter(sharedText, synced)
             return
           }
         } catch {
-          // Malformed shared link: fall through to the normal starter letter.
+          // Malformed shared link: fall through to the sample letter.
         }
       }
-
       blocksRef.current.forEach(runBlock)
     }
 
@@ -273,7 +276,68 @@ function App() {
       unsub()
       Object.values(debounceTimersRef.current).forEach((t) => window.clearTimeout(t))
     }
-  }, [runBlock])
+  }, [runBlock, loadLetter])
+
+  /** Text area → blocks: keep unchanged paragraphs, write new or edited ones. */
+  const applyText = useCallback(
+    (next: string) => {
+      const res = syncBlocksFromText(next, blocksRef.current, letterStyleRef.current)
+      res.removed.forEach((id) => penEngine.cancelBlockJobs(id))
+      const staleIds = new Set(res.stale.map((b) => b.id))
+      // Merge onto the live state so words streamed in since the last render are kept.
+      setBlocks((prev) => {
+        const byId = new Map(prev.map((b) => [b.id, b]))
+        const out = res.blocks.map((b) => {
+          const live = byId.get(b.id)
+          if (!live || staleIds.has(b.id)) return b
+          return b.kind === 'handwriting' && live.kind === 'handwriting'
+            ? { ...live, role: b.role, pageBreakBefore: b.pageBreakBefore }
+            : live
+        })
+        const ids = new Set(out.map((b) => b.id))
+        return [...out, ...prev.filter((b) => b.kind !== 'handwriting' && !ids.has(b.id))]
+      })
+      res.stale.forEach(runHandwritingBlock)
+    },
+    [runHandwritingBlock]
+  )
+
+  const handleTextChange = (value: string) => {
+    const next = value.slice(0, MAX_LETTER_CHARS)
+    setText(next)
+    window.clearTimeout(debounceTimersRef.current.text)
+    debounceTimersRef.current.text = window.setTimeout(() => applyText(next), TEXT_SYNC_MS)
+  }
+
+  const handleInsertPageBreak = () => {
+    const ta = textAreaRef.current
+    const at = ta ? ta.selectionEnd : text.length
+    const before = text.slice(0, at).replace(/\s*$/, '')
+    const after = text.slice(at).replace(/^\s*/, '')
+    const insert = `${before ? '\n\n' : ''}${PAGE_BREAK}\n\n`
+    const next = (before + insert + after).slice(0, MAX_LETTER_CHARS)
+    handleTextChange(next)
+    requestAnimationFrame(() => {
+      const caret = before.length + insert.length
+      ta?.focus()
+      ta?.setSelectionRange(caret, caret)
+    })
+  }
+
+  /** Click on written text: select that paragraph in the text area. */
+  const handleFocusParagraph = (id: string) => {
+    const n = blocksRef.current.filter((b) => b.kind === 'handwriting').findIndex((b) => b.id === id)
+    const range = n >= 0 ? paragraphRange(text, n) : null
+    if (!range) return
+    setTab('text')
+    requestAnimationFrame(() => {
+      const ta = textAreaRef.current
+      if (!ta) return
+      ta.setSelectionRange(range.start, range.start)
+      ta.focus()
+      ta.setSelectionRange(range.start, range.end)
+    })
+  }
 
   const handleTogglePause = () => {
     const next = !isPaused
@@ -287,10 +351,46 @@ function App() {
     setReplayAllNonce((n) => n + 1)
   }
 
-  const handleRedrawBlock = (id: string) => {
-    setIsPaused(false)
-    penEngine.setPaused(false)
-    setRedrawBlockNonce((prev) => ({ ...prev, [id]: (prev[id] ?? 0) + 1 }))
+  /** Re-runs every handwriting block after a letter-wide style change (debounced). */
+  const rewriteAll = () => {
+    window.clearTimeout(debounceTimersRef.current.rewrite)
+    debounceTimersRef.current.rewrite = window.setTimeout(() => {
+      for (const b of blocksRef.current) if (b.kind === 'handwriting') runHandwritingBlock(b)
+    }, 250)
+  }
+
+  const updateAllHandwriting = (patch: Partial<HandwritingBlock>) =>
+    setBlocks((prev) => prev.map((b) => (b.kind === 'handwriting' ? { ...b, ...patch } : b)))
+
+  const handleHandChange = (patch: Partial<HandStyle>, regenerate: boolean) => {
+    setHand((h) => ({ ...h, ...patch }))
+    updateAllHandwriting(patch)
+    if (regenerate) rewriteAll()
+  }
+
+  const handleNewTake = () => {
+    setBlocks((prev) => prev.map((b) => (b.kind === 'handwriting' ? { ...b, seed: newSeed() } : b)))
+    rewriteAll()
+  }
+
+  // Ink, pen and stroke width restyle the selected doodle, or else the whole letter (and new strokes).
+  const handleSetInk = (color: string) => {
+    if (selectedDoodle) return handleUpdateDrawing(selectedDoodle.id, { inkColor: color })
+    setActiveInk(color)
+    updateAllHandwriting({ inkColor: color })
+  }
+
+  const handleSetPen = (penType: PenType) => {
+    const nibStyle = penType === 'fountain' ? 'fountain' : 'monoline'
+    if (selectedDoodle) return handleUpdateDrawing(selectedDoodle.id, { penType, nibStyle })
+    setActivePenType(penType)
+    updateAllHandwriting({ penType, nibStyle })
+  }
+
+  const handleSetStrokeWidth = (w: number) => {
+    if (selectedDoodle) return handleUpdateDrawing(selectedDoodle.id, { strokeWidth: w })
+    setStrokeWidth(w)
+    updateAllHandwriting({ strokeWidth: w })
   }
 
   const handleSelectTemplate = (nextId: PaperTemplateId) => {
@@ -299,110 +399,73 @@ function App() {
     setTemplateId(nextId)
     setShowWaxSeal(Boolean(nextTpl.supportsWaxSeal))
     setShowStamp(Boolean(nextTpl.supportsStamp && nextId === 'postcard-airmail'))
+    const recolor = activeInk.toLowerCase() === prevTpl.defaultInk.toLowerCase()
+    if (recolor) setActiveInk(nextTpl.defaultInk)
+    // Keep each doodle and pen stroke on the same page, at the same spot within it.
+    const move = (y: number) => {
+      const k = pageAt(y, prevTpl)
+      return pageTop(k, nextTpl) + Math.min(y - pageTop(k, prevTpl), nextTpl.height - 24)
+    }
     setBlocks((prev) =>
       prev.map((b) => {
-        if (b.kind === 'freehand') return b
-        const nextInk = b.inkColor === prevTpl.defaultInk ? nextTpl.defaultInk : b.inkColor
-        const clampedX = Math.max(24, Math.min(nextTpl.width - 140, b.x))
-        const clampedY = Math.max(24, Math.min(nextTpl.height - 80, b.y))
-        const clampedW = Math.min(b.width, nextTpl.width - clampedX - 24)
-        return { ...b, inkColor: nextInk, x: clampedX, y: clampedY, width: Math.max(120, clampedW) }
+        if (b.kind === 'freehand') {
+          return { ...b, strokes: b.strokes.map((st) => st.map((v, i) => (i % 2 ? move(v) : Math.min(v, nextTpl.width - 8)))) }
+        }
+        const inkColor = recolor && b.inkColor === activeInk ? nextTpl.defaultInk : b.inkColor
+        if (b.kind === 'handwriting') return { ...b, inkColor }
+        const width = Math.min(b.width, nextTpl.width - 48)
+        const height = Math.min(b.height, nextTpl.height - 48)
+        const k = pageAt(b.y + b.height / 2, prevTpl)
+        const top = pageTop(k, nextTpl)
+        const y = Math.max(top + 16, Math.min(top + nextTpl.height - height - 16, move(b.y)))
+        return { ...b, inkColor, width, height, x: Math.max(16, Math.min(nextTpl.width - width - 16, b.x)), y }
       })
     )
   }
 
-  const handleDropPreset = (preset: PalettePreset, x: number, y: number) => {
-    const activeWriter =
-      selectedBlock?.kind === 'handwriting'
-        ? selectedBlock.writer
-        : engine.hand.writers[0] || 'sam'
-    const newBlock = createBlockFromPreset(preset, x, y, template.defaultInk, activeWriter)
-    setBlocks((prev) => [...prev, newBlock])
-    setSelectedBlockId(newBlock.id)
-    runBlock(newBlock)
-  }
-
-  const findOpenDrawingSpot = (w: number, h: number, tpl: PaperTemplate, list: LetterBlock[]) => {
-    const pad = 14
-    const boxes = list.flatMap((b) => {
-      if (b.kind === 'freehand') return []
-      if (b.kind === 'drawing') {
-        return { x1: b.x - pad, y1: b.y - pad, x2: b.x + b.width + pad, y2: b.y + b.height + pad }
-      }
-      const lines = Math.max(1, b.text.split('\n').length)
-      const charsPerLine = Math.max(18, Math.floor(b.width / 12))
-      const wrappedLines = Math.max(lines, Math.ceil(b.text.length / charsPerLine))
-      const estH = Math.max(64, wrappedLines * (b.scale * 0.62) + 18)
-      return { x1: b.x - pad, y1: b.y - pad, x2: b.x + b.width + pad, y2: b.y + estH + pad }
-    })
-
-    const maxX = Math.max(56, tpl.width - w - 56)
-    const maxY = Math.max(56, tpl.height - h - 48)
-    const xs = [64, Math.round(maxX * 0.45), maxX, Math.round(maxX * 0.25), Math.round(maxX * 0.7)]
-    const ys = [maxY, Math.max(56, maxY - 210), Math.max(56, Math.round(maxY * 0.55)), 96]
-
-    let bestSpot = { x: xs[0], y: ys[0] }
+  /** A free spot for a new doodle on page k: away from written lines and other doodles. */
+  const findDoodleSpot = (k: number, tpl: PaperTemplate) => {
+    const m = pageMargins(tpl, hand.scale)
+    const top = pageTop(k, tpl)
+    const boxes = [
+      ...pages.lines.filter((l) => l.page === k).map((l) => ({ x1: l.x, y1: top + l.y, x2: l.x + l.w, y2: top + l.y + 40 })),
+      ...blocks.flatMap((b) => (b.kind === 'drawing' ? [{ x1: b.x, y1: b.y, x2: b.x + b.width, y2: b.y + b.height }] : [])),
+    ]
+    const right = tpl.width - m.right - DOODLE
+    const xs = [right, m.left, Math.round((m.left + right) / 2)]
+    const bottom = tpl.height - m.bottom - DOODLE
+    const ys = [bottom, Math.round((m.top + bottom) / 2), m.top]
+    let best = { x: xs[0], y: top + ys[0] }
     let bestOverlap = Infinity
-    for (const cy of ys) {
-      for (const cx of xs) {
+    for (const y of ys)
+      for (const x of xs) {
         let overlap = 0
-        for (const box of boxes) {
-          const ox = Math.max(0, Math.min(cx + w, box.x2) - Math.max(cx, box.x1))
-          const oy = Math.max(0, Math.min(cy + h, box.y2) - Math.max(cy, box.y1))
-          overlap += ox * oy
+        for (const bx of boxes) {
+          overlap +=
+            Math.max(0, Math.min(x + DOODLE, bx.x2) - Math.max(x, bx.x1)) * Math.max(0, Math.min(top + y + DOODLE, bx.y2) - Math.max(top + y, bx.y1))
         }
-        if (overlap === 0) return { x: cx, y: cy }
         if (overlap < bestOverlap) {
           bestOverlap = overlap
-          bestSpot = { x: cx, y: cy }
+          best = { x, y: top + y }
         }
+        if (overlap === 0) return best
       }
-    }
-    return bestSpot
+    return best
   }
 
-  const handleDeleteBlockRef = useRef<(id: string) => void>(() => {})
+  const addDoodle = (prompt: string, at?: { x: number; y: number }) => {
+    const spot = at ?? findDoodleSpot(page, template)
+    const block: DrawingBlock = { ...createDoodleBlock(spot.x, spot.y, prompt, activeInk, DOODLE), penType: activePenType }
+    setBlocks((prev) => [...prev, block])
+    setSelectedBlockId(block.id)
+    setTool('select')
+    runDrawingBlock(block)
+    return block
+  }
 
-  useEffect(() => {
-    const onKeyDown = (e: KeyboardEvent) => {
-      const tag = (document.activeElement?.tagName || '').toLowerCase()
-      if (tag === 'input' || tag === 'textarea' || tag === 'select') return
-      // Keys belong to an open dialog, not the canvas behind it.
-      if ((e.target as Element | null)?.closest?.('[role="dialog"], dialog')) return
-      if (document.querySelector('[role="dialog"][aria-modal="true"], dialog[open]')) return
-      if (e.key === 'Escape' && selectedBlockId) {
-        setSelectedBlockId(null)
-      } else if ((e.key === 'Delete' || e.key === 'Backspace') && selectedBlockId) {
-        e.preventDefault()
-        handleDeleteBlockRef.current(selectedBlockId)
-      }
-    }
-    window.addEventListener('keydown', onKeyDown)
-    return () => window.removeEventListener('keydown', onKeyDown)
-  }, [selectedBlockId])
-
-  const handleAddPreset = (preset: PalettePreset) => {
-    const maxBottom = blocks.reduce((maxY, b) => {
-      if (b.kind === 'freehand') return maxY
-      const approxH =
-        b.kind === 'drawing'
-          ? b.height
-          : Math.max(70, Math.ceil((b.text.length * 14) / Math.max(180, b.width)) * 34)
-      return Math.max(maxY, b.y + approxH)
-    }, 64)
-
-    if (preset.kind === 'drawing') {
-      const h = preset.defaultHeight ?? 200
-      const { x, y } = findOpenDrawingSpot(preset.defaultWidth, h, template, blocks)
-      handleDropPreset(preset, x, y)
-      return
-    }
-
-    const x = preset.role === 'date' || preset.role === 'signature'
-      ? Math.max(48, template.width - preset.defaultWidth - 80)
-      : 96
-    const y = Math.min(template.height - 140, maxBottom + 24)
-    handleDropPreset(preset, x, y)
+  const handleDropDoodle = (x: number, y: number) => {
+    addDoodle(DRAWING_IDEAS[Math.floor(Math.random() * DRAWING_IDEAS.length)], { x, y })
+    setOpenPanel(isPhone() ? 'doodle-bar' : 'doodle')
   }
 
   const handleSelectDrawingCandidate = (blockId: string, index: number) => {
@@ -412,242 +475,108 @@ function App() {
       prev.map((b) => {
         if (b.id !== blockId || b.kind !== 'drawing') return b
         const chosen = b.candidates[index]
-        if (!chosen?.points) return b
-        return {
-          ...b,
-          selectedCandidateIndex: index,
-          points: chosen.points,
-        }
+        return chosen?.points ? { ...b, selectedCandidateIndex: index, points: chosen.points } : b
       })
     )
     setRedrawBlockNonce((prev) => ({ ...prev, [blockId]: (prev[blockId] ?? 0) + 1 }))
-  }
-
-  const handleDuplicateBlock = (id: string) => {
-    const orig = blocks.find((b) => b.id === id)
-    if (!orig) return
-    if (orig.kind === 'freehand') {
-      const copy: LetterBlock = { ...orig, id: nextBlockId('pen'), strokes: orig.strokes.map((st) => [...st]) }
-      setBlocks((prev) => [...prev, copy])
-      setSelectedBlockId(copy.id)
-      return
-    }
-    const copy: LetterBlock =
-      orig.kind === 'handwriting'
-        ? {
-            ...orig,
-            id: nextBlockId('write'),
-            x: Math.min(template.width - 160, orig.x + 28),
-            y: Math.min(template.height - 80, orig.y + 32),
-            items: orig.items.map((it) =>
-              it.kind === 'word' ? { kind: 'word', points: new Float32Array(it.points) } : it
-            ),
-          }
-        : {
-            ...orig,
-            id: nextBlockId('draw'),
-            x: Math.min(template.width - 160, orig.x + 28),
-            y: Math.min(template.height - 120, orig.y + 32),
-            points: orig.points ? new Float32Array(orig.points) : null,
-            candidates: orig.candidates.map((c) => ({
-              seed: c.seed,
-              points: c.points ? new Float32Array(c.points) : null,
-            })),
-          }
-    setBlocks((prev) => [...prev, copy])
-    setSelectedBlockId(copy.id)
   }
 
   const handleDeleteBlock = (id: string) => {
     penEngine.cancelBlockJobs(id)
     window.clearTimeout(debounceTimersRef.current[id])
     setBlocks((prev) => prev.filter((b) => b.id !== id))
-    if (selectedBlockId === id) setSelectedBlockId(null)
+    setSelectedBlockId((cur) => (cur === id ? null : cur))
   }
+  const handleDeleteBlockRef = useRef(handleDeleteBlock)
   handleDeleteBlockRef.current = handleDeleteBlock
 
+  // Esc deselects; Delete/Backspace removes the selected doodle (never while typing or in a dialog).
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      const tag = (document.activeElement?.tagName || '').toLowerCase()
+      if (tag === 'input' || tag === 'textarea' || tag === 'select') return
+      if ((e.target as Element | null)?.closest?.('[role="dialog"], dialog')) return
+      if (document.querySelector('[role="dialog"][aria-modal="true"], dialog[open]')) return
+      if (e.key === 'Escape' && selectedBlockId) setSelectedBlockId(null)
+      else if ((e.key === 'Delete' || e.key === 'Backspace') && selectedBlockId) {
+        e.preventDefault()
+        handleDeleteBlockRef.current(selectedBlockId)
+      }
+    }
+    window.addEventListener('keydown', onKeyDown)
+    return () => window.removeEventListener('keydown', onKeyDown)
+  }, [selectedBlockId])
+
   const handleUpdatePosition = useCallback((id: string, x: number, y: number) => {
-    setBlocks((prev) => prev.map((b) => (b.id === id && b.kind !== 'freehand' ? { ...b, x, y } : b)))
+    setBlocks((prev) => prev.map((b) => (b.id === id && b.kind === 'drawing' ? { ...b, x, y } : b)))
   }, [])
 
   const handleUpdateSize = useCallback((id: string, width: number, height?: number) => {
-    setBlocks((prev) =>
-      prev.map((b) => {
-        if (b.id !== id || b.kind === 'freehand') return b
-        if (b.kind === 'drawing' && height !== undefined) {
-          return { ...b, width, height }
-        }
-        return { ...b, width }
-      })
-    )
+    setBlocks((prev) => prev.map((b) => (b.id === id && b.kind === 'drawing' ? { ...b, width, height: height ?? b.height } : b)))
   }, [])
 
-  const handleUpdateHandwriting = (
-    id: string,
-    patch: Partial<HandwritingBlock>,
-    regenerate = false
-  ) => {
-    let updatedBlock: HandwritingBlock | null = null
-    setBlocks((prev) =>
-      prev.map((b) => {
-        if (b.id !== id || b.kind !== 'handwriting') return b
-        updatedBlock = { ...b, ...patch }
-        return updatedBlock
-      })
-    )
-
-    if (!regenerate) return
-    window.clearTimeout(debounceTimersRef.current[id])
-    const delay = 'text' in patch ? 340 : 120
-    debounceTimersRef.current[id] = window.setTimeout(() => {
-      const latest = blocksRef.current.find((b) => b.id === id)
-      if (latest && latest.kind === 'handwriting') {
-        runHandwritingBlock(latest)
-      }
-    }, delay)
-  }
-
-  const handleUpdateDrawing = (
-    id: string,
-    patch: Partial<DrawingBlock>,
-    regenerate = false,
-    liveTune = false
-  ) => {
-    let latestBlock: DrawingBlock | null = null
+  const handleUpdateDrawing = (id: string, patch: Partial<DrawingBlock>, regenerate = false, liveTune = false) => {
+    let latest: DrawingBlock | null = null
     setBlocks((prev) =>
       prev.map((b) => {
         if (b.id !== id || b.kind !== 'drawing') return b
-        latestBlock = { ...b, ...patch }
-        return latestBlock
+        latest = { ...b, ...patch }
+        return latest
       })
     )
-
-    if (liveTune && latestBlock) {
-      penEngine.updateLiveTune(
-        (latestBlock as DrawingBlock).guidance,
-        (latestBlock as DrawingBlock).inkDensity
-      )
+    if (liveTune && latest) {
+      penEngine.updateLiveTune((latest as DrawingBlock).guidance, (latest as DrawingBlock).inkDensity)
       return
     }
     if (!regenerate) return
     window.clearTimeout(debounceTimersRef.current[id])
     debounceTimersRef.current[id] = window.setTimeout(() => {
-      const latest = blocksRef.current.find((b) => b.id === id)
-      if (latest && latest.kind === 'drawing') {
-        runDrawingBlock(latest)
-      }
+      const b = blocksRef.current.find((x) => x.id === id)
+      if (b && b.kind === 'drawing') runDrawingBlock(b)
     }, 60)
   }
 
+  const freshBlocks = (t: string) => syncBlocksFromText(t, [], letterStyleRef.current).blocks
+
   const handleResetSample = () => {
-    for (const b of blocksRef.current) penEngine.cancelBlockJobs(b.id)
-    const starter = createStarterBlocks(template)
-    setBlocks(starter)
-    setSelectedBlockId(null)
     setIsSharedView(false)
     if (window.location.hash.startsWith('#letter=')) {
       window.history.replaceState(null, '', window.location.pathname + window.location.search)
     }
-    starter.forEach(runBlock)
-  }
-
-  const handleApplyOccasion = (occasion: OccasionId) => {
-    for (const b of blocksRef.current) penEngine.cancelBlockJobs(b.id)
     setIsPaused(false)
     penEngine.setPaused(false)
-    const starter = createOccasionBlocks(occasion, template)
-    setBlocks(starter)
-    setSelectedBlockId(null)
-    setIsSharedView(false)
-    starter.forEach(runBlock)
+    loadLetter(SAMPLE_LETTER, freshBlocks(SAMPLE_LETTER))
   }
 
   const handleClearLetter = () => {
-    for (const b of blocksRef.current) penEngine.cancelBlockJobs(b.id)
-    setBlocks([])
-    setSelectedBlockId(null)
+    loadLetter('', [])
+    textAreaRef.current?.focus()
   }
 
   const handleUploadCustomModel = async (target: 'hand' | 'sketch', file: File) => {
     await penEngine.loadCustomModel(target, file)
     const snap = penEngine.getSnapshot()
-    for (const b of blocksRef.current) {
-      if (target === 'hand' && b.kind === 'handwriting') {
-        const writer = snap.hand.writers.includes(b.writer)
-          ? b.writer
-          : snap.hand.writers[0] || b.writer
-        const updated: HandwritingBlock = { ...b, writer }
-        setBlocks((prev) => prev.map((x) => (x.id === b.id ? updated : x)))
-        runHandwritingBlock(updated)
-      } else if (target === 'sketch' && b.kind === 'drawing') {
-        runDrawingBlock(b)
-      }
+    if (target === 'hand') {
+      const writer = snap.hand.writers.includes(hand.writer) ? hand.writer : snap.hand.writers[0] || hand.writer
+      setHand((h) => ({ ...h, writer }))
+      const updated = blocksRef.current.map((b) => (b.kind === 'handwriting' ? { ...b, writer } : b))
+      blocksRef.current = updated
+      setBlocks(updated)
+      updated.forEach((b) => b.kind === 'handwriting' && runHandwritingBlock(b))
+    } else {
+      for (const b of blocksRef.current) if (b.kind === 'drawing') runDrawingBlock(b)
     }
   }
 
-  const handleSetTool = (next: EditorTool) => setTool(next)
-
-  const handleAddFreehandStroke = (points: number[]) => {
+  const handleAddFreehandStroke = (points: number[]) =>
     setBlocks((prev) => addFreehandStroke(prev, points, activeInk, activePenType))
-  }
 
-  const handleEraseAt = (x: number, y: number, radius: number) => {
-    setBlocks((prev) => eraseFreehandAt(prev, x, y, radius))
-  }
+  const handleEraseAt = (x: number, y: number, radius: number) => setBlocks((prev) => eraseFreehandAt(prev, x, y, radius))
 
-  const handleCreateTextAt = (x: number, y: number) => {
-    const preset = PALETTE_PRESETS.find((p) => p.role === 'paragraph')
-    if (!preset) return
-    const w = Math.min(preset.defaultWidth, template.width - 48)
-    const cx = Math.round(Math.max(24, Math.min(template.width - w - 24, x)))
-    const cy = Math.round(Math.max(24, Math.min(template.height - 80, y)))
-    handleDropPreset({ ...preset, defaultWidth: w }, cx, cy)
-    setTool('select')
-  }
-
-  /** Doodle tool: drop the AI-drawing preset centred on the click, then hand back to Select so the prompt is editable. */
-  const handleCreateDoodleAt = (x: number, y: number) => {
-    const preset = PALETTE_PRESETS.find((p) => p.kind === 'drawing')
-    if (!preset) return
-    const h = preset.defaultHeight ?? 200
-    const cx = Math.round(Math.max(24, Math.min(template.width - preset.defaultWidth - 24, x - preset.defaultWidth / 2)))
-    const cy = Math.round(Math.max(24, Math.min(template.height - h - 24, y - h / 2)))
-    handleDropPreset(preset, cx, cy)
-    setTool('select')
-  }
-
-  const handleUpdateFreehand = (id: string, patch: Partial<Pick<FreehandBlock, 'inkColor' | 'strokeWidth'>>) =>
-    setBlocks((prev) => prev.map((b) => (b.id === id && b.kind === 'freehand' ? { ...b, ...patch } : b)))
-
-  /** 'up' moves a layer one step toward the front (later in `blocks`, drawn on top). */
-  const handleReorderLayer = (id: string, dir: 'up' | 'down') => {
-    setBlocks((prev) => {
-      const i = prev.findIndex((b) => b.id === id)
-      const j = dir === 'up' ? i + 1 : i - 1
-      if (i < 0 || j < 0 || j >= prev.length) return prev
-      const next = [...prev]
-      ;[next[i], next[j]] = [next[j], next[i]]
-      return next
-    })
-  }
-
-  const handleToggleLayerVisible = (id: string) => {
-    setBlocks((prev) => prev.map((b) => (b.id === id ? { ...b, hidden: !b.hidden } : b)))
-  }
-
-  /** id=null sets the pen for new strokes; otherwise restyles that block (nibStyle kept in sync). */
-  const handleSetPenType = (id: string | null, penType: PenType) => {
-    if (id === null) {
-      setActivePenType(penType)
-      return
-    }
-    const nibStyle = penType === 'fountain' ? 'fountain' : 'monoline'
-    setBlocks((prev) =>
-      prev.map((b) => {
-        if (b.id !== id) return b
-        return b.kind === 'freehand' ? { ...b, penType } : { ...b, penType, nibStyle }
-      })
-    )
+  const goToPage = (k: number) => {
+    const target = Math.max(0, Math.min(pageCount - 1, k))
+    setCurrentPage(target)
+    setScrollRequest((r) => ({ page: target, nonce: (r?.nonce ?? 0) + 1 }))
   }
 
   /** Runs an export with the live SVG, then toasts the result. Rethrows so DownloadDialog can roll back. */
@@ -662,47 +591,50 @@ function App() {
     }
   }
 
-  const handleExportPng = (opts?: DownloadOptions) =>
-    exportWithToast('PNG', async (svg) => {
+  const base = `drawgpt-${template.id}`
+  const pageSuffix = (k: number) => (pageCount > 1 ? `-p${k + 1}` : '')
+  const allPages = Array.from({ length: pageCount }, (_, k) => k)
+  const scope = (opts?: DownloadOptions) => (opts?.pages === 'current' ? [page] : allPages)
+
+  const handleExportPng = (opts?: DownloadOptions) => {
+    const list = scope(opts)
+    return exportWithToast(list.length > 1 ? `${list.length} PNGs` : 'PNG', async (svg) => {
       setExporting('png')
       try {
-        await exportLetterAsPng(svg, template.width, template.height, `drawgpt-${template.id}.png`, opts?.pixels)
+        // shortcut: one download per page (no zip library); browsers may ask once to allow multiple downloads.
+        for (const k of list) {
+          await exportLetterAsPng(svg, template.width, template.height, `${base}${pageSuffix(k)}.png`, opts?.pixels, pageTop(k, template))
+          if (list.length > 1) await new Promise((r) => setTimeout(r, 300))
+        }
       } finally {
         setExporting(null)
       }
     })
+  }
 
   const handleExportPdf = (opts?: DownloadOptions) =>
     exportWithToast('PDF', async (svg) => {
       setExporting('pdf')
       try {
-        await exportLetterAsPdf(
-          svg,
-          template.width,
-          template.height,
-          template.orientation,
-          `drawgpt-${template.id}.pdf`,
-          opts?.pixels
-        )
+        const list = scope(opts)
+        const name = list.length === 1 && pageCount > 1 ? `${base}${pageSuffix(list[0])}.pdf` : `${base}.pdf`
+        await exportLetterAsPdf(svg, template.width, template.height, template.orientation, name, opts?.pixels, list.map((k) => pageTop(k, template)))
       } finally {
         setExporting(null)
       }
     })
 
   const handleExportSvg = () =>
-    exportWithToast('SVG', (svg) => exportLetterAsSvg(svg, template.width, template.height, `drawgpt-${template.id}.svg`))
+    exportWithToast('SVG', (svg) =>
+      exportLetterAsSvg(svg, template.width, template.height, `${base}${pageSuffix(page)}.svg`, pageTop(page, template))
+    )
 
   const handleExportVideo = () =>
     exportWithToast('video', async (svg) => {
       setExporting('video')
       setVideoProgress(0)
       try {
-        await exportLetterAsVideo({
-          svgEl: svg,
-          template,
-          blocks,
-          onProgress: (pct) => setVideoProgress(pct),
-        })
+        await exportLetterAsVideo({ svgEl: svg, template, blocks, pages, onProgress: (pct) => setVideoProgress(pct) })
       } finally {
         setExporting(null)
         setVideoProgress(null)
@@ -716,12 +648,11 @@ function App() {
     if (env) payload.sl = env.seal
     const hash = await encodeLetterToHash(payload)
     window.history.replaceState(null, '', hash)
-    const fullUrl = window.location.href
     try {
-      await navigator.clipboard.writeText(fullUrl)
+      await navigator.clipboard.writeText(window.location.href)
       toast('Link copied')
     } catch {
-      // Clipboard may be unavailable in non-secure contexts; hash is still updated in URL bar
+      // Clipboard may be unavailable in non-secure contexts; the hash is still in the address bar.
       toast("Couldn't copy — link is in the address bar", 'error')
     }
     setShareCopied(true)
@@ -742,123 +673,353 @@ function App() {
     setSpeed('instant')
   }
 
-  return (
-    <div className={`app-shell${isSharedView && !envelopeOpen ? ' is-recipient' : ''}`}>
-      <TopBar
-        handState={engine.hand}
-        drawState={engine.draw}
-        showAdSlot={showAdSlot}
-        exporting={exporting}
-        videoProgress={videoProgress}
-        onReplayAll={handleReplayAll}
-        onOpenModels={() => setModelsOpen(true)}
-        onToggleAdSlot={() => setShowAdSlot((v) => !v)}
-        onOpenDownload={() => setDownloadOpen(true)}
-        onOpenShare={() => setShareOpen(true)}
-      />
+  const wordCount = countWords(text)
+  const writing = isAnimating || blocks.some((b) => b.kind !== 'freehand' && (b.status === 'queued' || b.status === 'generating'))
+  const step = !text.trim() ? 1 : writing ? 2 : 3
+  const pillInk = selectedDoodle ? selectedDoodle.inkColor : activeInk
+  const pillPen = selectedDoodle ? (selectedDoodle.penType ?? (selectedDoodle.nibStyle === 'monoline' ? 'gel' : 'fountain')) : activePenType
+  const pillStroke = selectedDoodle ? selectedDoodle.strokeWidth : strokeWidth
+  const panelProps = (id: PanelId) => ({
+    open: openPanel === id,
+    onOpenChange: (o: boolean) => setOpenPanel(o ? id : null),
+  })
+  const pill = (label: string, value: ReactNode) => (
+    <>
+      <span className="ed-pill-label">{label}</span>
+      <span className="ed-pill-value">{value}</span>
+      <ChevronDown size={14} className="ed-pill-chevron" aria-hidden="true" />
+    </>
+  )
+  const doodlePanel = (
+    <DoodlePanel
+      block={selectedDoodle}
+      drawState={engine.draw}
+      pageLabel={`page ${page + 1}`}
+      onAdd={(prompt) => addDoodle(prompt)}
+      onUpdateDrawing={handleUpdateDrawing}
+      onSelectDrawingCandidate={handleSelectDrawingCandidate}
+    />
+  )
+  const drawToggle = (
+    <button
+      type="button"
+      className="ed-draw"
+      aria-pressed={tool !== 'select'}
+      onClick={() => setTool((t) => (t === 'select' ? 'pen' : 'select'))}
+    >
+      <PenLine size={15} aria-hidden="true" />
+      <span>Draw</span>
+    </button>
+  )
 
-      <div className="studio-workspace">
-        <LeftPalette
-          blocks={blocks}
-          selectedBlockId={selectedBlockId}
-          onSelectBlock={setSelectedBlockId}
-          onReorderLayer={handleReorderLayer}
-          onToggleLayerVisible={handleToggleLayerVisible}
-          onDeleteBlock={handleDeleteBlock}
-          onUpdateHandwriting={handleUpdateHandwriting}
-          editorInputRef={editorInputRef}
-          activeTemplateId={templateId}
-          showWaxSeal={showWaxSeal}
-          showStamp={showStamp}
-          onSelectTemplate={handleSelectTemplate}
-          onToggleWaxSeal={() => setShowWaxSeal((v) => !v)}
-          onToggleStamp={() => setShowStamp((v) => !v)}
-          onAddPreset={handleAddPreset}
-          onApplyOccasion={handleApplyOccasion}
-          onResetSample={handleResetSample}
-          onClearLetter={handleClearLetter}
+  if (isSharedView) {
+    return (
+      <div className="app-shell">
+        <RecipientView
+          active
+          onStartOwnLetter={handleResetSample}
+          to={envelopeInfo?.to}
+          from={envelopeInfo?.from}
+          sealColor={sealHex(envelopeInfo)}
+          onWatchAgain={handleReplayAll}
+          onSaveImage={() => void handleExportPng({ size: 'large', pixels: 1600, pages: 'all' }).catch(() => {})}
+        >
+          <LetterCanvas
+            readOnly
+            svgRef={svgRef}
+            template={template}
+            blocks={blocks}
+            pages={pages}
+            selectedBlockId={null}
+            showWaxSeal={showWaxSeal}
+            showStamp={showStamp}
+            isPaused={isPaused}
+            speed={speed}
+            replayAllNonce={replayAllNonce}
+            redrawBlockNonce={redrawBlockNonce}
+            onAnimatingChange={setIsAnimating}
+          />
+        </RecipientView>
+        <ToastStack />
+        <EnvelopeModal
+          open={envelopeOpen}
+          to={envelopeInfo?.to}
+          from={envelopeInfo?.from}
+          sealColor={sealHex(envelopeInfo)}
+          onOpenWatch={handleOpenEnvelopeWatch}
+          onSkipInstant={handleOpenEnvelopeInstant}
         />
-
-        <LetterCanvas
-          svgRef={svgRef}
-          template={template}
-          blocks={blocks}
-          selectedBlockId={selectedBlockId}
-          showWaxSeal={showWaxSeal}
-          showStamp={showStamp}
-          isPaused={isPaused}
-          speed={speed}
-          replayAllNonce={replayAllNonce}
-          redrawBlockNonce={redrawBlockNonce}
-          handState={engine.hand}
-          drawState={engine.draw}
-          onSelectBlock={setSelectedBlockId}
-          onUpdateBlockPosition={handleUpdatePosition}
-          onUpdateBlockSize={handleUpdateSize}
-          onDropPreset={handleDropPreset}
-          onRedrawBlock={handleRedrawBlock}
-          onDuplicateBlock={handleDuplicateBlock}
-          onDeleteBlock={handleDeleteBlock}
-          onFocusEditor={() => editorInputRef.current?.focus()}
-          onAnimatingChange={setIsAnimating}
-          tool={tool}
-          onAddFreehandStroke={handleAddFreehandStroke}
-          onEraseAt={handleEraseAt}
-          onCreateTextAt={handleCreateTextAt}
-          onCreateDoodleAt={handleCreateDoodleAt}
-          activeInk={activeInk}
-          activePenType={activePenType}
-        />
-
-        <RightInspector
-          selectedBlock={selectedBlock}
-          handState={engine.hand}
-          drawState={engine.draw}
-          editorInputRef={editorInputRef}
-          onUpdateHandwriting={handleUpdateHandwriting}
-          onUpdateDrawing={handleUpdateDrawing}
-          onSelectDrawingCandidate={handleSelectDrawingCandidate}
-          onDeleteBlock={handleDeleteBlock}
-          onUpdateFreehand={handleUpdateFreehand}
-          activePenType={activePenType}
-          onSetPenType={handleSetPenType}
-          activeInk={activeInk}
-          onSetActiveInk={setActiveInk}
-        />
-
-        <MobileSheet tool={tool} />
       </div>
+    )
+  }
 
-      <ToolDock
-        tool={tool}
-        onSetTool={handleSetTool}
-        speed={speed}
-        onChangeSpeed={setSpeed}
-        isPaused={isPaused}
-        onTogglePause={handleTogglePause}
-        isAnimating={isAnimating}
-      />
-      <AdSlot visible={showAdSlot} onHide={() => setShowAdSlot(false)} />
-      <PlaybackBar
-        isAnimating={isAnimating}
-        isPaused={isPaused}
-        speed={speed}
-        onTogglePause={handleTogglePause}
-        onReplayAll={handleReplayAll}
-        onChangeSpeed={setSpeed}
-      />
+  return (
+    <div className="app-shell">
+      <SiteHeader />
+
+      <main id="main" className="ed-page">
+        <section className="ed-hero" aria-labelledby="ed-hero-title">
+          <h1 id="ed-hero-title" className="ed-hero-title">
+            Turn typed words into a <span className="ed-hero-hand">handwritten</span> letter
+          </h1>
+          <div className="ed-hero-row">
+            <p className="ed-hero-lede">
+              Type or paste on the left. A pen model writes it out by hand on the right, page after page. Free, no account,
+              and nothing leaves your browser.
+            </p>
+            <span className="ed-local">
+              <Lock size={13} aria-hidden="true" />
+              Runs on your device
+            </span>
+          </div>
+        </section>
+
+        <ol className="ed-steps" aria-label="How it works">
+          {['Type or paste your text here', 'Handwriting appears here, one page at a time', 'Download all pages'].map((label, i) => (
+            <li key={label} className="ed-step" data-state={i + 1 === step ? 'current' : i + 1 < step ? 'done' : 'todo'} aria-current={i + 1 === step ? 'step' : undefined}>
+              <span className="ed-step-num" aria-hidden="true">
+                {i + 1}
+              </span>
+              {label}
+            </li>
+          ))}
+        </ol>
+
+        <section className="ed-card" aria-label="Letter editor">
+          <TopBar
+            title={letterTitle(text)}
+            pageCount={pageCount}
+            wordCount={wordCount}
+            showAdSlot={showAdSlot}
+            exporting={exporting}
+            videoProgress={videoProgress}
+            onReplayAll={handleReplayAll}
+            onOpenModels={() => setModelsOpen(true)}
+            onToggleAdSlot={() => setShowAdSlot((v) => !v)}
+            onOpenDownload={() => setDownloadOpen(true)}
+            onOpenShare={() => setShareOpen(true)}
+          />
+
+          <ChipTrack
+            label="Editor view"
+            className="ed-tabs"
+            value={tab}
+            options={[
+              { value: 'text', label: 'Text' },
+              { value: 'preview', label: 'Preview' },
+            ]}
+            onChange={setTab}
+          />
+
+          <div className="ed-body" data-tab={tab}>
+            <section className="ed-text" aria-label="Letter text">
+              <div className="ed-toolbar">
+                <ToolButton
+                  label="Start a new page here"
+                  icon={<SeparatorHorizontal size={17} strokeWidth={1.8} />}
+                  aria-pressed={undefined}
+                  onClick={handleInsertPageBreak}
+                />
+                <Popover
+                  label="AI doodle"
+                  {...panelProps('doodle')}
+                  className="ed-popover"
+                  triggerClassName="ed-doodle-btn"
+                  triggerProps={{
+                    draggable: true,
+                    title: 'Click to add a doodle, or drag it onto a page',
+                    onDragStart: (e) => {
+                      e.dataTransfer.setData(DOODLE_DRAG_TYPE, '1')
+                      e.dataTransfer.effectAllowed = 'copy'
+                    },
+                  }}
+                  trigger={
+                    <>
+                      <Sparkles size={14} aria-hidden="true" />
+                      Add AI doodle
+                    </>
+                  }
+                >
+                  {doodlePanel}
+                </Popover>
+              </div>
+              <label htmlFor="ed-textarea" className="dlg-sr">
+                Letter text. Leave a blank line between paragraphs.
+              </label>
+              <textarea
+                id="ed-textarea"
+                ref={textAreaRef}
+                className="ed-textarea"
+                value={text}
+                maxLength={MAX_LETTER_CHARS}
+                spellCheck
+                placeholder={'Dear Clara,\n\nType or paste your letter here. Leave a blank line between paragraphs.'}
+                onChange={(e) => handleTextChange(e.target.value)}
+              />
+              <footer className="ed-text-foot">
+                <span>
+                  {wordCount.toLocaleString()} words · {text.length.toLocaleString()} characters
+                  {text.length >= MAX_LETTER_CHARS && ' (limit reached)'}
+                </span>
+                <span>
+                  Fits on {pageCount} page{pageCount === 1 ? '' : 's'}
+                </span>
+              </footer>
+            </section>
+
+            <section className="ed-preview" aria-label="Handwritten preview">
+              <div className="ed-settings" role="toolbar" aria-label="Letter style">
+                <Popover label="Handwriting style" {...panelProps('hand')} className="ed-popover" triggerClassName="ed-pill" trigger={pill('Hand', writerName(hand.writer))}>
+                  <HandPanel hand={hand} inkColor={activeInk} handState={engine.hand} onChange={handleHandChange} onNewTake={handleNewTake} />
+                </Popover>
+                <Popover
+                  label={selectedDoodle ? 'Doodle ink' : 'Ink'}
+                  {...panelProps('ink')}
+                  className="ed-popover"
+                  triggerClassName="ed-pill"
+                  trigger={pill(
+                    'Ink',
+                    <>
+                      <span className="ed-pill-dot" style={{ background: pillInk }} aria-hidden="true" />
+                      {inkName(pillInk)}
+                    </>
+                  )}
+                >
+                  <InkPanel value={pillInk} onChange={handleSetInk} />
+                </Popover>
+                <Popover
+                  label={selectedDoodle ? 'Doodle pen' : 'Pen'}
+                  {...panelProps('pen')}
+                  className="ed-popover"
+                  triggerClassName="ed-pill"
+                  trigger={pill('Pen', PEN_OPTIONS.find((o) => o.value === pillPen)?.label)}
+                >
+                  <PenPanel penType={pillPen} onPenType={handleSetPen} strokeWidth={pillStroke} onStrokeWidth={handleSetStrokeWidth} />
+                </Popover>
+                <Popover label="Paper" {...panelProps('paper')} className="ed-popover" triggerClassName="ed-pill" trigger={pill('Paper', template.name)}>
+                  <PaperPanel
+                    templateId={templateId}
+                    showWaxSeal={showWaxSeal}
+                    showStamp={showStamp}
+                    canWaxSeal={Boolean(template.supportsWaxSeal)}
+                    canStamp={Boolean(template.supportsStamp)}
+                    onSelectTemplate={handleSelectTemplate}
+                    onToggleWaxSeal={() => setShowWaxSeal((v) => !v)}
+                    onToggleStamp={() => setShowStamp((v) => !v)}
+                    onResetSample={handleResetSample}
+                    onClearLetter={handleClearLetter}
+                  />
+                </Popover>
+                <span className="ed-settings-end">
+                  {tool !== 'select' && (
+                    <ChipTrack
+                      label="Drawing tool"
+                      className="ed-draw-tools"
+                      value={tool}
+                      options={[
+                        { value: 'pen', label: <span className="ed-tool-label"><PenLine size={14} aria-hidden="true" />Pen</span> },
+                        { value: 'eraser', label: <span className="ed-tool-label"><Eraser size={14} aria-hidden="true" />Eraser</span> },
+                      ]}
+                      onChange={setTool}
+                    />
+                  )}
+                  {drawToggle}
+                </span>
+              </div>
+
+              <LetterCanvas
+                svgRef={svgRef}
+                template={template}
+                blocks={blocks}
+                pages={pages}
+                selectedBlockId={selectedBlockId}
+                showWaxSeal={showWaxSeal}
+                showStamp={showStamp}
+                isPaused={isPaused}
+                speed={speed}
+                replayAllNonce={replayAllNonce}
+                redrawBlockNonce={redrawBlockNonce}
+                onAnimatingChange={setIsAnimating}
+                onSelectBlock={setSelectedBlockId}
+                onUpdateBlockPosition={handleUpdatePosition}
+                onUpdateBlockSize={handleUpdateSize}
+                onDropDoodle={handleDropDoodle}
+                onEditBlock={(id) => {
+                  setSelectedBlockId(id)
+                  setOpenPanel(isPhone() ? 'doodle-bar' : 'doodle')
+                }}
+                onRedrawBlock={(id) => handleUpdateDrawing(id, { seed: newSeed() }, true)}
+                onDeleteBlock={handleDeleteBlock}
+                onFocusParagraph={handleFocusParagraph}
+                tool={tool}
+                onAddFreehandStroke={handleAddFreehandStroke}
+                onEraseAt={handleEraseAt}
+                activeInk={activeInk}
+                activePenType={activePenType}
+                onPageChange={setCurrentPage}
+                scrollRequest={scrollRequest}
+              />
+
+              <PlaybackBar
+                isAnimating={isAnimating}
+                isPaused={isPaused}
+                speed={speed}
+                onTogglePause={handleTogglePause}
+                onReplayAll={handleReplayAll}
+                onChangeSpeed={setSpeed}
+              />
+
+              <nav className="ed-pagebar" aria-label="Page and tools">
+                <button type="button" className="ed-pagebar-btn" aria-label="Previous page" disabled={page === 0} onClick={() => goToPage(page - 1)}>
+                  <ChevronLeft size={18} aria-hidden="true" />
+                </button>
+                <span className="ed-pagebar-count" aria-live="polite">
+                  Page {page + 1} of {pageCount}
+                </span>
+                <button
+                  type="button"
+                  className="ed-pagebar-btn"
+                  aria-label="Next page"
+                  disabled={page >= pageCount - 1}
+                  onClick={() => goToPage(page + 1)}
+                >
+                  <ChevronRight size={18} aria-hidden="true" />
+                </button>
+                <span className="ed-pagebar-sep" aria-hidden="true" />
+                <Popover
+                  label="AI doodle"
+                  {...panelProps('doodle-bar')}
+                  placement="up"
+                  className="ed-popover"
+                  triggerClassName="ed-doodle-btn"
+                  trigger={
+                    <>
+                      <Sparkles size={14} aria-hidden="true" />
+                      Doodle
+                    </>
+                  }
+                >
+                  {doodlePanel}
+                </Popover>
+                <button
+                  type="button"
+                  className="ed-pagebar-btn"
+                  aria-label={tool === 'select' ? 'Draw on the page' : tool === 'pen' ? 'Switch to eraser' : 'Stop drawing'}
+                  aria-pressed={tool !== 'select'}
+                  data-tool={tool}
+                  onClick={() => setTool((t) => (t === 'select' ? 'pen' : t === 'pen' ? 'eraser' : 'select'))}
+                >
+                  {tool === 'eraser' ? <Eraser size={18} aria-hidden="true" /> : <PenLine size={18} aria-hidden="true" />}
+                </button>
+              </nav>
+            </section>
+          </div>
+        </section>
+
+        <AdSlot visible={showAdSlot} onHide={() => setShowAdSlot(false)} />
+      </main>
+
       <LoadingCard hand={engine.hand} draw={engine.draw} />
-      <FirstVisitTips disabled={isSharedView || engine.hand.status === 'loading'} />
-      <RecipientView
-        active={isSharedView && !envelopeOpen}
-        onStartOwnLetter={handleResetSample}
-        to={envelopeInfo?.to}
-        from={envelopeInfo?.from}
-        sealColor={sealHex(envelopeInfo)}
-        onWatchAgain={handleReplayAll}
-        onSaveImage={() => void handleExportPng().catch(() => {})}
-      />
-
       <GuideSection />
       <CookieBanner />
 
@@ -879,25 +1040,13 @@ function App() {
         onExportVideo={handleExportVideo}
         exporting={exporting}
         videoProgress={videoProgress}
+        pageCount={pageCount}
+        currentPage={page}
       />
 
-      <ShareDialog
-        open={shareOpen}
-        onClose={() => setShareOpen(false)}
-        onCopyShareLink={handleCopyShareLink}
-        shareCopied={shareCopied}
-      />
+      <ShareDialog open={shareOpen} onClose={() => setShareOpen(false)} onCopyShareLink={handleCopyShareLink} shareCopied={shareCopied} />
 
       <ToastStack />
-
-      <EnvelopeModal
-        open={envelopeOpen}
-        to={envelopeInfo?.to}
-        from={envelopeInfo?.from}
-        sealColor={sealHex(envelopeInfo)}
-        onOpenWatch={handleOpenEnvelopeWatch}
-        onSkipInstant={handleOpenEnvelopeInstant}
-      />
     </div>
   )
 }

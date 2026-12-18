@@ -5,7 +5,7 @@
  * No DOM or React imports here: vite.config.ts loads this file in Node.
  */
 
-export type SitePage = 'about' | 'privacy' | 'terms'
+export type SitePage = 'editor' | 'about' | 'privacy' | 'terms'
 
 const PEN_PATHS = '<path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z"/>'
 const LOCK_PATHS = '<rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/>'
@@ -14,7 +14,7 @@ const icon = (size: number, paths: string, stroke = '#fff') =>
   `<svg width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" style="stroke:${stroke}" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${paths}</svg>`
 
 const NAV: { href: string; label: string; page?: SitePage }[] = [
-  { href: '/', label: 'Editor' },
+  { href: '/', label: 'Editor', page: 'editor' },
   { href: '/#guide', label: 'Guide' },
   { href: '/about.html', label: 'About', page: 'about' },
   { href: '/privacy.html', label: 'Privacy', page: 'privacy' },

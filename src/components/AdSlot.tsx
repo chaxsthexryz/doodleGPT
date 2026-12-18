@@ -1,5 +1,4 @@
 import React from 'react'
-import { createPortal } from 'react-dom'
 import { X } from 'lucide-react'
 
 interface AdSlotProps {
@@ -8,8 +7,7 @@ interface AdSlotProps {
 }
 
 /**
- * Floating ad container (300x250 Medium Rectangle), bottom-right of the studio; hidden below 1200px.
- * Portaled to <body> so it floats over the canvas no matter which panel mounts it.
+ * Ad container (300x250 Medium Rectangle), in the page flow under the editor card so it never covers the letter.
  *
  * Designed to stay strictly outside the letter SVG and exports.
  * When you deploy to your own domain and get approved for Google AdSense (or Carbon Ads):
@@ -19,7 +17,7 @@ interface AdSlotProps {
 export const AdSlot: React.FC<AdSlotProps> = ({ visible, onHide }) => {
   if (!visible) return null
 
-  return createPortal(
+  return (
     <aside className="ad-float" aria-label="Advertisement">
       <div className="ad-float-head">
         <span className="ad-float-label">Advertisement</span>
@@ -33,7 +31,6 @@ export const AdSlot: React.FC<AdSlotProps> = ({ visible, onHide }) => {
         <strong>Google AdSense</strong>
         <span>300 × 250 medium rectangle</span>
       </div>
-    </aside>,
-    document.body
+    </aside>
   )
 }

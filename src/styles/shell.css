@@ -1,195 +1,430 @@
 /*
- * shell.css — owned by the Shell agent: studio workspace layout (dotted canvas, floating panel
- * positions), top bar pills, floating ad, shared banner. See src/REVAMP_CONTRACT.md.
- * Floating panels are absolute inside the first viewport of the page, so the Guide below scrolls normally.
+ * shell.css — the editor page (Doop "split, multi-page" editor): hero, step strip, the editor card
+ * (top bar, text pane, preview pane with settings pills and page bar), "…" menu, ad slot.
+ * Pages themselves: canvas.css. Phone rules: mobile.css.
  */
-
-:root {
-  --stage-h: 100vh;
-  --float-shadow: 0 4px 14px rgba(29, 29, 32, 0.05);
-  --float-gap: 16px;
-  --float-top: 76px; /* below the top pills */
-  --ad-h: 273px; /* label + gap + 250px box */
-}
-@supports (height: 100dvh) {
-  :root {
-    --stage-h: 100dvh;
-  }
-}
 
 .app-shell {
   position: relative;
-}
-
-/* Recipient of a shared letter: RecipientView supplies its own header and actions. */
-.app-shell.is-recipient .topbar,
-.app-shell.is-recipient .tool-dock,
-.app-shell.is-recipient .panel-left,
-.app-shell.is-recipient .panel-right,
-.app-shell.is-recipient .canvas-status {
-  display: none;
-}
-
-/* Workspace: the dotted canvas, one viewport tall */
-.studio-workspace {
-  display: block;
-  position: relative;
-  height: var(--stage-h);
-  overflow: hidden;
-  background-color: var(--color-canvas);
-  background-image: radial-gradient(var(--color-canvas-dot) 1px, transparent 1px);
-  background-size: 20px 20px;
-}
-
-/* Paper centered in the viewport; side padding clears the floating panels */
-.studio-workspace > .desk-stage {
-  position: absolute;
-  inset: 0;
-  overflow: auto;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: safe center;
-  padding: var(--float-top) 332px 150px;
-  background: transparent;
-}
-
-.panel-left,
-.panel-right {
-  position: absolute;
-  top: var(--float-top);
-  z-index: 20;
-  height: auto;
-  max-height: calc(var(--stage-h) - var(--float-top) - var(--float-gap));
-  overflow-y: auto;
-}
-
-.panel-left {
-  left: var(--float-gap);
-  width: 272px;
-}
-
-.panel-right {
-  right: var(--float-gap);
-  width: 300px;
-}
-
-/* Leave room for the floating ad under the right panel */
-@media (min-width: 1200px) {
-  body:has(> .ad-float) .panel-right {
-    max-height: calc(var(--stage-h) - var(--float-top) - var(--float-gap) - var(--ad-h) - 12px);
-  }
-}
-
-/* Top bar: two floating pills over the canvas */
-.topbar {
-  position: absolute;
-  top: var(--float-gap);
-  left: var(--float-gap);
-  right: var(--float-gap);
-  z-index: 30;
-  display: flex;
-  align-items: flex-start;
-  justify-content: space-between;
-  gap: 12px;
-  pointer-events: none;
-}
-
-.topbar-pill {
-  pointer-events: auto;
-  display: flex;
-  align-items: center;
-  height: 44px;
   background: var(--color-bg);
-  border: 1px solid var(--color-border);
-  border-radius: var(--radius-lg);
-  box-shadow: var(--float-shadow);
 }
 
-.doc-pill {
-  gap: 10px;
-  min-width: 0;
-  padding: 0 6px 0 8px;
-}
-
-.doc-pill-mark {
-  flex-shrink: 0;
-  width: 28px;
-  height: 28px;
-  border-radius: var(--radius-md);
-  background: var(--color-primary);
-  color: var(--color-bg);
-  display: flex;
-  align-items: center;
-  justify-content: center;
-}
-
-.doc-pill-title {
-  margin: 0;
-  font: 600 var(--text-base) / 1.2 var(--font-sans);
+.ed-page {
+  /* auto margins in the column-flex shell turn off stretch; without width it sizes to the pills row */
+  width: 100%;
+  max-width: var(--container-page);
+  margin: 0 auto;
+  padding: 44px 24px 56px;
   color: var(--color-ink);
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  min-width: 0;
+  font-family: var(--font-sans);
 }
 
-.doc-pill-doc {
-  font-weight: 500;
+/* Hero */
+.ed-hero-title {
+  margin: 0;
+  font-size: var(--text-2xl);
+  font-weight: 600;
+  line-height: 1.15;
+  letter-spacing: -0.025em;
+  text-wrap: balance;
+}
+
+.ed-hero-hand {
+  font-family: var(--font-hand);
+  font-weight: 700;
+  font-size: 1.2em;
+  line-height: 1;
+  letter-spacing: 0;
+  color: var(--color-ink-navy);
+}
+
+.ed-hero-row {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 24px;
+  margin-top: 14px;
+}
+
+.ed-hero-lede {
+  margin: 0;
+  max-width: 64ch;
+  font-size: var(--text-md);
+  line-height: 1.6;
   color: var(--color-muted);
 }
 
-.doc-pill-status {
+.ed-local {
+  flex: none;
   display: inline-flex;
   align-items: center;
   gap: 6px;
+  padding-bottom: 4px;
+  font-size: var(--text-sm);
+  color: var(--color-muted);
+}
+
+.ed-local svg {
+  color: var(--color-success);
+}
+
+/* Step strip: 1 type, 2 written, 3 download — the current step is blue */
+.ed-steps {
+  display: grid;
+  grid-template-columns: 392px 1fr auto;
+  align-items: center;
+  margin: 30px 0 10px;
+  padding: 0 0 0 18px;
+  list-style: none;
+  font-size: var(--text-sm);
+  color: var(--color-muted);
+}
+
+.ed-step {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.ed-step-num {
+  flex: none;
+  width: 20px;
+  height: 20px;
+  display: grid;
+  place-items: center;
+  border: 1px solid var(--color-border);
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--color-ink);
+  transition: background-color 200ms ease-out, color 200ms ease-out, border-color 200ms ease-out;
+}
+
+.ed-step[data-state='current'] {
+  color: var(--color-ink);
+  font-weight: 500;
+}
+
+.ed-step[data-state='current'] .ed-step-num {
+  border-color: var(--color-primary);
+  background: var(--color-primary);
+  color: var(--color-bg);
+}
+
+.ed-step[data-state='done'] .ed-step-num {
+  border-color: var(--color-primary-soft);
+  background: var(--color-primary-soft);
+  color: var(--color-primary-text);
+}
+
+/* Editor card */
+.ed-card {
+  --ed-body-h: clamp(560px, calc(100dvh - 150px), 860px);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-lg);
+  background: var(--color-bg);
+  overflow: hidden;
+}
+
+.ed-top {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 56px;
+  padding: 0 12px 0 18px;
+  border-bottom: 1px solid var(--color-border);
+}
+
+.ed-doc-icon {
+  flex: none;
+  display: grid;
+  place-items: center;
+  color: var(--color-muted);
+}
+
+.ed-doc {
+  display: flex;
+  align-items: baseline;
+  gap: 12px;
+  min-width: 0;
+  flex: 1;
+}
+
+.ed-doc-title {
+  margin: 0;
+  font-size: var(--text-base);
+  font-weight: 600;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.ed-doc-meta {
+  flex: none;
+  font-size: var(--text-sm);
+  color: var(--color-muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.ed-top-actions {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.ed-top-actions > .ui-btn[data-tone='ghost'] {
+  padding: 0 12px;
+}
+
+/* Phone-only tabs (Text | Preview) */
+.ed-tabs.ui-chip-track {
+  display: none;
+}
+
+/* Split body: text 392px | preview */
+.ed-body {
+  display: grid;
+  grid-template-columns: 392px minmax(0, 1fr);
+  height: var(--ed-body-h);
+}
+
+.ed-text {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  border-right: 1px solid var(--color-border);
+}
+
+.ed-toolbar {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  height: 48px;
+  padding: 0 10px 0 12px;
+  border-bottom: 1px solid var(--color-border);
+}
+
+.ed-toolbar .ui-tool {
+  width: 34px;
+  height: 34px;
+}
+
+.ed-doodle-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 32px;
+  margin-left: auto;
+  padding: 0 12px;
+  border: 0;
+  border-radius: var(--radius-md);
+  background: var(--color-primary-soft);
+  color: var(--color-primary-text);
+  font: 600 var(--text-sm) / 1 var(--font-sans);
+  white-space: nowrap;
+  cursor: pointer;
+  transition: background-color 120ms ease-out;
+}
+
+.ed-doodle-btn:hover,
+.ed-doodle-btn[aria-expanded='true'] {
+  background: color-mix(in srgb, var(--color-primary) 16%, var(--color-bg));
+}
+
+.ed-doodle-btn[draggable='true'] {
+  cursor: grab;
+}
+
+.ed-doodle-btn:active {
+  cursor: grabbing;
+}
+
+.ed-textarea {
+  flex: 1;
+  min-height: 0;
+  width: 100%;
+  padding: 22px 24px;
+  border: 0;
+  resize: none;
+  background: var(--color-bg);
+  color: var(--color-ink);
+  font: 400 15px / 26px var(--font-sans);
+  caret-color: var(--color-primary);
+  scrollbar-width: thin;
+  scrollbar-color: var(--color-border) transparent;
+}
+
+.ed-textarea:focus {
+  outline: none;
+  box-shadow: inset 0 0 0 2px var(--color-primary-soft);
+}
+
+.ed-textarea::placeholder {
+  color: var(--color-muted);
+}
+
+.ed-textarea::selection {
+  background: var(--color-primary-soft);
+}
+
+.ed-text-foot {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 11px 18px;
+  border-top: 1px solid var(--color-border);
   font-size: var(--text-xs);
   color: var(--color-muted);
+  font-variant-numeric: tabular-nums;
+}
+
+/* Preview: settings row, pages, page bar (phone) */
+.ed-preview {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+  background: var(--color-canvas);
+}
+
+.ed-settings {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  height: 48px;
+  padding: 0 10px;
+  background: var(--color-bg);
+  border-bottom: 1px solid var(--color-border);
+}
+
+.ed-pill {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 32px;
+  padding: 0 10px;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+  background: var(--color-bg);
+  color: var(--color-ink);
+  font: 400 var(--text-sm) / 1 var(--font-sans);
   white-space: nowrap;
+  cursor: pointer;
+  transition: background-color 120ms ease-out, border-color 120ms ease-out;
 }
 
-.doc-pill-status::before {
-  content: '';
-  width: 6px;
-  height: 6px;
-  border-radius: 999px;
-  background: var(--color-success);
+.ed-pill:hover {
+  background: var(--color-panel);
 }
 
-.doc-pill-status[data-tone='loading']::before {
-  background: var(--color-primary);
-  animation: doc-pill-pulse 1.2s ease-in-out infinite;
+.ed-pill[aria-expanded='true'] {
+  border-color: var(--color-primary);
+  background: var(--color-primary-soft);
 }
 
-.doc-pill-status[data-tone='error']::before {
-  background: var(--color-ink-red);
-}
-
-@keyframes doc-pill-pulse {
-  50% {
-    opacity: 0.35;
-  }
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .doc-pill-status[data-tone='loading']::before {
-    animation: none;
-  }
-}
-
-.doc-pill-models {
+.ed-pill-label {
   color: var(--color-muted);
 }
 
-.doc-pill-models:hover:not(:disabled) {
+.ed-pill-value {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  max-width: 14ch;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font-weight: 600;
+}
+
+.ed-pill-dot {
+  flex: none;
+  width: 9px;
+  height: 9px;
+  border-radius: 999px;
+}
+
+.ed-pill-chevron {
+  color: var(--color-muted);
+  transition: rotate 160ms ease-out;
+}
+
+.ed-pill[aria-expanded='true'] .ed-pill-chevron {
+  rotate: 180deg;
+}
+
+.ed-settings-end {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-left: auto;
+}
+
+.ed-draw {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 32px;
+  padding: 0 12px;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+  background: var(--color-bg);
   color: var(--color-ink);
+  font: 500 var(--text-sm) / 1 var(--font-sans);
+  cursor: pointer;
 }
 
-.topbar-actions {
-  gap: 4px;
-  padding: 0 5px 0 8px;
+.ed-draw:hover {
+  background: var(--color-panel);
 }
 
+.ed-draw[aria-pressed='true'] {
+  border-color: var(--color-primary);
+  background: var(--color-primary);
+  color: var(--color-bg);
+}
+
+.ed-draw-tools .ui-chip {
+  height: 26px;
+}
+
+.ed-tool-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.ed-pill:focus-visible,
+.ed-draw:focus-visible,
+.ed-doodle-btn:focus-visible,
+.ed-pagebar-btn:focus-visible,
+.topbar-more-trigger:focus-visible {
+  outline: 2px solid var(--color-primary);
+  outline-offset: 2px;
+}
+
+/* Settings popovers */
+.ed-popover {
+  width: 340px;
+}
+
+.ed-popover .lp-paper-actions {
+  flex-direction: row;
+  align-items: center;
+}
+
+/* Playback bar: over the pages, at the bottom of the preview (base styles in dialogs.css) */
+.ed-preview .pb {
+  width: min(480px, calc(100% - 32px));
+}
+
+/* Phone page bar: hidden on wider screens */
+.ed-pagebar {
+  display: none;
+}
+
+/* "…" menu */
 .topbar-more {
   position: relative;
 }
@@ -216,8 +451,8 @@
 
 .topbar-menu {
   position: absolute;
-  top: calc(100% + 10px);
-  right: -5px;
+  top: calc(100% + 8px);
+  right: 0;
   min-width: 200px;
   padding: 6px;
   display: flex;
@@ -253,15 +488,18 @@
 .topbar-menu-item:hover,
 .topbar-menu-item:focus-visible {
   background: var(--color-panel);
+  outline: none;
 }
 
-/* Floating ad (AdSlot is portaled to <body>) */
+/* Replay and Share live in the bar on wider screens, in the menu on phones */
+.topbar-menu-phone {
+  display: none;
+}
+
+/* Ad slot: in the flow under the editor card, never over the pages */
 .ad-float {
-  position: absolute;
-  top: calc(var(--stage-h) - var(--float-gap) - var(--ad-h));
-  right: var(--float-gap);
-  z-index: 20;
   width: 300px;
+  margin: 28px auto 0;
   display: flex;
   flex-direction: column;
   gap: 6px;
@@ -320,30 +558,22 @@
   font-weight: 600;
 }
 
-@media (max-width: 1199px) {
-  .ad-float {
-    display: none;
+/* Tablet: narrower text pane */
+@media (max-width: 1099px) {
+  .ed-body {
+    grid-template-columns: 320px minmax(0, 1fr);
+  }
+
+  .ed-steps {
+    grid-template-columns: 320px 1fr auto;
   }
 }
 
-/* Shared-letter notice: floating pill, top center */
-.shared-banner {
-  position: absolute;
-  top: var(--float-gap);
-  left: 50%;
-  transform: translateX(-50%);
-  z-index: 31;
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  height: 44px;
-  padding: 0 6px 0 14px;
-  background: var(--color-primary-soft);
-  border: 1px solid var(--color-border);
-  border-radius: var(--radius-lg);
-  box-shadow: var(--float-shadow);
-  font-size: var(--text-sm);
-  font-weight: 500;
-  color: var(--color-primary-text);
-  white-space: nowrap;
+@media (prefers-reduced-motion: reduce) {
+  .ed-step-num,
+  .ed-pill,
+  .ed-pill-chevron,
+  .ed-doodle-btn {
+    transition: none;
+  }
 }

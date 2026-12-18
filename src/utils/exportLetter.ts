@@ -1,8 +1,10 @@
 import { jsPDF } from 'jspdf'
 
-function cloneCleanSvg(svgEl: SVGSVGElement, width: number, height: number): SVGSVGElement {
+/** Clean copy of the letter SVG cropped to one page: `y` is the page's top in the stacked sheet. */
+function cloneCleanSvg(svgEl: SVGSVGElement, width: number, height: number, y = 0): SVGSVGElement {
   const clone = svgEl.cloneNode(true) as SVGSVGElement
   clone.querySelectorAll('[data-ui-only="true"]').forEach((el) => el.remove())
+  clone.setAttribute('viewBox', `0 ${y} ${width} ${height}`)
   clone.setAttribute('xmlns', 'http://www.w3.org/2000/svg')
   clone.setAttribute('width', String(width))
   clone.setAttribute('height', String(height))
@@ -26,9 +28,10 @@ export function exportLetterAsSvg(
   svgEl: SVGSVGElement,
   width: number,
   height: number,
-  filename = 'drawgpt.svg'
+  filename = 'drawgpt.svg',
+  y = 0
 ): void {
-  const clean = cloneCleanSvg(svgEl, width, height)
+  const clean = cloneCleanSvg(svgEl, width, height, y)
   const serialized = new XMLSerializer().serializeToString(clean)
   triggerDownload(new Blob([serialized], { type: 'image/svg+xml;charset=utf-8' }), filename)
 }
@@ -37,9 +40,10 @@ async function renderSvgToCanvas(
   svgEl: SVGSVGElement,
   width: number,
   height: number,
-  scale = 2.5
+  scale = 2.5,
+  y = 0
 ): Promise<HTMLCanvasElement> {
-  const clean = cloneCleanSvg(svgEl, width, height)
+  const clean = cloneCleanSvg(svgEl, width, height, y)
   const serialized = new XMLSerializer().serializeToString(clean)
   const svgBlob = new Blob([serialized], { type: 'image/svg+xml;charset=utf-8' })
   const url = URL.createObjectURL(svgBlob)
@@ -74,9 +78,10 @@ export async function exportLetterAsPng(
   width: number,
   height: number,
   filename = 'drawgpt.png',
-  longEdgePx?: number
+  longEdgePx?: number,
+  y = 0
 ): Promise<void> {
-  const canvas = await renderSvgToCanvas(svgEl, width, height, exportScale(width, height, longEdgePx))
+  const canvas = await renderSvgToCanvas(svgEl, width, height, exportScale(width, height, longEdgePx), y)
   const blob = await new Promise<Blob>((resolve, reject) => {
     canvas.toBlob((b) => (b ? resolve(b) : reject(new Error('PNG encoding failed'))), 'image/png')
   })
@@ -89,17 +94,20 @@ export async function exportLetterAsPdf(
   height: number,
   orientation: 'portrait' | 'landscape',
   filename = 'drawgpt.pdf',
-  longEdgePx?: number
+  longEdgePx?: number,
+  /** Top of each page to include, in sheet coordinates: one PDF page per entry. */
+  pageYs: number[] = [0]
 ): Promise<void> {
-  const canvas = await renderSvgToCanvas(svgEl, width, height, exportScale(width, height, longEdgePx))
-  const dataUrl = canvas.toDataURL('image/png')
-
   const doc = new jsPDF({
     orientation,
     unit: 'pt',
     format: [width, height],
     compress: true,
   })
-  doc.addImage(dataUrl, 'PNG', 0, 0, width, height, undefined, 'FAST')
+  for (let i = 0; i < pageYs.length; i++) {
+    const canvas = await renderSvgToCanvas(svgEl, width, height, exportScale(width, height, longEdgePx), pageYs[i])
+    if (i > 0) doc.addPage([width, height], orientation)
+    doc.addImage(canvas.toDataURL('image/png'), 'PNG', 0, 0, width, height, undefined, 'FAST')
+  }
   doc.save(filename)
 }

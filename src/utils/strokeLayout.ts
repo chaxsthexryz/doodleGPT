@@ -1,7 +1,7 @@
 import { spans } from '../engine/drawEngine'
 import type { WordItem } from '../types/letter'
 
-const LINE_HEIGHT_UNITS = 0.55
+export const LINE_HEIGHT_UNITS = 0.55
 const SPACE_UNITS = 0.16
 const TOP_OFFSET_UNITS = 0.36
 
@@ -18,12 +18,16 @@ export interface LayoutResult {
   strokes: StrokePolyline[]
   height: number
   totalPoints: number
+  /** Handwriting only: line index of each stroke (parallel to `strokes`), and how many lines there are. */
+  lines?: number[]
+  lineCount?: number
 }
 
 export function layoutHandwritingBlock(items: WordItem[], widthPx: number, scale: number): LayoutResult {
   const safeScale = Math.max(24, scale)
   const widthUnits = Math.max(1.2, widthPx / safeScale)
   const strokes: StrokePolyline[] = []
+  const lines: number[] = []
   let x = 0
   let line = 0
   let totalPoints = 0
@@ -57,6 +61,7 @@ export function layoutHandwritingBlock(items: WordItem[], widthPx: number, scale
       }
       if (poly.length) {
         strokes.push(poly)
+        lines.push(line)
         totalPoints += poly.length
       }
     }
@@ -64,7 +69,7 @@ export function layoutHandwritingBlock(items: WordItem[], widthPx: number, scale
   }
 
   const minHeight = Math.max(52, (TOP_OFFSET_UNITS + (line + 0.55) * LINE_HEIGHT_UNITS) * safeScale)
-  return { strokes, height: minHeight, totalPoints }
+  return { strokes, height: minHeight, totalPoints, lines, lineCount: items.length ? line + 1 : 0 }
 }
 
 export function layoutDrawingBlock(

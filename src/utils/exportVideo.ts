@@ -1,5 +1,6 @@
 import type { LetterBlock, PaperTemplate, PenType } from '../types/letter'
-import { flatToPolyline, layoutDrawingBlock, layoutHandwritingBlock, type StrokePolyline } from './strokeLayout'
+import { flatToPolyline, layoutDrawingBlock, type StrokePolyline } from './strokeLayout'
+import { pageAt, pageTop, sheetHeight, type Pagination } from './paginate'
 import { penLook, penStrokePath, resolvePenType, type PenLook } from './penTypes'
 
 interface PreparedStroke {
@@ -98,13 +99,19 @@ function drawPenNib(ctx: CanvasRenderingContext2D, x: number, y: number, color: 
   ctx.restore()
 }
 
+/**
+ * Records the letter being written, every page in turn: the frame shows the page the pen is on
+ * and turns to the next page when the writing moves there.
+ */
 export async function exportLetterAsVideo(params: {
   svgEl: SVGSVGElement
   template: PaperTemplate
   blocks: LetterBlock[]
+  /** Paginated handwriting (App's paginate() result for these blocks). */
+  pages: Pagination
   onProgress?: (pct: number) => void
 }): Promise<{ ext: string }> {
-  const { svgEl, template, blocks, onProgress } = params
+  const { svgEl, template, blocks, pages, onProgress } = params
   if (typeof MediaRecorder === 'undefined') {
     throw new Error('This browser does not support video recording')
   }
@@ -113,7 +120,7 @@ export async function exportLetterAsVideo(params: {
   const outHeight = Math.round((outWidth * template.height) / template.width)
   const scale = outWidth / template.width
 
-  const paperImg = await renderPaperBackgroundImage(svgEl, template.width, template.height)
+  const paperImg = await renderPaperBackgroundImage(svgEl, template.width, sheetHeight(pages.pageCount, template))
 
   const prepared: PreparedBlock[] = []
   let grandTotalPoints = 0
@@ -135,11 +142,13 @@ export async function exportLetterAsVideo(params: {
       grandTotalPoints += total
       continue
     }
+    // Handwriting strokes are already in sheet coordinates; doodles are relative to their box.
     const layout =
       block.kind === 'handwriting'
-        ? layoutHandwritingBlock(block.items, block.width, block.scale)
+        ? (pages.blocks[block.id] ?? { strokes: [], totalPoints: 0 })
         : layoutDrawingBlock(block.points, block.width, block.height)
     if (!layout.totalPoints) continue
+    const origin = block.kind === 'handwriting' ? { x: 0, y: 0 } : { x: block.x, y: block.y }
     const penType = resolvePenType(block)
     const look = penLook(penType, block.strokeWidth, block.inkColor)
     const strokes: PreparedStroke[] = layout.strokes.map((pts, i) => ({
@@ -147,8 +156,7 @@ export async function exportLetterAsVideo(params: {
       fullPath: new Path2D(penStrokePath(pts, penType, look.width, i)),
     }))
     prepared.push({
-      x: block.x,
-      y: block.y,
+      ...origin,
       penType,
       look,
       strokes,
@@ -180,12 +188,13 @@ export async function exportLetterAsVideo(params: {
   })
 
   // Target ~6.5-8.5s of writing + 1.1s hold at 30fps
-  const writeSeconds = Math.min(9.0, Math.max(4.5, grandTotalPoints / 320))
+  const writeSeconds = Math.min(9.0 * pages.pageCount, Math.max(4.5, grandTotalPoints / 320))
   const writeFrames = Math.round(writeSeconds * 30)
   const holdFrames = 33
   const totalFrames = writeFrames + holdFrames
 
   recorder.start(100)
+  let page = 0 // the page on screen; follows the pen tip
 
   try {
     for (let frameIdx = 0; frameIdx <= totalFrames; frameIdx++) {
@@ -195,8 +204,10 @@ export async function exportLetterAsVideo(params: {
 
       ctx.save()
       ctx.clearRect(0, 0, outWidth, outHeight)
-      ctx.drawImage(paperImg, 0, 0, outWidth, outHeight)
+      const top = pageTop(page, template)
+      ctx.drawImage(paperImg, 0, top, template.width, template.height, 0, 0, outWidth, outHeight)
       ctx.scale(scale, scale)
+      ctx.translate(0, -top)
 
       let remaining = targetPoints
       let activeTip: { x: number; y: number; color: string } | null = null
@@ -241,6 +252,8 @@ export async function exportLetterAsVideo(params: {
         drawPenNib(ctx, activeTip.x, activeTip.y, activeTip.color)
       }
       ctx.restore()
+      // Turn the page for the next frame once the pen has moved onto another page.
+      if (activeTip) page = Math.min(pages.pageCount - 1, pageAt(activeTip.y, template))
 
       onProgress?.(Math.min(99, Math.round((frameIdx / totalFrames) * 100)))
       const elapsed = performance.now() - t0

@@ -1,34 +1,65 @@
 /*
- * canvas.css — LetterCanvas: desk stage, paper, tool cursors, selection box/handles, status. See src/REVAMP_CONTRACT.md.
- * Placement inside the dotted workspace lives in shell.css (`.studio-workspace > .desk-stage`).
+ * canvas.css — LetterCanvas: the stacked pages, page labels, doodle selection box/handles and its
+ * floating toolbar, tool cursors, and the page thumbnail rail.
  */
 
-.desk-stage {
-  padding: 26px 24px 36px;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  min-width: 0;
+.sheet-stage {
+  flex: 1;
+  min-height: 0;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 84px;
 }
 
-.paper-frame {
-  /* Fit the paper inside the first viewport: stage height minus top pills (76px), block toolbar + dock (150px). */
-  width: min(100%, calc((var(--stage-h, 100vh) - 226px) * var(--paper-aspect, 0.77)));
+.sheet-stage[data-readonly] {
+  display: block;
+}
+
+.sheet-scroll {
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: 28px 24px 96px;
+  scrollbar-width: thin;
+  scrollbar-color: var(--color-border) transparent;
+}
+
+.sheet-stage[data-readonly] .sheet-scroll {
+  overflow: visible;
+  padding: 0 0 40px;
+}
+
+.sheet-frame {
   position: relative;
+  width: min(100%, 400px);
+  margin: 0 auto;
 }
 
-/* Paper: pans/zooms with the page in select mode; drawing tools take every touch. */
+.sheet-frame[data-orientation='landscape'] {
+  width: min(100%, 560px);
+}
+
+.sheet-stage[data-readonly] .sheet-frame {
+  width: 100%;
+}
+
+.sheet-page-shadow {
+  position: absolute;
+  left: 0;
+  right: 0;
+  border-radius: 2px;
+  box-shadow: var(--shadow-paper);
+  pointer-events: none;
+}
+
 .letter-svg {
+  position: relative;
   display: block;
   width: 100%;
   height: auto;
-  border-radius: 2px;
-  box-shadow: var(--shadow-paper);
   user-select: none;
   -webkit-user-select: none;
   -webkit-touch-callout: none;
   touch-action: pan-x pan-y pinch-zoom;
-  transition: box-shadow 0.15s ease-out;
 }
 
 .letter-svg[data-tool='pen'],
@@ -45,22 +76,48 @@
   cursor: none;
 }
 
-.letter-svg[data-tool='text'] {
+.sheet-page-label {
+  position: absolute;
+  left: 0;
+  right: 0;
+  margin-top: 6px;
+  text-align: center;
+  font-size: var(--text-xs);
+  color: var(--color-muted);
+  font-variant-numeric: tabular-nums;
+  pointer-events: none;
+}
+
+/* Written text: click to edit that paragraph */
+.text-hit {
   cursor: text;
 }
 
-.letter-svg[data-tool='doodle'] {
-  cursor: copy;
+.sheet-wait {
+  font: 500 22px var(--font-sans);
+  fill: var(--color-muted);
 }
 
-.letter-svg.is-drop-target {
-  box-shadow: 0 0 0 3px var(--color-primary-soft), 0 0 0 4px var(--color-primary), var(--shadow-paper);
+.sheet-doodle-wait {
+  fill: color-mix(in srgb, var(--color-primary) 4%, transparent);
+  stroke: color-mix(in srgb, var(--color-primary) 35%, transparent);
+  stroke-dasharray: 8 8;
+  stroke-width: 2;
 }
 
-/* Block hit box doubles as the selection rectangle. */
+.sheet-drop {
+  fill: color-mix(in srgb, var(--color-primary) 8%, transparent);
+  stroke: var(--color-primary);
+  stroke-width: 2;
+  stroke-dasharray: 10 6;
+  vector-effect: non-scaling-stroke;
+}
+
+/* Doodle hit box doubles as the selection rectangle. */
 .block-hit {
   stroke: transparent;
   stroke-width: 1.5;
+  vector-effect: non-scaling-stroke;
   cursor: grab;
   touch-action: none;
 }
@@ -71,7 +128,7 @@
 
 .letter-svg[data-tool='select'] .block-hit:hover {
   stroke: var(--color-primary);
-  stroke-opacity: 0.35;
+  stroke-opacity: 0.4;
 }
 
 .block-hit.is-selected,
@@ -84,6 +141,7 @@
   fill: var(--color-bg);
   stroke: var(--color-primary);
   stroke-width: 1.5;
+  vector-effect: non-scaling-stroke;
   touch-action: none;
 }
 
@@ -93,52 +151,53 @@
   stroke: var(--color-ink);
   stroke-opacity: 0.55;
   stroke-width: 1;
+  vector-effect: non-scaling-stroke;
 }
 
-/* Floating action bar under the selected block */
+/* Floating toolbar under the selected doodle */
 .selection-bar {
-  margin-top: 12px;
-  padding: 6px 6px 6px 12px;
+  position: absolute;
+  z-index: 2;
+  translate: -50% 0;
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  padding: 4px;
   background: var(--color-bg);
   border: 1px solid var(--color-border);
-  border-radius: var(--radius-lg);
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 10px;
-  flex-wrap: wrap;
+  border-radius: var(--radius-md);
   box-shadow: var(--shadow-float);
-}
-
-.selection-label {
-  font-size: var(--text-sm);
-  font-weight: 600;
-  color: var(--color-ink);
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
   white-space: nowrap;
+  animation: sel-rise 160ms cubic-bezier(0.22, 1, 0.36, 1);
 }
 
-.selection-actions {
-  display: flex;
-  align-items: center;
-  gap: 4px;
+@keyframes sel-rise {
+  from {
+    opacity: 0;
+    transform: translateY(-4px);
+  }
+}
+
+.selection-sep {
+  width: 1px;
+  height: 18px;
+  margin: 0 2px;
+  background: var(--color-border);
 }
 
 .mini-btn {
   display: inline-flex;
   align-items: center;
-  gap: 5px;
-  padding: 5px 9px;
+  gap: 6px;
+  height: 30px;
+  padding: 0 10px;
+  border: 0;
   border-radius: var(--radius-sm);
-  border: 1px solid transparent;
   background: transparent;
   color: var(--color-ink);
-  font-size: var(--text-xs);
-  font-weight: 500;
+  font: 500 var(--text-sm) / 1 var(--font-sans);
   cursor: pointer;
-  transition: background 0.12s ease-out, color 0.12s ease-out;
+  transition: background-color 120ms ease-out, color 120ms ease-out;
 }
 
 .mini-btn svg {
@@ -149,8 +208,13 @@
   background: var(--color-panel);
 }
 
+.mini-btn.is-danger {
+  padding: 0 8px;
+}
+
+.mini-btn.is-danger:hover,
 .mini-btn.is-danger:hover svg {
-  color: inherit;
+  color: var(--color-ink-red);
 }
 
 .mini-btn:focus-visible {
@@ -158,14 +222,84 @@
   outline-offset: 1px;
 }
 
-.canvas-status {
-  margin-top: 12px;
-  width: 100%;
-  max-width: 690px;
+/* Page thumbnails */
+.sheet-rail {
+  min-height: 0;
+  overflow-y: auto;
   display: flex;
-  justify-content: space-between;
-  gap: 12px;
-  flex-wrap: wrap;
-  font-size: var(--text-xs);
+  flex-direction: column;
+  align-items: center;
+  gap: 14px;
+  padding: 16px 0 24px;
+  border-left: 1px solid var(--color-border);
+  scrollbar-width: none;
+}
+
+.sheet-thumb {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  padding: 0;
+  border: 0;
+  background: none;
+  font: 500 var(--text-xs) / 1 var(--font-sans);
   color: var(--color-muted);
+  cursor: pointer;
+}
+
+.sheet-thumb svg {
+  display: block;
+  width: 58px;
+  height: auto;
+  border-radius: 3px;
+  box-shadow: 0 0 0 1px var(--color-border);
+  transition: box-shadow 140ms ease-out;
+}
+
+.sheet-thumb svg[data-orientation='landscape'] {
+  width: 64px;
+}
+
+.sheet-thumb:hover svg {
+  box-shadow: 0 0 0 1px var(--color-muted);
+}
+
+.sheet-thumb[aria-current='page'] {
+  color: var(--color-primary);
+}
+
+.sheet-thumb[aria-current='page'] svg {
+  box-shadow: 0 0 0 2px var(--color-primary);
+}
+
+.sheet-thumb:focus-visible {
+  outline: none;
+}
+
+.sheet-thumb:focus-visible svg {
+  box-shadow: 0 0 0 2px var(--color-primary), 0 0 0 5px var(--color-primary-soft);
+}
+
+.sheet-thumb-line {
+  fill: var(--color-muted);
+  opacity: 0.45;
+}
+
+.sheet-thumb-doodle {
+  fill: none;
+  stroke: var(--color-muted);
+  stroke-width: 8;
+  opacity: 0.4;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .selection-bar {
+    animation: none;
+  }
+
+  .sheet-thumb svg,
+  .mini-btn {
+    transition: none;
+  }
 }

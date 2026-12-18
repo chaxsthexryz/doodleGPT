@@ -7,7 +7,8 @@ export type PaperTemplateId =
 
 export type HandwritingRole = 'date' | 'greeting' | 'paragraph' | 'signature'
 
-export type EditorTool = 'select' | 'text' | 'doodle' | 'pen' | 'eraser'
+/** select moves doodles; pen/eraser draw freehand (the Draw toggle). */
+export type EditorTool = 'select' | 'pen' | 'eraser'
 
 /** Pen look. Legacy `nibStyle`: monoline ≈ gel, fountain = fountain. */
 export type PenType = 'gel' | 'fountain' | 'crayon' | 'pencil'
@@ -34,6 +35,8 @@ export interface HandwritingBlock {
   nibStyle?: 'fountain' | 'monoline'
   penType?: PenType
   hidden?: boolean
+  /** Paragraph starts on a new page (a `---` line before it in the letter text). */
+  pageBreakBefore?: boolean
   seed: number
   items: WordItem[]
   status: BlockStatus

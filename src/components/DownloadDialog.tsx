@@ -119,11 +119,13 @@ export function DialogFrame({
 export type DownloadFormat = 'png' | 'pdf' | 'svg' | 'video'
 export type DownloadSize = 'small' | 'large' | 'print'
 
-/** Passed to the export handlers. App may ignore it until the export utils take a size (see revamp_notes/E.md). */
+/** Passed to the export handlers. */
 export interface DownloadOptions {
   size: DownloadSize
   /** Target long-edge pixels for the chosen size. */
   pixels: number
+  /** Every page, or only the page in view. */
+  pages: 'all' | 'current'
 }
 
 /**
@@ -137,15 +139,18 @@ export interface DownloadDialogProps {
   /** Resolve when the file is saved; reject to roll the button back. */
   onExportPng: (opts?: DownloadOptions) => void | Promise<void>
   onExportPdf: (opts?: DownloadOptions) => void | Promise<void>
-  onExportSvg: () => void | Promise<void>
-  onExportVideo: () => void | Promise<void>
+  onExportSvg: (opts?: DownloadOptions) => void | Promise<void>
+  onExportVideo: (opts?: DownloadOptions) => void | Promise<void>
   exporting: string | null
   videoProgress: number | null
+  pageCount: number
+  /** 0-based page in view. */
+  currentPage: number
 }
 
 const FORMATS: ReadonlyArray<{ id: DownloadFormat; label: string; hint: string }> = [
-  { id: 'png', label: 'PNG', hint: 'Image' },
   { id: 'pdf', label: 'PDF', hint: 'Print' },
+  { id: 'png', label: 'PNG', hint: 'Image' },
   { id: 'svg', label: 'SVG', hint: 'Cricut' },
   { id: 'video', label: 'Video', hint: 'Writes itself' },
 ]
@@ -165,11 +170,17 @@ export function DownloadDialog({
   onExportVideo,
   exporting,
   videoProgress,
+  pageCount,
+  currentPage,
 }: DownloadDialogProps) {
-  const [format, setFormat] = useState<DownloadFormat>('png')
+  const [format, setFormat] = useState<DownloadFormat>('pdf')
   const [size, setSize] = useState<DownloadSize>('large')
+  const [pages, setPages] = useState<'all' | 'current'>('all')
   const busy = exporting !== null
   const hasSize = format === 'png' || format === 'pdf'
+  // SVG is always the page in view; video always writes every page.
+  const hasPages = pageCount > 1 && hasSize
+  const pageScope = format === 'svg' ? 'current' : format === 'video' ? 'all' : hasPages ? pages : 'all'
   const label = FORMATS.find((f) => f.id === format)!.label
 
   // idle → saving (page fills) → done (check, green) → idle. Driven by the real export promise.
@@ -179,13 +190,13 @@ export function DownloadDialog({
 
   const run = async () => {
     if (phase !== 'idle') return
-    const opts: DownloadOptions = { size, pixels: SIZES.find((s) => s.value === size)!.pixels }
+    const opts: DownloadOptions = { size, pixels: SIZES.find((s) => s.value === size)!.pixels, pages: pageScope }
     setPhase('saving')
     try {
       if (format === 'png') await onExportPng(opts)
       else if (format === 'pdf') await onExportPdf(opts)
-      else if (format === 'svg') await onExportSvg()
-      else await onExportVideo()
+      else if (format === 'svg') await onExportSvg(opts)
+      else await onExportVideo(opts)
     } catch {
       setPhase('idle') // App already raised the error toast
       return
@@ -194,7 +205,9 @@ export function DownloadDialog({
     resetTimer.current = window.setTimeout(() => setPhase('idle'), 1600)
   }
   const fill = phase === 'done' ? 1 : format === 'video' && videoProgress !== null ? videoProgress / 100 : null
-  const buttonLabel = phase === 'saving' ? 'Downloading…' : phase === 'done' ? 'Downloaded' : `Download ${label}`
+  const scopeText =
+    pageCount < 2 ? '' : pageScope === 'all' ? ` · ${pageCount} pages` : ` · page ${currentPage + 1}`
+  const buttonLabel = phase === 'saving' ? 'Downloading…' : phase === 'done' ? 'Downloaded' : `Download ${label}${scopeText}`
 
   return (
     <DialogFrame open={open} onClose={onClose} title="Download your letter" className="dlg-download">
@@ -229,6 +242,26 @@ export function DownloadDialog({
             <ChipTrack label="Size" value={size} options={SIZES} onChange={setSize} className="dlg-segmented" />
           </div>
         )}
+
+        {hasPages && (
+          <div className="dlg-field">
+            <span className="dlg-label" aria-hidden="true">
+              Pages
+            </span>
+            <ChipTrack
+              label="Pages"
+              value={pages}
+              options={[
+                { value: 'all', label: `All ${pageCount}` },
+                { value: 'current', label: `This page (${currentPage + 1})` },
+              ]}
+              onChange={setPages}
+              className="dlg-segmented"
+            />
+            {format === 'png' && pages === 'all' && <p className="dlg-hint">One PNG per page, saved one after another.</p>}
+          </div>
+        )}
+        {pageCount > 1 && format === 'svg' && <p className="dlg-hint">SVG saves the page in view (page {currentPage + 1}).</p>}
 
         {exporting === 'video' && (
           <div className="dl-progress" role="status">

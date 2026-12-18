@@ -55,6 +55,8 @@ type CompactBlock =
       sd: number
       pt?: PenType
       hd?: 1
+      /** Paragraph starts a new page. */
+      pb?: 1
     }
   | {
       k: 'c'
@@ -100,6 +102,8 @@ export interface SharedLetterPayload {
   wx: boolean
   st: boolean
   b: CompactBlock[]
+  /** 1 = paged letter: handwriting items are paragraphs in reading order. Absent on older links (free-placed blocks). */
+  pg?: 1
   /** Optional envelope: recipient, sender, seal color id. Untrusted on decode. */
   to?: string
   fr?: string
@@ -176,6 +180,7 @@ export function serializeLetterPayload(
         sd: b.seed,
         pt: b.penType,
         hd: b.hidden ? 1 : undefined,
+        pb: b.pageBreakBefore ? 1 : undefined,
       }
     }
     if (b.kind === 'freehand') {
@@ -206,7 +211,7 @@ export function serializeLetterPayload(
       hd: b.hidden ? 1 : undefined,
     }
   })
-  return { v: 1, t: templateId, wx: showWaxSeal, st: showStamp, b: compactBlocks }
+  return { v: 1, t: templateId, wx: showWaxSeal, st: showStamp, pg: 1, b: compactBlocks }
 }
 
 export async function encodeLetterToHash(payload: SharedLetterPayload): Promise<string> {
@@ -261,6 +266,7 @@ export function hydrateSharedBlocks(payload: SharedLetterPayload): LetterBlock[]
           nibStyle: item.nb ?? 'fountain',
           penType: asPenType(item.pt),
           hidden: item.hd === 1 || undefined,
+          pageBreakBefore: item.pb === 1 || undefined,
           seed: item.sd ?? 1,
           items: [],
           status: 'idle',
