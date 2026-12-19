@@ -701,7 +701,34 @@
   color: var(--color-ink);
 }
 
-/* ---------- C-02 Bottom-right model download dock (Motion Brew inspired) ---------- */
+/* ---------- C-02 Green bottom-edge progress bar + one-time bottom-right dock (Motion Brew inspired) ---------- */
+.lc-edge-bar {
+  position: fixed;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  z-index: 960;
+  height: 4px;
+  background: color-mix(in srgb, var(--color-success) 16%, transparent);
+  pointer-events: none;
+  overflow: hidden;
+  transition: opacity 240ms ease-out;
+}
+.lc-edge-bar[data-leaving='true'] {
+  opacity: 0;
+}
+.lc-edge-bar > i {
+  display: block;
+  width: 100%;
+  height: 100%;
+  background: var(--color-success);
+  transform-origin: 0 50%;
+  transition: transform 240ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+.lc-edge-bar[data-indeterminate='true'] > i {
+  width: 32%;
+  animation: dlg-indeterminate 1.4s cubic-bezier(0.65, 0, 0.35, 1) infinite;
+}
 .lc-dock {
   position: fixed;
   right: 16px;
@@ -797,7 +824,7 @@
   display: block;
   width: 100%;
   height: 100%;
-  background: var(--color-accent);
+  background: var(--color-success);
   transform-origin: 0 50%;
   transition: transform 240ms cubic-bezier(0.22, 1, 0.36, 1), background-color 240ms ease-out;
 }
@@ -845,8 +872,8 @@
   display: grid;
   place-items: center;
   border-radius: 10px;
-  background: color-mix(in srgb, var(--color-accent) 11%, var(--color-bg));
-  color: var(--color-accent);
+  background: color-mix(in srgb, var(--color-success) 11%, var(--color-bg));
+  color: var(--color-success);
   transition: background-color 260ms ease-out, color 260ms ease-out;
 }
 .lc-pill .lc-dl-badge {
@@ -1009,7 +1036,7 @@
 }
 .lc-bar > i {
   width: 100%;
-  background: var(--color-accent);
+  background: var(--color-success);
   transform-origin: 0 50%;
   transition: transform 240ms cubic-bezier(0.22, 1, 0.36, 1), background-color 260ms ease-out;
 }
@@ -1058,7 +1085,7 @@
 }
 .lc-spin {
   flex: none;
-  color: var(--color-accent);
+  color: var(--color-success);
   animation: lc-spin 900ms linear infinite;
 }
 @keyframes lc-spin {
@@ -1302,6 +1329,8 @@
   .lc-odo-col,
   .lc-dl-liquid,
   .lc-dl-check,
+  .lc-edge-bar,
+  .lc-edge-bar > i,
   .lc-bar > i,
   .lc-pill-bar > i,
   .dlg-bar > i,
@@ -1310,6 +1339,7 @@
   .dl-format {
     transition: none;
   }
+  .lc-edge-bar[data-indeterminate='true'] > i,
   .dlg-bar[data-indeterminate] > i {
     animation: none;
     width: 40%;

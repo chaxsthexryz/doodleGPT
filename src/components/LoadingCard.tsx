@@ -1,5 +1,5 @@
 /*
- * Bottom-right non-blocking model download dock.
+ * Green bottom-of-page progress bar + one-time bottom-right model readiness dock.
  * Motion inspired by Motion Brew components (MIT, (c) 2026 Md Eftakher):
  * - privacy-banner (spring entrance, confirmation morph, exit): https://motion-brew.com/components/privacy-banner
  * - download-button (liquid-fill page icon & drawing check): https://motion-brew.com/components/download-button
@@ -26,6 +26,23 @@ const mb = (bytes: number) => (bytes / MB).toFixed(1)
 const DIGITS = ['0', '1', '2', '3', '4', '5', '6', '7', '8', '9']
 const DONE_HOLD_MS = 1800
 const EXIT_MS = 240
+const NOTIFIED_KEY = 'tackii.modelsReadyNotified.v1'
+
+function readNotifiedFlag(): boolean {
+  try {
+    return window.localStorage.getItem(NOTIFIED_KEY) === '1'
+  } catch {
+    return false
+  }
+}
+
+function writeNotifiedFlag(): void {
+  try {
+    window.localStorage.setItem(NOTIFIED_KEY, '1')
+  } catch {
+    // ignore storage errors in restricted browsing contexts
+  }
+}
 
 function etaText(seconds: number) {
   if (!Number.isFinite(seconds) || seconds <= 0) return ''
@@ -123,6 +140,8 @@ export function LoadingCard({ hand, draw, showDrawLoading = true, onRetry }: Loa
   const [compact, setCompact] = useState(false)
   const [phase, setPhase] = useState<'hidden' | 'loading' | 'done' | 'leaving'>('hidden')
   const sawLoading = useRef(false)
+  const alreadyNotifiedRef = useRef(readNotifiedFlag())
+  const [showCardForEpisode, setShowCardForEpisode] = useState(() => !alreadyNotifiedRef.current)
   const start = useRef<{ t: number; got: number } | null>(null)
   const [eta, setEta] = useState('')
 
@@ -132,12 +151,21 @@ export function LoadingCard({ hand, draw, showDrawLoading = true, onRetry }: Loa
 
   useEffect(() => {
     if (loading) {
-      sawLoading.current = true
+      if (!sawLoading.current) {
+        sawLoading.current = true
+        setShowCardForEpisode(!alreadyNotifiedRef.current)
+      }
       setPhase('loading')
     } else if (failed) {
       setPhase('hidden')
     } else if (allReady && sawLoading.current) {
-      setPhase((prev) => (prev === 'loading' ? 'done' : prev))
+      if (!alreadyNotifiedRef.current) {
+        alreadyNotifiedRef.current = true
+        writeNotifiedFlag()
+        setPhase((prev) => (prev === 'loading' ? 'done' : prev))
+      } else {
+        setPhase((prev) => (prev === 'loading' ? 'leaving' : prev))
+      }
     }
   }, [loading, failed, allReady])
 
@@ -211,130 +239,155 @@ export function LoadingCard({ hand, draw, showDrawLoading = true, onRetry }: Loa
   const iconPhase = isDone ? 'done' : 'loading'
   const displayPct = isDone ? 100 : pct
 
+  const edgeBar = (
+    <div
+      className="lc-edge-bar"
+      data-indeterminate={!isDone && total === 0 ? 'true' : undefined}
+      data-leaving={phase === 'leaving' ? 'true' : undefined}
+      role="progressbar"
+      aria-label="Pen modules download progress"
+      aria-valuemin={0}
+      aria-valuemax={100}
+      aria-valuenow={displayPct}
+    >
+      <i style={total > 0 || isDone ? { transform: `scaleX(${displayPct / 100})` } : undefined} />
+    </div>
+  )
+
+  if (!showCardForEpisode) {
+    return edgeBar
+  }
+
   if (compact) {
     return (
-      <aside className="lc-dock" aria-label="Model download status">
-        <button
-          type="button"
-          className="lc-card lc-pill"
-          data-compact="true"
-          data-phase={iconPhase}
-          data-leaving={phase === 'leaving' ? 'true' : undefined}
-          onClick={() => setCompact(false)}
-          aria-expanded="false"
-          aria-label="Expand model download details"
-        >
-          <DownloadPageIcon progress={displayPct} phase={iconPhase} />
-          <span className="lc-pill-label">
-            {isDone ? (
-              'Models ready'
-            ) : (
-              <span className="lc-shimmer" data-text="Downloading models">
-                Downloading models
-              </span>
-            )}
-          </span>
-          <RollingPercent value={displayPct} />
-          <ChevronUp size={14} className="lc-chev" aria-hidden="true" />
-          <span className="lc-pill-bar" aria-hidden="true">
-            <i style={{ transform: `scaleX(${displayPct / 100})` }} />
-          </span>
-        </button>
-      </aside>
+      <>
+        {edgeBar}
+        <aside className="lc-dock" aria-label="Model download status">
+          <button
+            type="button"
+            className="lc-card lc-pill"
+            data-compact="true"
+            data-phase={iconPhase}
+            data-leaving={phase === 'leaving' ? 'true' : undefined}
+            onClick={() => setCompact(false)}
+            aria-expanded="false"
+            aria-label="Expand model download details"
+          >
+            <DownloadPageIcon progress={displayPct} phase={iconPhase} />
+            <span className="lc-pill-label">
+              {isDone ? (
+                'Modules ready'
+              ) : (
+                <span className="lc-shimmer" data-text="Downloading modules">
+                  Downloading modules
+                </span>
+              )}
+            </span>
+            <RollingPercent value={displayPct} />
+            <ChevronUp size={14} className="lc-chev" aria-hidden="true" />
+            <span className="lc-pill-bar" aria-hidden="true">
+              <i style={{ transform: `scaleX(${displayPct / 100})` }} />
+            </span>
+          </button>
+        </aside>
+      </>
     )
   }
 
   return (
-    <aside className="lc-dock" aria-label="Model download status">
-      <section
-        className="lc-card"
-        data-phase={iconPhase}
-        data-leaving={phase === 'leaving' ? 'true' : undefined}
-        aria-labelledby="lc-title"
-        aria-busy={!isDone}
-      >
-        <div className="lc-head">
-          <DownloadPageIcon progress={displayPct} phase={iconPhase} />
-          <div className="lc-head-copy">
-            <h2 id="lc-title" className="lc-title">
-              {isDone ? (
-                'Models ready'
-              ) : (
-                <span className="lc-shimmer" data-text="Downloading pen models">
-                  Downloading pen models
-                </span>
-              )}
-            </h2>
-            <p className="lc-sub">
-              {isDone ? 'Cached in your browser for offline use' : 'One-time download · type while it loads'}
-            </p>
-          </div>
-          <button
-            type="button"
-            className="lc-toggle"
-            onClick={() => setCompact(true)}
-            aria-expanded="true"
-            aria-label="Minimize download status"
-            title="Minimize"
-          >
-            <ChevronDown size={15} aria-hidden="true" />
-          </button>
-        </div>
-
-        <div className="lc-progress">
-          <div className="lc-progress-row">
-            <RollingPercent value={displayPct} />
-            <span className="dlg-num">
-              {total > 0 ? (
-                <>
-                  {mb(isDone ? total : got)} / {mb(total)} MB{eta && !isDone ? ` · ${eta}` : ''}
-                </>
-              ) : (
-                'Connecting…'
-              )}
-            </span>
-          </div>
-          <div
-            className="dlg-bar lc-bar"
-            data-indeterminate={!isDone && total === 0 ? 'true' : undefined}
-            role="progressbar"
-            aria-label="Model download"
-            aria-valuemin={0}
-            aria-valuemax={100}
-            aria-valuenow={displayPct}
-          >
-            <i style={total > 0 || isDone ? { transform: `scaleX(${displayPct / 100})` } : undefined} />
-          </div>
-        </div>
-
-        <ul className="lc-rows">
-          {rows.map(({ key, name, state }) => {
-            const done = state.status === 'ready' || isDone
-            return (
-              <li key={key} className="lc-row" data-state={done ? 'done' : 'loading'}>
-                {done ? (
-                  <span className="lc-done" aria-hidden="true">
-                    <Check size={11} strokeWidth={3} />
-                  </span>
+    <>
+      {edgeBar}
+      <aside className="lc-dock" aria-label="Model download status">
+        <section
+          className="lc-card"
+          data-phase={iconPhase}
+          data-leaving={phase === 'leaving' ? 'true' : undefined}
+          aria-labelledby="lc-title"
+          aria-busy={!isDone}
+        >
+          <div className="lc-head">
+            <DownloadPageIcon progress={displayPct} phase={iconPhase} />
+            <div className="lc-head-copy">
+              <h2 id="lc-title" className="lc-title">
+                {isDone ? (
+                  'Modules ready'
                 ) : (
-                  <LoaderCircle size={17} className="lc-spin" aria-hidden="true" />
+                  <span className="lc-shimmer" data-text="Downloading pen modules">
+                    Downloading pen modules
+                  </span>
                 )}
-                <span className="lc-row-name">
-                  {name}
-                  <span className="dlg-sr">{done ? ', ready' : ', downloading'}</span>
-                </span>
-                <span className="lc-row-size dlg-num">
-                  {state.totalBytes > 0
-                    ? done
-                      ? `${mb(state.totalBytes)} MB`
-                      : `${mb(state.gotBytes)} / ${mb(state.totalBytes)} MB`
-                    : 'Waiting'}
-                </span>
-              </li>
-            )
-          })}
-        </ul>
-      </section>
-    </aside>
+              </h2>
+              <p className="lc-sub">
+                {isDone ? 'Cached in your browser for offline use' : 'One-time download · type while it loads'}
+              </p>
+            </div>
+            <button
+              type="button"
+              className="lc-toggle"
+              onClick={() => setCompact(true)}
+              aria-expanded="true"
+              aria-label="Minimize download status"
+              title="Minimize"
+            >
+              <ChevronDown size={15} aria-hidden="true" />
+            </button>
+          </div>
+
+          <div className="lc-progress">
+            <div className="lc-progress-row">
+              <RollingPercent value={displayPct} />
+              <span className="dlg-num">
+                {total > 0 ? (
+                  <>
+                    {mb(isDone ? total : got)} / {mb(total)} MB{eta && !isDone ? ` · ${eta}` : ''}
+                  </>
+                ) : (
+                  'Connecting…'
+                )}
+              </span>
+            </div>
+            <div
+              className="dlg-bar lc-bar"
+              data-indeterminate={!isDone && total === 0 ? 'true' : undefined}
+              role="progressbar"
+              aria-label="Model download"
+              aria-valuemin={0}
+              aria-valuemax={100}
+              aria-valuenow={displayPct}
+            >
+              <i style={total > 0 || isDone ? { transform: `scaleX(${displayPct / 100})` } : undefined} />
+            </div>
+          </div>
+
+          <ul className="lc-rows">
+            {rows.map(({ key, name, state }) => {
+              const done = state.status === 'ready' || isDone
+              return (
+                <li key={key} className="lc-row" data-state={done ? 'done' : 'loading'}>
+                  {done ? (
+                    <span className="lc-done" aria-hidden="true">
+                      <Check size={11} strokeWidth={3} />
+                    </span>
+                  ) : (
+                    <LoaderCircle size={17} className="lc-spin" aria-hidden="true" />
+                  )}
+                  <span className="lc-row-name">
+                    {name}
+                    <span className="dlg-sr">{done ? ', ready' : ', downloading'}</span>
+                  </span>
+                  <span className="lc-row-size dlg-num">
+                    {state.totalBytes > 0
+                      ? done
+                        ? `${mb(state.totalBytes)} MB`
+                        : `${mb(state.gotBytes)} / ${mb(state.totalBytes)} MB`
+                      : 'Waiting'}
+                  </span>
+                </li>
+              )
+            })}
+          </ul>
+        </section>
+      </aside>
+    </>
   )
 }

@@ -1,5 +1,22 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react'
-import { Check, Dices, FilePlus2, Plus, RotateCw, Search, Sparkles, Trash2, Upload, X } from 'lucide-react'
+import {
+  Cake,
+  Cat,
+  Check,
+  Coffee,
+  Dices,
+  FilePlus2,
+  Flower2,
+  Heart,
+  Moon,
+  Plus,
+  RotateCw,
+  Sailboat,
+  Sparkles,
+  Trash2,
+  Upload,
+  X,
+} from 'lucide-react'
 import { DRAWING_IDEAS, DRAWING_STYLE_INFO, FEATURED_WRITERS, INK_PRESETS, TEMPLATE_LIST } from '../data/templates'
 import { spans } from '../engine/drawEngine'
 import type { CustomPaper, DrawingBlock, HandwritingBlock, ModelState, PaperTemplateId, PenType } from '../types/letter'
@@ -84,19 +101,10 @@ export function HandPanel({
   onNewTake: () => void
   onApplyToAll?: () => void
 }) {
-  const [query, setQuery] = useState('')
-  const [tab, setTab] = useState<'featured' | 'all'>('featured')
-
   const featured = useMemo(() => {
     const matched = FEATURED_WRITERS.filter((w) => handState.writers.length === 0 || handState.writers.includes(w.id))
     return matched.length > 1 ? matched : handState.writers.slice(0, 12).map((id) => ({ id, label: id }))
   }, [handState.writers])
-
-  const searched = useMemo(() => {
-    const q = query.trim().toLowerCase()
-    const list = handState.writers.length ? handState.writers : FEATURED_WRITERS.map((w) => w.id)
-    return (q ? list.filter((w) => w.toLowerCase().includes(q)) : list).slice(0, 80)
-  }, [handState.writers, query])
 
   return (
     <Panel.Section
@@ -106,7 +114,9 @@ export function HandPanel({
           type="button"
           className="ri-text-btn"
           onClick={() => {
-            const pool = handState.writers.length ? handState.writers : FEATURED_WRITERS.map((w) => w.id)
+            const ids = featured.map((w) => w.id)
+            const others = ids.filter((id) => id !== hand.writer)
+            const pool = others.length ? others : ids
             onChange({ writer: pool[Math.floor(Math.random() * pool.length)] }, true)
           }}
         >
@@ -115,64 +125,25 @@ export function HandPanel({
         </button>
       }
     >
-      <ChipTrack
-        label="Style list"
-        className="ri-full-track"
-        value={tab}
-        options={[
-          { value: 'featured', label: 'Featured' },
-          { value: 'all', label: `All (${handState.writers.length ? handState.writers.length.toLocaleString() : '1,192'})` },
-        ]}
-        onChange={setTab}
-      />
-
-      {tab === 'featured' ? (
-        <div className="ri-styles" role="group" aria-label="Handwriting styles">
-          {featured.map((w) => {
-            const [name, desc] = w.label.split(' — ')
-            return (
-              <button
-                key={w.id}
-                type="button"
-                className="ri-style"
-                aria-pressed={hand.writer === w.id}
-                onClick={() => onChange({ writer: w.id }, true)}
-              >
-                <span className="ri-style-sample" style={{ color: inkColor }}>
-                  {name}
-                </span>
-                {desc && <span className="ri-style-name">{desc}</span>}
-              </button>
-            )
-          })}
-        </div>
-      ) : (
-        <>
-          <div className="ri-search">
-            <Search size={13} aria-hidden="true" />
-            <input
-              type="text"
-              aria-label="Search writer ID"
-              value={query}
-              placeholder="Search writer ID (sam, iam_042…)"
-              onChange={(e) => setQuery(e.target.value)}
-            />
-          </div>
-          <select
-            className="ri-select ri-writer-list"
-            size={6}
-            value={hand.writer}
-            onChange={(e) => onChange({ writer: e.target.value }, true)}
-            aria-label="Choose handwriting style"
-          >
-            {searched.map((w) => (
-              <option key={w} value={w}>
-                {FEATURED_WRITERS.find((f) => f.id === w)?.label ?? w}
-              </option>
-            ))}
-          </select>
-        </>
-      )}
+      <div className="ri-styles" role="group" aria-label="Handwriting styles">
+        {featured.map((w) => {
+          const [name, desc] = w.label.split(' — ')
+          return (
+            <button
+              key={w.id}
+              type="button"
+              className="ri-style"
+              aria-pressed={hand.writer === w.id}
+              onClick={() => onChange({ writer: w.id }, true)}
+            >
+              <span className="ri-style-sample" style={{ color: inkColor }}>
+                {name}
+              </span>
+              {desc && <span className="ri-style-name">{desc}</span>}
+            </button>
+          )
+        })}
+      </div>
 
       <Slider
         label="Letter size"
@@ -447,55 +418,83 @@ export function DoodlePanel({
     </>
   )
 
+const QUICK_DOODLE_PICKS = [
+  { prompt: 'a coffee cup', label: 'Coffee cup', icon: Coffee },
+  { prompt: 'a cat', label: 'Cat', icon: Cat },
+  { prompt: 'a heart', label: 'Heart', icon: Heart },
+  { prompt: 'a sunflower', label: 'Sunflower', icon: Flower2 },
+  { prompt: 'a sailboat', label: 'Sailboat', icon: Sailboat },
+  { prompt: 'a crescent moon', label: 'Moon', icon: Moon },
+  { prompt: 'a birthday cake', label: 'Cake', icon: Cake },
+  { prompt: 'a shooting star', label: 'Star', icon: Sparkles },
+] as const
+
   if (!block) {
     const add = (prompt: string) => {
       const p = prompt.trim()
-      if (p) onAdd(p)
+      if (!p) return
+      onAdd(p)
+      setDraft('')
     }
     return (
-      <Panel.Section title="Add a doodle" aside={`Goes on ${pageLabel}`}>
+      <Panel.Section title="Add a doodle" aside={<span className="dd-badge">Spawns on {pageLabel}</span>}>
         {status}
         <form
-          className="ri-prompt"
+          className="dd-composer"
           onSubmit={(e) => {
             e.preventDefault()
             add(draft)
           }}
         >
-          <input
-            type="text"
-            aria-label="What to draw"
-            value={draft}
-            maxLength={80}
-            placeholder="a rose, a sailboat, a cat…"
-            onChange={(e) => setDraft(e.target.value)}
-          />
-          <Button type="submit" tone="dark" icon={<Plus size={13} />} disabled={!draft.trim()}>
-            Add
-          </Button>
+          <div className="dd-input-row">
+            <Sparkles size={15} className="dd-input-icon" aria-hidden="true" />
+            <input
+              type="text"
+              aria-label="What to draw"
+              value={draft}
+              maxLength={80}
+              placeholder="a cat, a rose, a sailboat…"
+              onChange={(e) => setDraft(e.target.value)}
+            />
+            <Button type="submit" tone="primary" size="sm" icon={<Plus size={13} />} disabled={!draft.trim()}>
+              Draw
+            </Button>
+          </div>
         </form>
-        <div className="ri-ideas">
-          {DRAWING_IDEAS.slice(0, 6).map((idea) => (
-            <button key={idea} type="button" className="ri-idea" onClick={() => add(idea)}>
-              {idea}
+
+        <div className="dd-picks-wrap">
+          <div className="dd-picks-head">
+            <span>Quick picks</span>
+            <button
+              type="button"
+              className="ri-text-btn"
+              onClick={() => add(DRAWING_IDEAS[Math.floor(Math.random() * DRAWING_IDEAS.length)])}
+            >
+              <Dices size={13} aria-hidden="true" />
+              Surprise me
             </button>
-          ))}
-          <button
-            type="button"
-            className="ri-idea"
-            onClick={() => add(DRAWING_IDEAS[Math.floor(Math.random() * DRAWING_IDEAS.length)])}
-          >
-            <Sparkles size={12} aria-hidden="true" />
-            Surprise me
-          </button>
+          </div>
+          <div className="dd-picks">
+            {QUICK_DOODLE_PICKS.map((item) => {
+              const Icon = item.icon
+              return (
+                <button key={item.prompt} type="button" className="dd-pick" onClick={() => add(item.prompt)}>
+                  <span className="dd-pick-icon" aria-hidden="true">
+                    <Icon size={14} strokeWidth={2} />
+                  </span>
+                  <span className="dd-pick-label">{item.label}</span>
+                </button>
+              )
+            })}
+          </div>
         </div>
-        <p className="ri-muted">Drag it anywhere on the pages once it appears.</p>
+        <p className="ri-muted">Sketches 4 ink options in the middle of your page — drag or resize anytime.</p>
       </Panel.Section>
     )
   }
 
   return (
-    <Panel.Section title="Doodle" aside="4 drawings">
+    <Panel.Section title="Doodle" aside="Pick 1 of 4">
       {status}
       <form
         className="ri-prompt"
@@ -535,6 +534,9 @@ export function DoodlePanel({
               disabled={!paths.length}
               onClick={() => onSelectDrawingCandidate(block.id, idx)}
             >
+              <span className="ri-tile-num" aria-hidden="true">
+                {idx + 1}
+              </span>
               {paths.length > 0 ? (
                 <svg viewBox="-0.62 -0.62 1.24 1.24" aria-hidden="true">
                   <g fill="none" style={{ stroke: block.inkColor }} strokeWidth={0.022} strokeLinecap="round" strokeLinejoin="round">
@@ -613,8 +615,8 @@ export function TextNotePanel({
 }) {
   const [draft, setDraft] = useState('')
   const writers = useMemo(() => {
-    const base = handState.writers.length ? handState.writers : FEATURED_WRITERS.map((w) => w.id)
-    return Array.from(new Set([...FEATURED_WRITERS.map((w) => w.id).filter((id) => base.includes(id)), ...base])).slice(0, 80)
+    const curated = FEATURED_WRITERS.filter((w) => handState.writers.length === 0 || handState.writers.includes(w.id)).map((w) => w.id)
+    return curated.length ? curated : FEATURED_WRITERS.map((w) => w.id)
   }, [handState.writers])
 
   if (!block) {

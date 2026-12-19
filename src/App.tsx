@@ -5,6 +5,7 @@ import {
   ChevronLeft,
   ChevronRight,
   Copy,
+  Dices,
   Eraser,
   ImagePlus,
   PenLine,
@@ -31,7 +32,7 @@ import { ChipTrack } from './components/ui/Chip'
 import { Popover } from './components/ui/Popover'
 import { ToastStack, toast } from './components/ui/Toast'
 import { ToolButton } from './components/ui/ToolButton'
-import { DRAWING_IDEAS, INK_PRESETS, PAPER_TEMPLATES, SAMPLE_LETTER, createDoodleBlock, nextBlockId } from './data/templates'
+import { DRAWING_IDEAS, FEATURED_WRITERS, INK_PRESETS, PAPER_TEMPLATES, SAMPLE_LETTER, createDoodleBlock, nextBlockId } from './data/templates'
 import { penEngine, type EngineSnapshot } from './engine/engineClient'
 import type {
   CustomPaper,
@@ -57,7 +58,7 @@ import {
   textFromBlocks,
   type LetterStyle,
 } from './utils/letterText'
-import { pageAt, pageMargins, pageTop, paginate } from './utils/paginate'
+import { pageAt, pageTop, paginate } from './utils/paginate'
 import { clonePageSnapshot, rebuildFromPages, snapshotPages, type PageSnapshot } from './utils/pageOps'
 import {
   decodeLetterFromHash,
@@ -162,6 +163,7 @@ function App() {
     new URLSearchParams(window.location.search).get('mode') === 'doodle' ? 'doodle' : 'write'
   )
   const [historyTick, setHistoryTick] = useState(0)
+  const [diceTick, setDiceTick] = useState(0)
   const [openPanel, setOpenPanel] = useState<PanelId | null>(() =>
     new URLSearchParams(window.location.search).get('paper') === 'upload' ? 'paper' : null
   )
@@ -538,6 +540,16 @@ function App() {
     toast('Applied style to all text')
   }
 
+  const handleRandomizeHand = () => {
+    const avail = FEATURED_WRITERS.filter((w) => engine.hand.writers.length === 0 || engine.hand.writers.includes(w.id))
+    const pool = (avail.length > 1 ? avail : FEATURED_WRITERS).map((w) => w.id)
+    const others = pool.filter((id) => id !== pillHand.writer)
+    const pickPool = others.length ? others : pool
+    const nextWriter = pickPool[Math.floor(Math.random() * pickPool.length)]
+    setDiceTick((t) => t + 1)
+    handleHandChange({ writer: nextWriter }, true)
+  }
+
   const handleNewTake = () => {
     pushHistory()
     if (selectedFloatingNote) {
@@ -667,45 +679,42 @@ function App() {
     reflowBoxesForTemplate(prevTpl, nextTpl, false)
   }
 
-  /** A free spot for a new doodle or floating text box on page k: away from written lines and other overlays. */
-  const findDoodleSpot = (k: number, tpl: PaperTemplate) => {
-    const m = pageMargins(tpl, hand.scale)
+  /** Spawn new overlays (doodles, floating text notes, images) in the middle of page k, cascading slightly if occupied. */
+  const findCenterSpot = (k: number, tpl: PaperTemplate, itemW: number, itemH: number) => {
     const top = pageTop(k, tpl)
-    const boxes = [
-      ...pages.lines.filter((l) => l.page === k).map((l) => ({ x1: l.x, y1: top + l.y, x2: l.x + l.w, y2: top + l.y + 40 })),
-      ...blocks.flatMap((b) =>
-        b.kind === 'drawing' || b.kind === 'image'
-          ? [{ x1: b.x, y1: b.y, x2: b.x + b.width, y2: b.y + b.height }]
-          : b.kind === 'handwriting' && b.floating
-            ? [{ x1: b.x, y1: b.y, x2: b.x + (b.width || 280), y2: b.y + 96 }]
-            : []
-      ),
-    ]
-    const right = tpl.width - m.right - DOODLE
-    const xs = [right, m.left, Math.round((m.left + right) / 2)]
-    const bottom = tpl.height - m.bottom - DOODLE
-    const ys = [bottom, Math.round((m.top + bottom) / 2), m.top]
-    let best = { x: xs[0], y: top + ys[0] }
-    let bestOverlap = Infinity
-    for (const y of ys)
-      for (const x of xs) {
-        let overlap = 0
-        for (const bx of boxes) {
-          overlap +=
-            Math.max(0, Math.min(x + DOODLE, bx.x2) - Math.max(x, bx.x1)) * Math.max(0, Math.min(top + y + DOODLE, bx.y2) - Math.max(top + y, bx.y1))
-        }
-        if (overlap < bestOverlap) {
-          bestOverlap = overlap
-          best = { x, y: top + y }
-        }
-        if (overlap === 0) return best
+    const cx = Math.round((tpl.width - itemW) / 2)
+    const cy = Math.round(top + (tpl.height - itemH) / 2)
+    const minX = 16
+    const maxX = Math.max(minX, tpl.width - itemW - 16)
+    const minY = top + 16
+    const maxY = Math.max(minY, top + tpl.height - itemH - 16)
+    const existing: Array<{ x: number; y: number }> = []
+    for (const b of blocks) {
+      if ((b.kind === 'drawing' || b.kind === 'image' || (b.kind === 'handwriting' && b.floating)) && pageAt(b.y + 40, tpl) === k) {
+        existing.push({ x: b.x, y: b.y })
       }
-    return best
+    }
+    const offsets = [
+      [0, 0],
+      [24, 24],
+      [-24, -24],
+      [24, -24],
+      [-24, 24],
+      [48, 48],
+      [-48, -48],
+    ]
+    for (const [dx, dy] of offsets) {
+      const x = Math.round(Math.max(minX, Math.min(maxX, cx + dx)))
+      const y = Math.round(Math.max(minY, Math.min(maxY, cy + dy)))
+      const crowded = existing.some((b) => Math.abs(b.x - x) < 16 && Math.abs(b.y - y) < 16)
+      if (!crowded) return { x, y }
+    }
+    return { x: Math.round(Math.max(minX, Math.min(maxX, cx))), y: Math.round(Math.max(minY, Math.min(maxY, cy))) }
   }
 
   const addDoodle = (prompt: string, at?: { x: number; y: number }) => {
     pushHistory()
-    const spot = at ?? findDoodleSpot(page, template)
+    const spot = at ?? findCenterSpot(page, template, DOODLE, DOODLE)
     const block: DrawingBlock = { ...createDoodleBlock(spot.x, spot.y, prompt, activeInk, DOODLE), penType: activePenType }
     setBlocks((prev) => [...prev, block])
     setSelectedBlockId(block.id)
@@ -722,7 +731,7 @@ function App() {
 
   const addTextNote = (noteText: string, at?: { x: number; y: number }) => {
     pushHistory()
-    const spot = at ?? findDoodleSpot(page, template)
+    const spot = at ?? findCenterSpot(page, template, 280, 96)
     const block: HandwritingBlock = {
       id: nextBlockId('note'),
       kind: 'handwriting',
@@ -839,7 +848,7 @@ function App() {
       const scale = Math.min(1, maxSide / Math.max(img.width, img.height))
       const width = Math.max(80, Math.round(img.width * scale))
       const height = Math.max(80, Math.round(img.height * scale))
-      const rawSpot = at ?? findDoodleSpot(page, template)
+      const rawSpot = at ?? findCenterSpot(page, template, width, height)
       const targetPage = at ? pageAt(at.y + height / 2, template) : page
       const top = pageTop(targetPage, template)
       const x = Math.round(Math.max(16, Math.min(template.width - width - 16, rawSpot.x)))
@@ -1756,6 +1765,15 @@ function App() {
 
             <section className="ed-preview" aria-label="Handwritten preview">
               <div className="ed-settings" role="toolbar" aria-label="Letter style">
+                <button
+                  type="button"
+                  className="ed-pill ed-pill-dice"
+                  onClick={handleRandomizeHand}
+                  title="Randomize handwriting style"
+                  aria-label="Randomize handwriting style"
+                >
+                  <Dices key={diceTick} size={15} className={diceTick ? 'ed-dice-spin' : undefined} aria-hidden="true" />
+                </button>
                 <Popover label="Handwriting style" {...panelProps('hand')} className="ed-popover" triggerClassName="ed-pill" trigger={pill('Hand', writerName(pillHand.writer))}>
                   <HandPanel
                     hand={pillHand}

@@ -159,6 +159,10 @@
     height: 44px;
   }
 
+  .ed-pill-dice {
+    width: 44px;
+  }
+
   .ed-popover {
     width: calc(100vw - 16px);
   }

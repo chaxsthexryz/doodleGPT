@@ -509,6 +509,32 @@
   background: var(--color-panel);
 }
 
+.ed-pill-dice {
+  width: 32px;
+  padding: 0;
+  justify-content: center;
+  color: var(--color-ink);
+}
+
+.ed-dice-spin {
+  animation: ed-dice-spin 300ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+@keyframes ed-dice-spin {
+  from {
+    transform: rotate(-160deg) scale(0.86);
+  }
+  to {
+    transform: rotate(0deg) scale(1);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ed-dice-spin {
+    animation: none;
+  }
+}
+
 .ed-pill[aria-expanded='true'] {
   border-color: var(--color-primary);
   background: var(--color-primary-soft);
