@@ -12,14 +12,14 @@
     <title>Calligraphy &amp; Wet Ink Studio | Free Online | tackii</title>
     <meta
       name="description"
-      content="Create realistic calligraphy and transparent handwritten signatures with WebGL2 fountain pen, ink pooling, sheen, and paper fiber physics in browser."
+      content="Write and draw realistic fountain pen calligraphy with WebGL2 liquid ink pooling, metallic sheen, flex nibs, and textured paper fibers free in browser."
     />
     <link rel="canonical" href="https://tackii.com/wet-ink/" />
     <meta property="og:site_name" content="tackii" />
     <meta property="og:title" content="Calligraphy &amp; Wet Ink Studio | Free Online | tackii" />
     <meta
       property="og:description"
-      content="Create realistic calligraphy and transparent handwritten signatures with WebGL2 fountain pen, ink pooling, sheen, and paper fiber physics in browser."
+      content="Write and draw realistic fountain pen calligraphy with WebGL2 liquid ink pooling, metallic sheen, flex nibs, and textured paper fibers free in browser."
     />
     <meta property="og:type" content="website" />
     <meta property="og:url" content="https://tackii.com/wet-ink/" />
@@ -30,19 +30,73 @@
     <meta name="twitter:title" content="Calligraphy &amp; Wet Ink Studio | Free Online | tackii" />
     <meta
       name="twitter:description"
-      content="Create realistic calligraphy and transparent handwritten signatures with WebGL2 fountain pen, ink pooling, sheen, and paper fiber physics in browser."
+      content="Write and draw realistic fountain pen calligraphy with WebGL2 liquid ink pooling, metallic sheen, flex nibs, and textured paper fibers free in browser."
     />
     <meta name="twitter:image" content="https://tackii.com/og-cover.png" />
     <script type="application/ld+json">
       {
         "@context": "https://schema.org",
-        "@type": "SoftwareApplication",
-        "name": "tackii Wet Ink Pen & Signature Studio",
-        "applicationCategory": "DesignApplication",
-        "operatingSystem": "Web browser",
-        "url": "https://tackii.com/wet-ink/",
-        "offers": { "@type": "Offer", "price": "0", "priceCurrency": "USD" },
-        "description": "Free WebGL2 wet ink physics studio and transparent handwritten signature generator."
+        "@graph": [
+          {
+            "@type": "WebApplication",
+            "name": "tackii Calligraphy & Wet Ink Studio",
+            "applicationCategory": "DesignApplication",
+            "operatingSystem": "Any",
+            "url": "https://tackii.com/wet-ink/",
+            "publisher": { "@id": "https://tackii.com/#organization" },
+            "offers": { "@type": "Offer", "price": "0", "priceCurrency": "USD" },
+            "description": "Free WebGL2 calligraphy and wet ink studio with fountain pen flex nibs, metallic sheen inks, edge pooling, and textured paper fibers running in browser."
+          },
+          {
+            "@type": "BreadcrumbList",
+            "itemListElement": [
+              { "@type": "ListItem", "position": 1, "name": "Home", "item": "https://tackii.com/" },
+              {
+                "@type": "ListItem",
+                "position": 2,
+                "name": "Calligraphy & Wet Ink Studio",
+                "item": "https://tackii.com/wet-ink/"
+              }
+            ]
+          },
+          {
+            "@type": "FAQPage",
+            "mainEntity": [
+              {
+                "@type": "Question",
+                "name": "Does the calligraphy and wet ink studio upload my writing?",
+                "acceptedAnswer": {
+                  "@type": "Answer",
+                  "text": "No. Both the handwriting stroke model and the WebGL2 ink simulation execute locally in your browser tab. Nothing you type or draw is sent to a server."
+                }
+              },
+              {
+                "@type": "Question",
+                "name": "What pens, inks, and paper textures are included?",
+                "acceptedAnswer": {
+                  "@type": "Answer",
+                  "text": "You can switch between fountain pens, flex nibs, rollerballs, metallic sheen inks (such as Teal, red sheen and Flex nib, iron gall), white gel ink, highlighters, and five textured paper surfaces including Cream office, Smooth notebook, Antique laid, Washi, and Navy."
+                }
+              },
+              {
+                "@type": "Question",
+                "name": "Can I export calligraphy as a transparent PNG or SVG?",
+                "acceptedAnswer": {
+                  "@type": "Answer",
+                  "text": "Yes. Export your calligraphy sheet with paper texture, download an alpha-channel transparent PNG with paper stripped out, or export crisp scalable vector SVG stroke paths."
+                }
+              },
+              {
+                "@type": "Question",
+                "name": "What is the difference between Wet Ink, Signature Generator, and Text to Handwriting?",
+                "acceptedAnswer": {
+                  "@type": "Answer",
+                  "text": "Text to Handwriting is built for multi-page letters, custom PDF worksheets, and Cricut single-line SVGs. Handwritten Signature Generator focuses on cropped transparent PNG signatures for PDFs and docs. Calligraphy & Wet Ink Studio focuses on expressive fountain pen calligraphy with real-time liquid ink sheen and textured paper fibers."
+                }
+              }
+            ]
+          }
+        ]
       }
     </script>
     <link rel="preconnect" href="https://fonts.googleapis.com" />
@@ -63,11 +117,11 @@
       <div id="wet-ink-root">
         <section class="pg-hero hub-hero">
           <div class="pg-hero-in">
-            <p class="pg-eyebrow">Wet Ink &amp; Signature Studio</p>
-            <h1 class="pg-title">Real-time wet ink, fountain pens &amp; paper physics</h1>
+            <p class="pg-eyebrow">Calligraphy &amp; Wet Ink Studio</p>
+            <h1 class="pg-title">Write with real calligraphy &amp; wet ink</h1>
             <p class="pg-lede">
-              Type a signature or draw directly onto simulated paper with fountain pens, rollerballs, gel inks, and
-              highlighters. Watch ink pool, rim, feather along fibers, and export as a transparent signature PNG or SVG.
+              Type calligraphy or draw freehand with live fountain pen flow, flex nibs, sheen inks, edge rimming, and
+              textured paper fibers. Export crisp PNGs or vector SVGs free in your browser.
             </p>
           </div>
         </section>
@@ -83,46 +137,62 @@
             creating natural haloing, subtle sheen, and organic color mixing right in your browser.
           </p>
 
-          <h2>Make a transparent handwritten signature PNG</h2>
+          <h2>Create fountain pen calligraphy in three steps</h2>
           <ol>
             <li>
-              <strong>Choose Type or Freehand:</strong> Enter your name and try expressive hands like
-              <em>Flowing Signature</em> or <em>Slanted Script</em>, or switch to <strong>Freehand Draw</strong> to sign
-              with your mouse, trackpad, or stylus.
+              <strong>Type calligraphy or draw freehand:</strong> Enter quotes, titles, or names using expressive script
+              hands, or switch to <strong>Freehand Draw</strong> to write with your mouse, trackpad, or stylus.
             </li>
             <li>
-              <strong>Pick a pen and paper:</strong> Choose <em>Flex nib, iron gall</em> or <em>Blue-black</em> on
-              <em>Smooth notebook</em> for sharp document signatures, or <em>Gel, white</em> on <em>Navy</em> for dark
-              presentations.
+              <strong>Choose a nib, ink sheen, and paper grain:</strong> Try <em>Flex nib, iron gall</em>,
+              <em>Teal, red sheen</em>, or <em>Gel, white</em> across textured <em>Cream office</em>,
+              <em>Smooth notebook</em>, <em>Antique laid</em>, <em>Washi</em>, or <em>Navy</em> sheets.
             </li>
             <li>
-              <strong>Export:</strong> Click <strong>Transparent Signature PNG</strong> to strip away the paper background
-              cleanly and download an auto-cropped PNG you can paste onto PDFs, slides, and email footers, or jump right
-              into the dedicated <a href="/signature-generator/">Signature Generator</a> preset.
+              <strong>Export PNG or vector SVG:</strong> Save a high-resolution sheet on paper, strip the background as a
+              transparent PNG for slides and cards, or download scalable vector SVG strokes. Looking specifically for a
+              cropped PDF or email signature? Open our dedicated
+              <a href="/signature-generator/">Handwritten Signature Generator</a>.
             </li>
           </ol>
 
           <p style="margin-top: 16px; color: var(--color-muted); font-size: 13px">
-            <strong>Responsible use note:</strong> Handwritten signatures generated in tackii are designed for personal
-            signing workflows, creative letters, design mockups, and artwork. Do not use generated writing or
-            signatures to impersonate someone else or forge official/legal documents.
+            <strong>Note:</strong> Artwork, calligraphy quotes, and lettering exported from tackii are clean for cards,
+            designs, and personal documents. Please use them responsibly.
           </p>
 
           <h2>Frequently asked questions</h2>
           <div class="faq-list">
             <details class="faq-item">
-              <summary>Are my typed signatures uploaded anywhere?</summary>
+              <summary>Does the calligraphy and wet ink studio upload my writing?</summary>
               <p>
                 No. Both the handwriting stroke model and the WebGL2 ink simulation execute locally in your browser tab.
                 Nothing you type or draw is sent to a server.
               </p>
             </details>
             <details class="faq-item">
-              <summary>What is the difference between Wet Ink and Text to Handwriting?</summary>
+              <summary>What pens, inks, and paper textures are included?</summary>
+              <p>
+                You can switch between fountain pens, flex nibs, rollerballs, metallic sheen inks (such as
+                <em>Teal, red sheen</em> and <em>Flex nib, iron gall</em>), white gel ink, highlighters, and five
+                textured paper surfaces including <em>Cream office</em>, <em>Smooth notebook</em>, <em>Antique laid</em>,
+                <em>Washi</em>, and <em>Navy</em>.
+              </p>
+            </details>
+            <details class="faq-item">
+              <summary>Can I export calligraphy as a transparent PNG or SVG?</summary>
+              <p>
+                Yes. Export your calligraphy sheet with paper texture, download an alpha-channel transparent PNG with
+                paper stripped out, or export crisp scalable vector SVG stroke paths.
+              </p>
+            </details>
+            <details class="faq-item">
+              <summary>What is the difference between Wet Ink, Signature Generator, and Text to Handwriting?</summary>
               <p>
                 <a href="/text-to-handwriting/">Text to Handwriting</a> is built for multi-page letters, custom PDF
-                backgrounds, and Cricut-ready single-line SVGs. <strong>Wet Ink</strong> focuses on close-up fluid ink
-                realism: liquid sheen, pigment rims, paper grain, and fast transparent signature PNGs.
+                worksheets, and Cricut single-line SVGs. <a href="/signature-generator/">Handwritten Signature Generator</a>
+                focuses on cropped transparent PNG signatures for PDFs and docs. <strong>Calligraphy &amp; Wet Ink Studio</strong>
+                focuses on expressive fountain pen calligraphy with real-time liquid ink sheen and textured paper fibers.
               </p>
             </details>
           </div>

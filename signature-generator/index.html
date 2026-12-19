@@ -36,52 +36,65 @@
     <script type="application/ld+json">
       {
         "@context": "https://schema.org",
-        "@type": "SoftwareApplication",
-        "name": "tackii Handwritten Signature Generator",
-        "applicationCategory": "UtilitiesApplication",
-        "operatingSystem": "Web browser",
-        "url": "https://tackii.com/signature-generator/",
-        "publisher": { "@id": "https://tackii.com/#organization" },
-        "offers": { "@type": "Offer", "price": "0", "priceCurrency": "USD" },
-        "description": "Free browser-based handwritten signature generator with fountain pen ink physics and transparent PNG and vector SVG export."
-      }
-    </script>
-    <script type="application/ld+json">
-      {
-        "@context": "https://schema.org",
-        "@type": "FAQPage",
-        "mainEntity": [
+        "@graph": [
           {
-            "@type": "Question",
-            "name": "How do I make a transparent PNG signature?",
-            "acceptedAnswer": {
-              "@type": "Answer",
-              "text": "Type your name or switch to Freehand Draw, pick a pen preset such as Flex nib, iron gall or Blue-black, and click Save Transparent Signature PNG. tackii removes the paper background and crops the PNG tightly around your ink strokes."
-            }
+            "@type": "WebApplication",
+            "name": "tackii Handwritten Signature Generator",
+            "applicationCategory": "UtilitiesApplication",
+            "operatingSystem": "Any",
+            "url": "https://tackii.com/signature-generator/",
+            "publisher": { "@id": "https://tackii.com/#organization" },
+            "offers": { "@type": "Offer", "price": "0", "priceCurrency": "USD" },
+            "description": "Free browser-based handwritten signature generator with fountain pen ink physics and transparent PNG and vector SVG export."
           },
           {
-            "@type": "Question",
-            "name": "Are my typed or drawn signatures sent to a server?",
-            "acceptedAnswer": {
-              "@type": "Answer",
-              "text": "No. Both the handwriting stroke synthesis and the WebGL2 ink rendering run locally inside your browser tab. Your name, freehand strokes, and exported files stay on your device."
-            }
+            "@type": "BreadcrumbList",
+            "itemListElement": [
+              { "@type": "ListItem", "position": 1, "name": "Home", "item": "https://tackii.com/" },
+              {
+                "@type": "ListItem",
+                "position": 2,
+                "name": "Handwritten Signature Generator",
+                "item": "https://tackii.com/signature-generator/"
+              }
+            ]
           },
           {
-            "@type": "Question",
-            "name": "Can I export my signature as a vector SVG?",
-            "acceptedAnswer": {
-              "@type": "Answer",
-              "text": "Yes. Open Download and select Vector SVG to save clean stroke paths you can scale to any resolution in design tools or documents."
-            }
-          },
-          {
-            "@type": "Question",
-            "name": "Can I type my signature or draw it by hand?",
-            "acceptedAnswer": {
-              "@type": "Answer",
-              "text": "Both modes are built into the left panel. Start with Type / Sign to preview your name across four signature presets, or switch to Freehand Draw to sign directly on the paper with a mouse, trackpad, or stylus."
-            }
+            "@type": "FAQPage",
+            "mainEntity": [
+              {
+                "@type": "Question",
+                "name": "How do I make a transparent PNG signature?",
+                "acceptedAnswer": {
+                  "@type": "Answer",
+                  "text": "Type your name or switch to Freehand Draw, pick a pen preset such as Flex nib, iron gall or Blue-black, and click Save Transparent Signature PNG. tackii strips the paper background and crops the image tightly around your strokes."
+                }
+              },
+              {
+                "@type": "Question",
+                "name": "Are my typed or drawn signatures sent to a server?",
+                "acceptedAnswer": {
+                  "@type": "Answer",
+                  "text": "No. Both the stroke synthesis and WebGL2 ink rendering execute locally inside your browser tab. Your name, freehand strokes, and exported files stay on your device."
+                }
+              },
+              {
+                "@type": "Question",
+                "name": "Can I export my signature as a vector SVG?",
+                "acceptedAnswer": {
+                  "@type": "Answer",
+                  "text": "Yes. Click Download and choose Vector SVG to export scalable paths suitable for Figma, Illustrator, and high-DPI layouts."
+                }
+              },
+              {
+                "@type": "Question",
+                "name": "Can I type my signature or draw it by hand?",
+                "acceptedAnswer": {
+                  "@type": "Answer",
+                  "text": "Both options are included in the left panel. Start with Type / Sign to test four curated styles on your own name, or switch to Freehand Draw to sign with your cursor, trackpad, or pen display."
+                }
+              }
+            ]
           }
         ]
       }

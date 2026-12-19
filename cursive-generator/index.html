@@ -36,56 +36,69 @@
     <script type="application/ld+json">
       {
         "@context": "https://schema.org",
-        "@type": "WebApplication",
-        "name": "tackii Cursive Handwriting Generator",
-        "url": "https://tackii.com/cursive-generator/",
-        "publisher": { "@id": "https://tackii.com/#organization" },
-        "applicationCategory": "UtilitiesApplication",
-        "operatingSystem": "Any",
-        "description": "Free browser-based cursive handwriting generator that renders connected pen strokes onto lined paper, stationery, or PDFs with PNG, PDF, video, and single-line SVG export.",
-        "offers": {
-          "@type": "Offer",
-          "price": "0",
-          "priceCurrency": "USD"
-        }
-      }
-    </script>
-    <script type="application/ld+json">
-      {
-        "@context": "https://schema.org",
-        "@type": "FAQPage",
-        "mainEntity": [
+        "@graph": [
           {
-            "@type": "Question",
-            "name": "How is this cursive generator different from a cursive font?",
-            "acceptedAnswer": {
-              "@type": "Answer",
-              "text": "Static cursive fonts stamp the exact same glyph every time a letter repeats. tackii synthesizes continuous pen strokes dynamically, so connecting loops, slant, and spacing shift subtly across every word."
+            "@type": "WebApplication",
+            "name": "tackii Cursive Handwriting Generator",
+            "url": "https://tackii.com/cursive-generator/",
+            "publisher": { "@id": "https://tackii.com/#organization" },
+            "applicationCategory": "UtilitiesApplication",
+            "operatingSystem": "Any",
+            "description": "Free browser-based cursive handwriting generator that renders connected pen strokes onto lined paper, stationery, or PDFs with PNG, PDF, video, and single-line SVG export.",
+            "offers": {
+              "@type": "Offer",
+              "price": "0",
+              "priceCurrency": "USD"
             }
           },
           {
-            "@type": "Question",
-            "name": "Which handwriting styles in tackii are cursive?",
-            "acceptedAnswer": {
-              "@type": "Answer",
-              "text": "Sam (Flowing Cursive), Clara (Classic Letter), Sweep (Expressive Script), Journal (Warm Semi-Cursive), and Pocket (Compact Script) all render connected cursive and script hands. Clicking the dice icon cycles cleanly among those cursive styles."
-            }
+            "@type": "BreadcrumbList",
+            "itemListElement": [
+              { "@type": "ListItem", "position": 1, "name": "Home", "item": "https://tackii.com/" },
+              {
+                "@type": "ListItem",
+                "position": 2,
+                "name": "Cursive Handwriting Generator",
+                "item": "https://tackii.com/cursive-generator/"
+              }
+            ]
           },
           {
-            "@type": "Question",
-            "name": "Can I export single-line cursive SVG for Cricut or pen plotters?",
-            "acceptedAnswer": {
-              "@type": "Answer",
-              "text": "Yes. Open Download and select SVG to export open single-line centerline polylines. Your Cricut Pen or AxiDraw draws each letter once instead of tracing hollow double outlines."
-            }
-          },
-          {
-            "@type": "Question",
-            "name": "Does my text stay private?",
-            "acceptedAnswer": {
-              "@type": "Answer",
-              "text": "Yes. Everything runs locally inside your browser tab with WebAssembly. Nothing you type or import is uploaded to a server."
-            }
+            "@type": "FAQPage",
+            "mainEntity": [
+              {
+                "@type": "Question",
+                "name": "How is this cursive generator different from a cursive font?",
+                "acceptedAnswer": {
+                  "@type": "Answer",
+                  "text": "Static cursive fonts stamp identical glyphs every time a letter repeats. tackii synthesizes continuous pen trajectories dynamically, so connecting loops, slant, and spacing shift subtly across every word."
+                }
+              },
+              {
+                "@type": "Question",
+                "name": "Which handwriting styles in tackii are cursive?",
+                "acceptedAnswer": {
+                  "@type": "Answer",
+                  "text": "Sam, Clara, Sweep, Journal, and Pocket all render connected cursive and script hands. Clicking the dice button cycles cleanly across cursive hands, or you can open the Hand menu to pick any of the 12 styles."
+                }
+              },
+              {
+                "@type": "Question",
+                "name": "Can I export single-line cursive SVG for Cricut or pen plotters?",
+                "acceptedAnswer": {
+                  "@type": "Answer",
+                  "text": "Yes. Open Download and choose SVG for true single-line centerline paths (tip: switch Paper to Blank White first if you only want the ink strokes)."
+                }
+              },
+              {
+                "@type": "Question",
+                "name": "Does my text stay private?",
+                "acceptedAnswer": {
+                  "@type": "Answer",
+                  "text": "Yes. Everything runs locally inside your browser tab with WebAssembly. Nothing you type or import is uploaded to a server."
+                }
+              }
+            ]
           }
         ]
       }
