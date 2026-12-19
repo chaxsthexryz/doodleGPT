@@ -161,7 +161,6 @@ function App() {
   const [leftMode, setLeftMode] = useState<'write' | 'doodle'>(() =>
     new URLSearchParams(window.location.search).get('mode') === 'doodle' ? 'doodle' : 'write'
   )
-  const [userRequestedDraw, setUserRequestedDraw] = useState(false)
   const [historyTick, setHistoryTick] = useState(0)
   const [openPanel, setOpenPanel] = useState<PanelId | null>(() =>
     new URLSearchParams(window.location.search).get('paper') === 'upload' ? 'paper' : null
@@ -706,7 +705,6 @@ function App() {
 
   const addDoodle = (prompt: string, at?: { x: number; y: number }) => {
     pushHistory()
-    setUserRequestedDraw(true)
     const spot = at ?? findDoodleSpot(page, template)
     const block: DrawingBlock = { ...createDoodleBlock(spot.x, spot.y, prompt, activeInk, DOODLE), penType: activePenType }
     setBlocks((prev) => [...prev, block])
@@ -1114,7 +1112,6 @@ function App() {
   const handleUpdateDrawing = (id: string, patch: Partial<DrawingBlock>, regenerate = false, liveTune = false) => {
     if (regenerate) {
       pushHistory()
-      setUserRequestedDraw(true)
     }
     let latest: DrawingBlock | null = null
     setBlocks((prev) =>
@@ -1960,7 +1957,7 @@ function App() {
       <LoadingCard
         hand={engine.hand}
         draw={engine.draw}
-        showDrawLoading={userRequestedDraw}
+        showDrawLoading={true}
       />
       <GuideSection />
       <CookieBanner />
