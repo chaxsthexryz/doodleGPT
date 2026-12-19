@@ -47,7 +47,7 @@ const FAQ: { q: string; a: string; link?: { text: string; href: string } }[] = [
   {
     q: 'Can I use what I make commercially?',
     a: 'Yes. Your letters and doodles are yours to print, sell or use in products like cards and Cricut projects. See the Terms for the details.',
-    link: { text: 'Terms', href: '/terms.html' },
+    link: { text: 'Terms', href: '/terms' },
   },
   { q: 'How do I print my handwritten pages?', a: 'Choose Download, then PDF, pick Letter, A4 or a folded card size, and print at 100% scale.' },
   { q: 'What is a doodle?', a: "Type a short idea like 'a cat with a balloon'. A small sketch model draws four options stroke by stroke in your ink; pick one and move it anywhere on the page." },
@@ -317,8 +317,9 @@ export const GuideSection = memo(function GuideSection() {
                 </li>
               </ul>
               <div className="guide-about-links">
-                <a href="/about.html">More about us &amp; contact</a>
-                <a href="/about.html#credits">Open-source credits</a>
+                <a href="/guides/">Read step-by-step guides</a>
+                <a href="/about">More about us &amp; contact</a>
+                <a href="/about#credits">Open-source credits</a>
               </div>
             </div>
           </div>

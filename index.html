@@ -20,7 +20,7 @@
     <meta property="og:type" content="website" />
     <meta property="og:url" content="https://tackii.com/" />
     <script>
-      if (location.hash.startsWith('#letter=')) location.replace('/text-to-handwriting' + location.hash);
+      if (location.hash.startsWith('#letter=')) location.replace('/text-to-handwriting/' + location.hash);
     </script>
     <script type="application/ld+json">
       {
@@ -36,7 +36,7 @@
               "@type": "ListItem",
               "position": 1,
               "name": "Text to Handwriting Converter",
-              "url": "https://tackii.com/text-to-handwriting"
+              "url": "https://tackii.com/text-to-handwriting/"
             }
           ]
         }
@@ -67,8 +67,8 @@
             device.
           </p>
           <div class="hub-actions">
-            <a class="ui-btn" data-tone="primary" data-size="md" href="/text-to-handwriting">Open Text to Handwriting</a>
-            <a class="ui-btn" data-tone="ghost" data-size="md" href="#tools">Browse tools</a>
+            <a class="ui-btn" data-tone="primary" data-size="md" href="/text-to-handwriting/">Open Text to Handwriting</a>
+            <a class="ui-btn" data-tone="ghost" data-size="md" href="/guides/">Read guides</a>
           </div>
         </div>
       </section>
@@ -78,7 +78,7 @@
         <p class="pg-section-lede">Pick a workflow to launch straight in your browser — nothing is uploaded to a server.</p>
 
         <div class="hub-grid">
-          <a class="hub-card" href="/text-to-handwriting">
+          <a class="hub-card" href="/text-to-handwriting/">
             <div class="hub-card-top">
               <span class="hub-card-icon" aria-hidden="true">
                 <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20h9" /><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z" /></svg>
@@ -93,7 +93,7 @@
             <span class="hub-card-cta">Open converter →</span>
           </a>
 
-          <a class="hub-card" href="/text-to-handwriting?mode=doodle">
+          <a class="hub-card" href="/text-to-handwriting/?mode=doodle">
             <div class="hub-card-top">
               <span class="hub-card-icon" aria-hidden="true">
                 <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l1.8 4.7L18.5 9.5l-4.7 1.8L12 16l-1.8-4.7L5.5 9.5l4.7-1.8Z" /><path d="M19 15l.8 2.2L22 18l-2.2.8L19 21l-.8-2.2L16 18l2.2-.8Z" /></svg>
@@ -107,7 +107,7 @@
             <span class="hub-card-cta">Open Doodle Pad →</span>
           </a>
 
-          <a class="hub-card" href="/text-to-handwriting?paper=upload">
+          <a class="hub-card" href="/text-to-handwriting/?paper=upload">
             <div class="hub-card-top">
               <span class="hub-card-icon" aria-hidden="true">
                 <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8Z" /><path d="M14 2v6h6" /><path d="M12 18v-6" /><path d="m9 15 3-3 3 3" /></svg>
@@ -121,7 +121,7 @@
             <span class="hub-card-cta">Upload paper →</span>
           </a>
 
-          <a class="hub-card" href="/text-to-handwriting">
+          <a class="hub-card" href="/text-to-handwriting/">
             <div class="hub-card-top">
               <span class="hub-card-icon" aria-hidden="true">
                 <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="5" width="18" height="14" rx="2" /><path d="m3 7 9 6 9-6" /></svg>
@@ -133,6 +133,37 @@
               writing video or share a private link that plays back stroke by stroke.
             </p>
             <span class="hub-card-cta">Write a letter →</span>
+          </a>
+        </div>
+      </section>
+
+      <section id="guides" class="pg-section" aria-labelledby="hub-guides-title">
+        <p class="pg-eyebrow">Guides &amp; tutorials</p>
+        <h2 id="hub-guides-title" class="pg-section-title">Practical handwriting &amp; paper guides</h2>
+        <p class="pg-section-lede">
+          Step-by-step walkthroughs for realistic handwritten notes, custom PDF worksheets, and Cricut single-line SVG
+          exports.
+        </p>
+        <div class="hub-grid">
+          <a class="hub-card" href="/guides/text-to-handwriting-guide/">
+            <h3>How to Convert Typed Text into Realistic Handwritten Pages</h3>
+            <p>Choose a handwriting style, tune letter spacing and natural variation, pick nib physics, and export crisp pages.</p>
+            <span class="hub-card-cta">Read guide →</span>
+          </a>
+          <a class="hub-card" href="/guides/custom-lined-paper-pdf/">
+            <h3>How to Write on Uploaded Lined Paper &amp; PDF Worksheets</h3>
+            <p>Upload any scanned notebook sheet or PDF form, match the line height, and align floating notes cleanly.</p>
+            <span class="hub-card-cta">Read guide →</span>
+          </a>
+          <a class="hub-card" href="/guides/single-line-svg-cricut-plotter/">
+            <h3>Exporting Single-Line SVG Handwriting for Cricut &amp; Plotters</h3>
+            <p>Avoid double-traced outline letters with true single-line stroke paths ready for Cricut Pens and AxiDraw.</p>
+            <span class="hub-card-cta">Read guide →</span>
+          </a>
+          <a class="hub-card" href="/guides/">
+            <h3>Browse All 6 tackii Guides</h3>
+            <p>Compare stroke synthesis vs. fonts, pick print-safe paper sizes, and add matching doodles or PNG stickers.</p>
+            <span class="hub-card-cta">All guides →</span>
           </a>
         </div>
       </section>
@@ -169,8 +200,9 @@
               </li>
             </ul>
             <div class="guide-about-links">
-              <a href="/about.html">More about us &amp; contact</a>
-              <a href="/about.html#credits">Open-source credits</a>
+              <a href="/guides/">Read step-by-step guides</a>
+              <a href="/about">More about us &amp; contact</a>
+              <a href="/about#credits">Open-source credits</a>
             </div>
           </div>
         </div>

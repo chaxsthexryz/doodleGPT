@@ -180,7 +180,7 @@ export function CookieBanner() {
           </div>
           <p id={`${id}-bd`}>
             What you write never leaves this browser. We use cookies only for ads, which keep tackii free. Google
-            and its partners may use them to show ads based on your visits. <a href="/privacy.html">Privacy policy</a>
+            and its partners may use them to show ads based on your visits. <a href="/privacy">Privacy policy</a>
           </p>
           <div className="cookie-banner-actions">
             <Button tone="ghost" className="pg-btn-outline" onClick={() => decide(false)}>

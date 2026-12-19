@@ -1,0 +1,157 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+    <link rel="icon" type="image/png" sizes="32x32" href="/favicon-32.png" />
+    <link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png" />
+    <title>Stroke-by-Stroke Handwriting vs. Handwriting Fonts · tackii Guides</title>
+    <meta
+      name="description"
+      content="Compare real stroke-by-stroke pen synthesis with static handwriting fonts across glyph repetition, cursive joins, baseline flow, nib rendering, and browser privacy."
+    />
+    <link rel="canonical" href="https://tackii.com/guides/handwriting-model-vs-fonts/" />
+    <meta property="og:title" content="Stroke-by-Stroke Handwriting vs. Handwriting Fonts" />
+    <meta
+      property="og:description"
+      content="Why handwritten font generators look stamped and repetitive, and how pen-trajectory synthesis produces natural cursive joins and variation."
+    />
+    <meta property="og:type" content="article" />
+    <meta property="og:url" content="https://tackii.com/guides/handwriting-model-vs-fonts/" />
+    <script type="application/ld+json">
+      {
+        "@context": "https://schema.org",
+        "@type": "Article",
+        "headline": "Stroke-by-Stroke Handwriting vs. Handwriting Fonts: Why It Looks Different",
+        "description": "Comparison between neural stroke-by-stroke handwriting generation and traditional static handwriting fonts.",
+        "author": { "@type": "Organization", "name": "tackii" },
+        "publisher": { "@type": "Organization", "name": "tackii", "url": "https://tackii.com/" },
+        "datePublished": "2026-12-19",
+        "dateModified": "2026-12-19",
+        "mainEntityOfPage": "https://tackii.com/guides/handwriting-model-vs-fonts/"
+      }
+    </script>
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link href="https://fonts.googleapis.com/css2?family=Caveat:wght@400;700&family=Inter:wght@400;500;600&display=swap" rel="stylesheet" />
+    <script
+      async
+      src="https://pagead2.googlesyndication.com/pagead/js/adsbygoogle.js?client=ca-pub-7230050054237041"
+      crossorigin="anonymous"
+    ></script>
+  </head>
+  <body class="pg">
+    <!--site-header:guides-->
+    <main id="main">
+      <section class="pg-hero">
+        <div class="legal-grid">
+          <div class="legal-hero-text">
+            <p class="pg-eyebrow"><a href="/guides/">Guides</a> · How It Works</p>
+            <h1 class="pg-title">Stroke-by-Stroke Handwriting vs. Handwriting Fonts</h1>
+            <p class="pg-updated">Updated <time datetime="2026-12-19">December 19, 2026</time> · 4 min read</p>
+            <p class="pg-lede">
+              At first glance a script font can pass as casual writing, until two “e”s or “t”s sit side by side. Here is
+              what happens under the hood when a pen model draws letters live instead of stamping a font glyph.
+            </p>
+          </div>
+        </div>
+      </section>
+
+      <div class="legal-grid legal-body">
+        <nav class="legal-toc" aria-labelledby="toc-title">
+          <p id="toc-title">On this page</p>
+          <ul>
+            <li><a href="#telltale-font" aria-current="location">Why fonts give themselves away</a></li>
+            <li><a href="#comparison">Side-by-side comparison</a></li>
+            <li><a href="#how-pen-model-works">How tackii draws in your browser</a></li>
+            <li><a href="#when-to-use-which">When each approach works best</a></li>
+          </ul>
+        </nav>
+
+        <article class="legal-article">
+          <h2 id="telltale-font">Why static fonts give themselves away</h2>
+          <p>
+            Almost every classic “text to handwriting” website simply takes your paragraph and renders it inside an HTML
+            canvas using a handwritten Google Font or uploaded <code>.ttf</code> file, sometimes adding slight random
+            character rotation. Even with jitter, every lowercase “a”, “r”, and “g” remains pixel-identical. The human
+            eye spots repeated identical loops in half a second — especially on double letters like “letter”, “better”,
+            or “coffee”.
+          </p>
+          <p>
+            In addition, static fonts treat connections stiffly. Real pen movement carries momentum out of the previous
+            letter and enters the next character at a slightly different angle depending on whether you just wrote “qu”,
+            “th”, or “br”.
+          </p>
+
+          <h2 id="comparison">Side-by-side comparison</h2>
+          <div class="guide-table-wrap">
+            <table class="guide-table">
+              <thead>
+                <tr>
+                  <th>Detail</th>
+                  <th>Static Handwriting Font</th>
+                  <th>tackii Stroke-by-Stroke Model</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr>
+                  <td>Repeated letters (“oo”, “ll”)</td>
+                  <td>Exact duplicate glyph shapes</td>
+                  <td>Each letter drawn freshly with unique curves</td>
+                </tr>
+                <tr>
+                  <td>Letter joins</td>
+                  <td>Fixed predefined ligature height</td>
+                  <td>Continuous contextual pen entry &amp; exit</td>
+                </tr>
+                <tr>
+                  <td>Line &amp; word rhythm</td>
+                  <td>Uniform mechanical kerning box</td>
+                  <td>Natural micro-variation tuned via Neat ↔ Loose</td>
+                </tr>
+                <tr>
+                  <td>Plotter / Cricut SVG</td>
+                  <td>Hollow closed outline traced twice</td>
+                  <td>True open single-line centerline paths</td>
+                </tr>
+                <tr>
+                  <td>Animated replay</td>
+                  <td>Fade-in text mask only</td>
+                  <td>Genuine chronological pen stroke playback</td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+
+          <h2 id="how-pen-model-works">How tackii runs neural pen synthesis privately</h2>
+          <p>
+            Instead of shipping your letters to a cloud GPU server, tackii caches a lightweight transformer stroke model in
+            your browser once and generates sequences locally across two Web Workers so typing stays snappy. Because
+            synthesis outputs true <code>(x, y, pen-down)</code> coordinates, changing Ink color, Pen nib (Gel, Fountain,
+            Pencil, Crayon), or clicking <strong>Replay</strong> redraws the actual ink strokes at any speed without
+            losing crispness when exported as high-DPI PNG, print PDF, or SVG.
+          </p>
+
+          <h2 id="when-to-use-which">When each approach makes sense</h2>
+          <p>
+            If you need a clean bold headline banner at 72px for a website hero or poster, a traditional display script
+            font is fast and predictable. When you want multi-line letters, study notes, gift tags, custom PDF worksheets,
+            animated envelope links, or single-line plotter artwork that genuinely reads like someone sat down with a
+            notebook and pen, stroke-by-stroke synthesis wins cleanly.
+          </p>
+
+          <div class="guide-cta-box">
+            <div>
+              <h3>Watch the difference word by word</h3>
+              <p>Type two paragraphs and hit Replay to watch every letter draw chronologically.</p>
+            </div>
+            <a class="ui-btn" data-tone="primary" data-size="md" href="/text-to-handwriting/">Try the Pen Model</a>
+          </div>
+        </article>
+      </div>
+    </main>
+    <!--site-footer-->
+    <script type="module" src="/src/pages/main.tsx"></script>
+  </body>
+</html>

@@ -5,7 +5,7 @@
  * No DOM or React imports here: vite.config.ts loads this file in Node.
  */
 
-export type SitePage = 'home' | 'editor' | 'about' | 'privacy' | 'terms'
+export type SitePage = 'home' | 'editor' | 'guides' | 'about' | 'privacy' | 'terms'
 
 /** Pure-vector 1:1 Telegraf "tackii" wordmark with black + orange i dots. */
 const wordmark = (cls: string) =>
@@ -24,11 +24,11 @@ const wordmark = (cls: string) =>
 
 const NAV: { href: string; label: string; page?: SitePage }[] = [
   { href: '/', label: 'Tools', page: 'home' },
-  { href: '/text-to-handwriting', label: 'Text to Handwriting', page: 'editor' },
-  { href: '/text-to-handwriting#guide', label: 'Guide' },
-  { href: '/about.html', label: 'About', page: 'about' },
-  { href: '/privacy.html', label: 'Privacy', page: 'privacy' },
-  { href: '/terms.html', label: 'Terms', page: 'terms' },
+  { href: '/text-to-handwriting/', label: 'Text to Handwriting', page: 'editor' },
+  { href: '/guides/', label: 'Guides', page: 'guides' },
+  { href: '/about', label: 'About', page: 'about' },
+  { href: '/privacy', label: 'Privacy', page: 'privacy' },
+  { href: '/terms', label: 'Terms', page: 'terms' },
 ]
 
 export function siteHeaderHtml(active: SitePage): string {
@@ -40,7 +40,7 @@ export function siteHeaderHtml(active: SitePage): string {
 <header class="site-header"><div class="site-header-in">
 <a class="site-brand" href="/">${wordmark('site-wordmark')}</a>
 <nav class="site-nav" aria-label="Site">${links}</nav>
-<a class="ui-btn site-header-cta" data-tone="primary" data-size="md" href="/text-to-handwriting">Open editor</a>
+<a class="ui-btn site-header-cta" data-tone="primary" data-size="md" href="/text-to-handwriting/">Open editor</a>
 </div></header>`
 }
 
@@ -51,7 +51,7 @@ export function siteFooterInnerHtml(): string {
 <a class="site-footer-brand" href="/">${wordmark('site-wordmark site-wordmark-sm')}</a>
 </div>
 <nav class="site-footer-nav" aria-label="Footer">
-<a href="/">Tools</a><a href="/text-to-handwriting">Text to Handwriting</a><a href="/text-to-handwriting#guide">Guide &amp; FAQ</a><a href="/about.html">About &amp; contact</a><a href="/privacy.html">Privacy</a><a href="/terms.html">Terms</a>
+<a href="/">Tools</a><a href="/text-to-handwriting/">Text to Handwriting</a><a href="/guides/">Guides</a><a href="/about">About &amp; contact</a><a href="/privacy">Privacy</a><a href="/terms">Terms</a>
 </nav>
 </div>
 <div class="site-footer-in site-footer-bottom"><span>© 2026 tackii</span><span>Free, runs on open models.</span></div>`

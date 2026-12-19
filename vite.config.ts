@@ -7,8 +7,16 @@ import { injectSiteChrome } from './src/components/site/siteChrome'
 function prettyMpaRewrite(req: Connect.IncomingMessage, _res: unknown, next: Connect.NextFunction) {
   if (req.url) {
     const [pathname, query] = req.url.split('?')
+    const q = query ? `?${query}` : ''
     if (pathname === '/text-to-handwriting' || pathname === '/text-to-handwriting/') {
-      req.url = `/text-to-handwriting/index.html${query ? `?${query}` : ''}`
+      req.url = `/text-to-handwriting/index.html${q}`
+    } else if (pathname === '/guides' || pathname === '/guides/') {
+      req.url = `/guides/index.html${q}`
+    } else if (pathname.startsWith('/guides/') && !pathname.endsWith('.html')) {
+      const slug = pathname.replace(/\/+$/, '')
+      req.url = `${slug}/index.html${q}`
+    } else if (pathname === '/about' || pathname === '/privacy' || pathname === '/terms') {
+      req.url = `${pathname}.html${q}`
     }
   }
   next()
@@ -51,6 +59,13 @@ export default defineConfig({
       input: {
         main: resolve(__dirname, 'index.html'),
         'text-to-handwriting': resolve(__dirname, 'text-to-handwriting/index.html'),
+        guides: resolve(__dirname, 'guides/index.html'),
+        'guide-text-to-handwriting': resolve(__dirname, 'guides/text-to-handwriting-guide/index.html'),
+        'guide-custom-paper': resolve(__dirname, 'guides/custom-lined-paper-pdf/index.html'),
+        'guide-svg-cricut': resolve(__dirname, 'guides/single-line-svg-cricut-plotter/index.html'),
+        'guide-vs-fonts': resolve(__dirname, 'guides/handwriting-model-vs-fonts/index.html'),
+        'guide-cards-letters': resolve(__dirname, 'guides/printable-handwritten-cards-letters/index.html'),
+        'guide-doodles-images': resolve(__dirname, 'guides/doodles-and-images-on-notes/index.html'),
         privacy: resolve(__dirname, 'privacy.html'),
         terms: resolve(__dirname, 'terms.html'),
         about: resolve(__dirname, 'about.html'),

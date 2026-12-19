@@ -1,0 +1,125 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+    <link rel="icon" type="image/png" sizes="32x32" href="/favicon-32.png" />
+    <link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png" />
+    <title>Exporting Single-Line SVG Handwriting for Cricut &amp; Pen Plotters · tackii Guides</title>
+    <meta
+      name="description"
+      content="Learn why standard TTF fonts draw double outlines on Cricut Pens and AxiDraw plotters, and how to export true single-line SVG handwriting and doodles from tackii."
+    />
+    <link rel="canonical" href="https://tackii.com/guides/single-line-svg-cricut-plotter/" />
+    <meta property="og:title" content="Exporting Single-Line SVG Handwriting for Cricut &amp; Pen Plotters" />
+    <meta
+      property="og:description"
+      content="Avoid double-traced outline letters by exporting open single-line vector paths ready for Cricut Design Space, Silhouette, and AxiDraw."
+    />
+    <meta property="og:type" content="article" />
+    <meta property="og:url" content="https://tackii.com/guides/single-line-svg-cricut-plotter/" />
+    <script type="application/ld+json">
+      {
+        "@context": "https://schema.org",
+        "@type": "Article",
+        "headline": "Exporting Single-Line SVG Handwriting for Cricut & Pen Plotters",
+        "description": "Guide to exporting open single-line vector SVG handwriting and doodles from tackii for Cricut Design Space and XY pen plotters.",
+        "author": { "@type": "Organization", "name": "tackii" },
+        "publisher": { "@type": "Organization", "name": "tackii", "url": "https://tackii.com/" },
+        "datePublished": "2026-12-19",
+        "dateModified": "2026-12-19",
+        "mainEntityOfPage": "https://tackii.com/guides/single-line-svg-cricut-plotter/"
+      }
+    </script>
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link href="https://fonts.googleapis.com/css2?family=Caveat:wght@400;700&family=Inter:wght@400;500;600&display=swap" rel="stylesheet" />
+    <script
+      async
+      src="https://pagead2.googlesyndication.com/pagead/js/adsbygoogle.js?client=ca-pub-7230050054237041"
+      crossorigin="anonymous"
+    ></script>
+  </head>
+  <body class="pg">
+    <!--site-header:guides-->
+    <main id="main">
+      <section class="pg-hero">
+        <div class="legal-grid">
+          <div class="legal-hero-text">
+            <p class="pg-eyebrow"><a href="/guides/">Guides</a> · Plotters &amp; Cricut</p>
+            <h1 class="pg-title">Exporting Single-Line SVG Handwriting for Cricut &amp; Pen Plotters</h1>
+            <p class="pg-updated">Updated <time datetime="2026-12-19">December 19, 2026</time> · 6 min read</p>
+            <p class="pg-lede">
+              Most handwritten SVGs created from regular fonts actually contain hollow closed outlines — forcing your Cricut
+              or AxiDraw pen to trace every letter twice. Because tackii synthesizes raw pen trajectories, its SVG export
+              outputs true open single-line strokes out of the box.
+            </p>
+          </div>
+        </div>
+      </section>
+
+      <div class="legal-grid legal-body">
+        <nav class="legal-toc" aria-labelledby="toc-title">
+          <p id="toc-title">On this page</p>
+          <ul>
+            <li><a href="#why-single-line" aria-current="location">Why regular fonts double-draw</a></li>
+            <li><a href="#prepare-svg">Preparing clean plotter strokes in tackii</a></li>
+            <li><a href="#cricut-steps">Importing into Cricut Design Space</a></li>
+            <li><a href="#axidraw-inkscape">Using SVG with AxiDraw and Inkscape</a></li>
+          </ul>
+        </nav>
+
+        <article class="legal-article">
+          <h2 id="why-single-line">Why regular fonts draw hollow double outlines</h2>
+          <p>
+            A normal computer font (<code>.ttf</code> or <code>.otf</code>) defines letters as filled polygon shapes
+            rather than a pen path. When you print on paper, the solid black fill hides the outline. When you put a
+            physical marker into a Cricut, Silhouette, or XY pen plotter, the machine follows the vector perimeter of every
+            shape — tracing around the left edge of each stem and looping back down the right edge, leaving bubble
+            letters instead of crisp single-stroke ink.
+          </p>
+          <p>
+            tackii never uses font outlines at all. Its pen model predicts where a nib physically travels on paper and lifts
+            between strokes. When you choose <strong>Download → SVG</strong>, tackii exports those open polylines directly
+            with <code>fill="none"</code>, meaning your pen draws every stroke once just like a human hand.
+          </p>
+
+          <h2 id="prepare-svg">Preparing clean plotter strokes in tackii</h2>
+          <ul>
+            <li><strong>Pick Gel or Fountain pen mode:</strong> Both export clean open single-line paths. Avoid heavy decorative textures if your machine strictly draws centerlines.</li>
+            <li><strong>Use Blank White paper:</strong> Ruled notebook lines can add extra background vector geometry; switching <strong>Paper → Blank White</strong> gives you pure handwriting and doodle ink paths.</li>
+            <li><strong>Include doodles cleanly:</strong> Sketches created in Doodle Pad are also stroke-based vector paths, so a greeting card with a custom message and matching cat or flower doodle plots cleanly in a single job.</li>
+          </ul>
+
+          <h2 id="cricut-steps">Importing into Cricut Design Space</h2>
+          <ol>
+            <li>In tackii, click <strong>Download → SVG</strong> to save your page vector.</li>
+            <li>Open Cricut Design Space, click <strong>Upload → Upload Image</strong>, select the downloaded <code>.svg</code>, and insert it onto your canvas.</li>
+            <li>With the imported group selected, change the <strong>Operation</strong> dropdown in the top toolbar from <em>Basic Cut</em> to <strong>Pen</strong> (otherwise Cricut tries to blade-cut every pen stroke).</li>
+            <li>If your page contains multiple ink colors or layers, select the paths that belong to the same pen color, click <strong>Attach</strong> at the bottom right so Cricut keeps their exact letter spacing and position relative to your card cut-out, and load your Fine Point Pen (`0.4 mm` works best).</li>
+          </ol>
+
+          <h2 id="axidraw-inkscape">Using SVG with AxiDraw and Inkscape</h2>
+          <p>
+            For AxiDraw, Bantam, or iDraw plotters running through Inkscape, open the exported SVG directly and verify page
+            dimensions (`Document Properties`). Because paths are already open centerlines with zero overlapping fill walls,
+            you do not need Hershey Text workarounds or centerline tracing plugins. Set your pen-up/pen-down speed slightly
+            slower for cursive hands like <strong>Clara</strong> or <strong>Sam</strong> so long flourishes lay down even
+            ink flow across textured cotton cardstock.
+          </p>
+
+          <div class="guide-cta-box">
+            <div>
+              <h3>Export your first single-line SVG</h3>
+              <p>Type a card message or sketch a doodle and download vector strokes ready for your plotter.</p>
+            </div>
+            <a class="ui-btn" data-tone="primary" data-size="md" href="/text-to-handwriting/">Open Studio &amp; Export SVG</a>
+          </div>
+        </article>
+      </div>
+    </main>
+    <!--site-footer-->
+    <script type="module" src="/src/pages/main.tsx"></script>
+  </body>
+</html>
