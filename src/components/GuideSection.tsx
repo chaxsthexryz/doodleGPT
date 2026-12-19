@@ -38,7 +38,7 @@ const FAQ: { q: string; a: string; link?: { text: string; href: string } }[] = [
     q: 'Does tackii look like real handwriting or just a font?',
     a: 'Every letter is drawn stroke by stroke by a pen model rather than stamped from a fixed font file, so shapes connect and vary naturally from line to line like real handwrite output.',
   },
-  { q: 'Is tackii free?', a: 'Yes. Every text to handwriting feature is free with no account required. Small ads keep the site free.' },
+  { q: 'Is tackii free?', a: 'Yes. Every text to handwriting feature is free with no account required.' },
   { q: 'Does my text leave my device?', a: 'No. The handwriting and doodle models run inside your browser, so what you type and draw is never uploaded. Download it or share its link to keep a copy.' },
   {
     q: 'Can I upload my own lined paper, worksheet, or images?',

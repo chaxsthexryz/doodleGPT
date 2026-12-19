@@ -122,8 +122,8 @@ function ConsentRow({
 
 /** Bottom-left consent card (until a choice is saved) + the settings dialog. Mount once per page. */
 export function CookieBanner() {
-  // 'leaving' keeps the banner mounted while its exit animation (pages.css) plays.
-  const [banner, setBanner] = useState<'shown' | 'leaving' | 'gone'>(() => (getConsent() ? 'gone' : 'shown'))
+  // Hidden until advertising is approved and enabled; Cookie settings dialog remains accessible if linked.
+  const [banner, setBanner] = useState<'shown' | 'leaving' | 'gone'>('gone')
   const [settingsOpen, setSettingsOpen] = useState(false)
   const [adsDraft, setAdsDraft] = useState(false)
   const dialogRef = useRef<HTMLDialogElement>(null)

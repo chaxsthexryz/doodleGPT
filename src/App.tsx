@@ -23,7 +23,6 @@ import { EnvelopeModal } from './components/EnvelopeModal'
 import { GuideSection } from './components/GuideSection'
 import { HeroHandwritten } from './components/HeroHandwritten'
 import { DOODLE_DRAG_TYPE, LetterCanvas, TEXT_NOTE_DRAG_TYPE } from './components/LetterCanvas'
-import { LoadingCard } from './components/LoadingCard'
 import { RecipientView } from './components/RecipientView'
 import { SEAL_COLORS, ShareDialog, type ShareEnvelope } from './components/ShareDialog'
 import { TopBar } from './components/TopBar'
@@ -1972,11 +1971,6 @@ function App() {
         </section>
       </main>
 
-      <LoadingCard
-        hand={engine.hand}
-        draw={engine.draw}
-        showDrawLoading={true}
-      />
       <GuideSection />
       <CookieBanner />
 

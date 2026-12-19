@@ -395,20 +395,12 @@ export function DoodlePanel({
     const raw = drawState.writers.length ? drawState.writers : Object.keys(DRAWING_STYLE_INFO)
     return Array.from(new Set(['', ...raw]))
   }, [drawState.writers])
-  const drawPct = drawState.totalBytes ? Math.min(100, Math.round((drawState.gotBytes / drawState.totalBytes) * 100)) : 0
-
   const status = (
     <>
       {drawState.status === 'loading' && (
-        <div className="ri-progress" role="status">
-          <div className="ri-progress-head">
-            <span>Loading sketch model (~60 MB, cached once)</span>
-            <span>{drawPct}%</span>
-          </div>
-          <div className="ri-progress-track">
-            <div className="ri-progress-fill" style={{ width: `${drawPct}%` }} />
-          </div>
-        </div>
+        <p className="ri-muted" role="status">
+          Preparing doodles…
+        </p>
       )}
       {drawState.status === 'error' && (
         <p className="ri-error" role="alert">

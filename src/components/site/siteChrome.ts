@@ -51,7 +51,7 @@ export function siteFooterInnerHtml(): string {
 <a class="site-footer-brand" href="/">${wordmark('site-wordmark site-wordmark-sm')}</a>
 </div>
 <nav class="site-footer-nav" aria-label="Footer">
-<a href="/">Tools</a><a href="/text-to-handwriting">Text to Handwriting</a><a href="/text-to-handwriting#guide">Guide &amp; FAQ</a><a href="/about.html">About &amp; contact</a><a href="/privacy.html">Privacy</a><a href="/terms.html">Terms</a><a href="/privacy.html#opting-out" data-cookie-settings>Cookie settings</a>
+<a href="/">Tools</a><a href="/text-to-handwriting">Text to Handwriting</a><a href="/text-to-handwriting#guide">Guide &amp; FAQ</a><a href="/about.html">About &amp; contact</a><a href="/privacy.html">Privacy</a><a href="/terms.html">Terms</a>
 </nav>
 </div>
 <div class="site-footer-in site-footer-bottom"><span>© 2026 tackii</span><span>Free, runs on open models.</span></div>`
