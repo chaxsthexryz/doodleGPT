@@ -1,9 +1,28 @@
 import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
-import { Minus, Pencil, Plus, RotateCw, Trash2 } from 'lucide-react'
-import type { DrawingBlock, EditorTool, HandwritingBlock, LetterBlock, PaperTemplate, PenType, PlaybackSpeed } from '../types/letter'
+import {
+  ArrowDown,
+  ArrowDownToLine,
+  ArrowUp,
+  ArrowUpToLine,
+  ClipboardCopy,
+  ClipboardPaste,
+  Copy,
+  ImagePlus,
+  Maximize2,
+  Minus,
+  Pencil,
+  Plus,
+  RotateCw,
+  Sparkles,
+  Trash2,
+  Type,
+  ZoomIn,
+  ZoomOut,
+} from 'lucide-react'
+import type { DrawingBlock, EditorTool, HandwritingBlock, ImageBlock, LetterBlock, PaperTemplate, PenType, PlaybackSpeed } from '../types/letter'
 import { flatToPolyline, layoutDrawingBlock, layoutHandwritingBlock, type StrokePolyline } from '../utils/strokeLayout'
 import { FREEHAND_WIDTH, pushIfFar, simplifyStroke } from '../utils/freehand'
-import { PEN_FILTER_IDS, penGroupAttrs, penLook, penStrokePath, resolvePenType, slicePenStrokes } from '../utils/penTypes'
+import { PEN_FILTER_IDS, penGroupAttrs, penLook, penStrokePath, resolvePenType } from '../utils/penTypes'
 import { clampToPage, pageAt, pageTop, sheetHeight, type Pagination } from '../utils/paginate'
 
 /** dataTransfer types accepted on page drop: AI doodles and free-placed handwritten notes. */
@@ -16,6 +35,7 @@ const NOTE_DEFAULT_H = 88
 interface LetterCanvasProps {
   svgRef: React.RefObject<SVGSVGElement>
   template: PaperTemplate
+  customPaperUrl?: string | null
   blocks: LetterBlock[]
   /** paginate(blocks, template), computed once in App. */
   pages: Pagination
@@ -26,19 +46,24 @@ interface LetterCanvasProps {
   speed: PlaybackSpeed
   replayAllNonce: number
   redrawBlockNonce: Record<string, number>
-  onAnimatingChange: (animating: boolean) => void
+  onAnimatingChange?: (animating: boolean) => void
   /** Recipient view: no editing, no rail, no page tracking. */
   readOnly?: boolean
   onSelectBlock?: (id: string | null) => void
   onUpdateBlockPosition?: (id: string, x: number, y: number) => void
   onUpdateBlockSize?: (id: string, width: number, height?: number) => void
-  /** Doodle or text note button dropped on the sheet, already kept inside one page. */
+  onBlockTransformStart?: () => void
+  /** Doodle, text note, or image file dropped/requested on the sheet, already kept inside one page. */
   onDropDoodle?: (x: number, y: number) => void
   onDropTextNote?: (x: number, y: number) => void
+  onDropImageFile?: (file: File, x: number, y: number) => void
+  onRequestAddImage?: (x: number, y: number) => void
   /** Selected doodle's toolbar. */
   onEditBlock?: (id: string) => void
   onRedrawBlock?: (id: string) => void
   onDeleteBlock?: (id: string) => void
+  onDuplicateBlock?: (id: string) => void
+  onReorderBlock?: (id: string, to: 'front' | 'back') => void
   /** Click on written text: focus that paragraph in the text area. */
   onFocusParagraph?: (id: string) => void
   /** select = move doodles; pen/eraser = the Draw toggle. */
@@ -49,6 +74,13 @@ interface LetterCanvasProps {
   activePenType?: PenType
   /** Page most in view (0-based), reported while scrolling. */
   onPageChange?: (page: number) => void
+  hasCopiedPage?: boolean
+  onAddPage?: (afterPage?: number) => void
+  onDuplicatePage?: (pageIndex: number) => void
+  onCopyPage?: (pageIndex: number) => void
+  onPastePage?: (afterPage: number) => void
+  onReorderPage?: (fromPage: number, toPage: number) => void
+  onDeletePage?: (pageIndex: number) => void
   /** Scroll to a page; bump `nonce` to repeat the same page. */
   scrollRequest?: { page: number; nonce: number }
 }
@@ -58,10 +90,11 @@ const HANDLE = 14
 const MIN_ZOOM = 0.5
 const MAX_ZOOM = 2.5
 const ZOOM_STEPS = [0.5, 0.75, 1, 1.25, 1.5, 2, 2.5]
+const PAGE_DRAG_TYPE = 'application/x-tackii-page'
 const prefersReducedMotion = () => window.matchMedia('(prefers-reduced-motion: reduce)').matches
 
 type DragSession =
-  | { kind: 'move'; blockId: string; startX: number; startY: number; origX: number; origY: number; width: number; height: number }
+  | { kind: 'move'; blockId: string; startX: number; startY: number; origX: number; origY: number; width: number; height: number; pushed?: boolean }
   | {
       kind: 'resize'
       blockId: string
@@ -75,6 +108,8 @@ type DragSession =
       origW: number
       origH: number
       lockHeight?: boolean
+      aspectRatio?: number
+      pushed?: boolean
     }
 
 interface BlockLayout {
@@ -83,16 +118,23 @@ interface BlockLayout {
   height?: number
 }
 
+type ContextMenuState =
+  | { x: number; y: number; kind: 'block'; blockId: string; blockKind: 'drawing' | 'note' | 'image' }
+  | { x: number; y: number; kind: 'canvas'; sx: number; sy: number }
+  | { x: number; y: number; kind: 'page'; pageIndex: number }
+
 const EMPTY: BlockLayout = { strokes: [], totalPoints: 0 }
+const EMPTY_PATHS: string[] = []
 
 /**
  * The letter as a stack of pages in one SVG ("tall sheet", see utils/paginate). Handwriting comes
  * from the pagination and is written block by block, page after page; doodles can be dragged and
  * resized inside a page; freehand pen/eraser only while Draw is on.
  */
-export const LetterCanvas: React.FC<LetterCanvasProps> = ({
+export const LetterCanvas = React.memo<LetterCanvasProps>(({
   svgRef,
   template,
+  customPaperUrl = null,
   blocks: allBlocks,
   pages,
   selectedBlockId,
@@ -107,11 +149,16 @@ export const LetterCanvas: React.FC<LetterCanvasProps> = ({
   onSelectBlock,
   onUpdateBlockPosition,
   onUpdateBlockSize,
+  onBlockTransformStart,
   onDropDoodle,
   onDropTextNote,
+  onDropImageFile,
+  onRequestAddImage,
   onEditBlock,
   onRedrawBlock,
   onDeleteBlock,
+  onDuplicateBlock,
+  onReorderBlock,
   onFocusParagraph,
   tool = 'select',
   onAddFreehandStroke,
@@ -119,6 +166,13 @@ export const LetterCanvas: React.FC<LetterCanvasProps> = ({
   activeInk = '#22358C',
   activePenType = 'gel',
   onPageChange,
+  hasCopiedPage = false,
+  onAddPage,
+  onDuplicatePage,
+  onCopyPage,
+  onPastePage,
+  onReorderPage,
+  onDeletePage,
   scrollRequest,
 }) => {
   const W = template.width
@@ -126,9 +180,9 @@ export const LetterCanvas: React.FC<LetterCanvasProps> = ({
   const pageCount = pages.pageCount
   const tallH = sheetHeight(pageCount, template)
 
-  // Generated blocks drive the reveal animation; freehand strokes render as-is.
+  // Generated blocks drive the reveal animation; freehand strokes and uploaded images render statically.
   const blocks = useMemo(
-    () => allBlocks.filter((b): b is HandwritingBlock | DrawingBlock => b.kind !== 'freehand' && !b.hidden),
+    () => allBlocks.filter((b): b is HandwritingBlock | DrawingBlock => (b.kind === 'handwriting' || b.kind === 'drawing') && !b.hidden),
     [allBlocks]
   )
   const draftRef = useRef<number[] | null>(null)
@@ -145,6 +199,10 @@ export const LetterCanvas: React.FC<LetterCanvasProps> = ({
   const [isPanning, setIsPanning] = useState(false)
   const panRef = useRef<{ pointerId: number; startX: number; startY: number; origLeft: number; origTop: number; moved: boolean } | null>(null)
   const justPannedRef = useRef(false)
+  const [ctxMenu, setCtxMenu] = useState<ContextMenuState | null>(null)
+  const ctxMenuRef = useRef<HTMLDivElement>(null)
+  const [dragPage, setDragPage] = useState<number | null>(null)
+  const [pageDrop, setPageDrop] = useState<{ page: number; pos: 'before' | 'after' } | null>(null)
   const [dropBox, setDropBox] = useState<{ x: number; y: number; w: number; h: number } | null>(null)
   const [, setTick] = useState(0)
   const revealedRef = useRef<Record<string, number>>({})
@@ -221,7 +279,7 @@ export const LetterCanvas: React.FC<LetterCanvasProps> = ({
         let totalWaiting = 0
         for (const block of blocks) totalWaiting += Math.max(0, remaining(block))
         if (totalWaiting > 0) {
-          let budget = Math.max(210, totalWaiting / 3.2) * speed * dt
+          let budget = Math.max(580, totalWaiting / 1.15) * speed * dt
           for (const block of blocks) {
             if (budget <= 0) break
             const left = remaining(block)
@@ -238,7 +296,7 @@ export const LetterCanvas: React.FC<LetterCanvasProps> = ({
       const stillAnimating = blocks.some((b) => remaining(b) > 0)
       if (wasAnimatingRef.current !== stillAnimating) {
         wasAnimatingRef.current = stillAnimating
-        onAnimatingChange(stillAnimating)
+        onAnimatingChange?.(stillAnimating)
       }
       if (changed) setTick((t) => t + 1)
       if (stillAnimating || blocks.some((b) => b.status === 'generating' || b.status === 'queued')) {
@@ -345,6 +403,32 @@ export const LetterCanvas: React.FC<LetterCanvasProps> = ({
     return () => window.removeEventListener('keydown', onKeyDown)
   }, [readOnly])
 
+  // Close right-click context menu on Escape, outside click, or scroll.
+  useEffect(() => {
+    if (!ctxMenu) return
+    const close = () => setCtxMenu(null)
+    const onPointerDown = (e: PointerEvent) => {
+      if (!ctxMenuRef.current?.contains(e.target as Node)) close()
+    }
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') close()
+    }
+    const el = scrollRef.current
+    window.addEventListener('pointerdown', onPointerDown, true)
+    window.addEventListener('keydown', onKeyDown)
+    el?.addEventListener('scroll', close, { passive: true })
+    return () => {
+      window.removeEventListener('pointerdown', onPointerDown, true)
+      window.removeEventListener('keydown', onKeyDown)
+      el?.removeEventListener('scroll', close)
+    }
+  }, [ctxMenu])
+
+  const clampMenuPos = (clientX: number, clientY: number) => ({
+    x: Math.max(8, Math.min(clientX, window.innerWidth - 220)),
+    y: Math.max(8, Math.min(clientY, window.innerHeight - 295)),
+  })
+
   // Which page is in view: the one under the middle of the scroll viewport.
   useEffect(() => {
     const el = scrollRef.current
@@ -413,7 +497,8 @@ export const LetterCanvas: React.FC<LetterCanvasProps> = ({
   const handleDragOver = (e: React.DragEvent<SVGSVGElement>) => {
     const isDoodle = e.dataTransfer.types.includes(DOODLE_DRAG_TYPE)
     const isNote = e.dataTransfer.types.includes(TEXT_NOTE_DRAG_TYPE)
-    if (readOnly || (!isDoodle && !isNote)) return
+    const isImageFile = Boolean(onDropImageFile && e.dataTransfer.types.includes('Files'))
+    if (readOnly || (!isDoodle && !isNote && !isImageFile)) return
     e.preventDefault()
     e.dataTransfer.dropEffect = 'copy'
     const [sx, sy] = clientToSvg(e.clientX, e.clientY)
@@ -423,11 +508,17 @@ export const LetterCanvas: React.FC<LetterCanvasProps> = ({
   const handleDrop = (e: React.DragEvent<SVGSVGElement>) => {
     const isDoodle = e.dataTransfer.types.includes(DOODLE_DRAG_TYPE)
     const isNote = e.dataTransfer.types.includes(TEXT_NOTE_DRAG_TYPE)
-    if (!isDoodle && !isNote) return
+    const imgFile = Array.from(e.dataTransfer.files ?? []).find(
+      (f) => f.type.startsWith('image/') || /\.(png|jpe?g|webp|gif)$/i.test(f.name)
+    )
+    if (!isDoodle && !isNote && !imgFile) return
     e.preventDefault()
     setDropBox(null)
     const [sx, sy] = clientToSvg(e.clientX, e.clientY)
-    if (isNote) {
+    if (imgFile) {
+      const spot = dropSpot(sx, sy, DOODLE_SIZE, DOODLE_SIZE)
+      onDropImageFile?.(imgFile, spot.x, spot.y)
+    } else if (isNote) {
       const spot = dropSpot(sx, sy, NOTE_DEFAULT_W, NOTE_DEFAULT_H)
       onDropTextNote?.(spot.x, spot.y)
     } else {
@@ -499,6 +590,10 @@ export const LetterCanvas: React.FC<LetterCanvasProps> = ({
     const [sx, sy] = clientToSvg(e.clientX, e.clientY)
     const dx = sx - drag.startX
     const dy = sy - drag.startY
+    if (!drag.pushed && Math.hypot(dx, dy) >= 2) {
+      drag.pushed = true
+      onBlockTransformStart?.()
+    }
 
     if (drag.kind === 'move') {
       const nextX = Math.round(Math.max(16, Math.min(W - Math.min(drag.width, 160) - 16, drag.origX + dx)))
@@ -512,6 +607,26 @@ export const LetterCanvas: React.FC<LetterCanvasProps> = ({
       const end = orig + size
       const start = Math.round(Math.max(16, Math.min(end - min, orig + d)))
       return [start, end - start]
+    }
+    if (drag.aspectRatio) {
+      const ar = drag.aspectRatio
+      const anchorX = drag.hx ? drag.origX : drag.origX + drag.origW
+      const anchorY = drag.hy ? drag.origY : drag.origY + drag.origH
+      const maxWFromX = drag.hx ? W - 16 - anchorX : anchorX - 16
+      const maxHFromY = drag.hy ? top + H - 16 - anchorY : anchorY - (top + 16)
+      const minW = Math.max(48, Math.round(48 * ar))
+      const maxW = Math.max(minW, Math.min(maxWFromX, maxHFromY * ar))
+      const candWx = drag.hx ? drag.origW + dx : drag.origW - dx
+      const candHy = drag.hy ? drag.origH + dy : drag.origH - dy
+      const candWy = candHy * ar
+      const rawW = Math.abs(dx) >= Math.abs(dy * ar) ? candWx : candWy
+      const nextW = Math.round(Math.max(minW, Math.min(maxW, rawW)))
+      const nextH = Math.max(48, Math.round(nextW / ar))
+      const nextX = drag.hx ? drag.origX : drag.origX + drag.origW - nextW
+      const nextY = drag.hy ? drag.origY : drag.origY + drag.origH - nextH
+      onUpdateBlockSize?.(drag.blockId, nextW, nextH)
+      if (!drag.hx || !drag.hy) onUpdateBlockPosition?.(drag.blockId, nextX, nextY)
+      return
     }
     const [nextX, nextW] = span(drag.origX, drag.origW, dx, drag.hx, drag.lockHeight ? 120 : 80, W)
     if (drag.lockHeight) {
@@ -529,39 +644,101 @@ export const LetterCanvas: React.FC<LetterCanvasProps> = ({
     finishToolStroke()
   }
 
+  // Cache compiled SVG paths for completed strokes per block so 60fps frames skip rebuilding finished paragraphs.
+  const blockPathCache = useMemo(() => {
+    const cache = new Map<
+      string,
+      {
+        penType: PenType
+        look: ReturnType<typeof penLook>
+        strokes: StrokePolyline[]
+        fullPaths: string[]
+        strokeEnds: number[]
+        total: number
+      }
+    >()
+    for (const block of blocks) {
+      const layout = layouts[block.id] ?? EMPTY
+      const penType = resolvePenType(block)
+      const look = penLook(penType, block.strokeWidth, block.inkColor)
+      const fullPaths = layout.strokes.map((st, i) => penStrokePath(st, penType, look.width, i))
+      const strokeEnds: number[] = []
+      let sum = 0
+      for (const st of layout.strokes) {
+        sum += st.length
+        strokeEnds.push(sum)
+      }
+      cache.set(block.id, { penType, look, strokes: layout.strokes, fullPaths, strokeEnds, total: sum })
+    }
+    return cache
+  }, [blocks, layouts])
+
   // Rendered slices + the active pen tip
   let activePenTip: [number, number] | null = null
   let activePenColor = template.defaultInk
   const rendered = new Map(
     blocks.map((block) => {
-      const layout = layouts[block.id] ?? EMPTY
-      const revealed = speed === 'instant' ? layout.totalPoints : (revealedRef.current[block.id] ?? 0)
-      const penType = resolvePenType(block)
-      const look = penLook(penType, block.strokeWidth, block.inkColor)
-      const sliced = slicePenStrokes(layout.strokes, revealed, penType, look.width)
+      const cached = blockPathCache.get(block.id)!
+      const revealed = speed === 'instant' ? cached.total : (revealedRef.current[block.id] ?? 0)
+      const count = Math.max(0, Math.floor(revealed))
+      let paths: string[]
+      let penTip: [number, number] | null = null
+      if (count <= 0 || cached.total === 0) {
+        paths = EMPTY_PATHS
+      } else if (count >= cached.total) {
+        paths = cached.fullPaths
+      } else {
+        paths = []
+        let prevEnd = 0
+        for (let i = 0; i < cached.strokeEnds.length; i++) {
+          const end = cached.strokeEnds[i]
+          if (count >= end) {
+            paths.push(cached.fullPaths[i])
+            if (count === end) {
+              const s = cached.strokes[i]
+              if (s.length) penTip = s[s.length - 1]
+              break
+            }
+            prevEnd = end
+          } else {
+            const take = count - prevEnd
+            const part = cached.strokes[i].slice(0, take)
+            if (part.length) {
+              paths.push(penStrokePath(part, cached.penType, cached.look.width, i))
+              penTip = part[part.length - 1]
+            }
+            break
+          }
+        }
+      }
+      const sliced = { paths, penTip }
       if (!activePenTip && sliced.penTip && !isPaused) {
         const [ox, oy] = block.kind === 'drawing' || block.floating ? [block.x, block.y] : [0, 0]
         activePenTip = [ox + sliced.penTip[0], oy + sliced.penTip[1]]
         activePenColor = block.inkColor
       }
-      return [block.id, { block, sliced, look }] as const
+      return [block.id, { block, sliced, look: cached.look }] as const
     })
   )
 
   const selected =
-    blocks.find((b): b is DrawingBlock | HandwritingBlock => (b.kind === 'drawing' || (b.kind === 'handwriting' && Boolean(b.floating))) && b.id === selectedBlockId) ??
-    null
+    allBlocks.find(
+      (b): b is DrawingBlock | HandwritingBlock | ImageBlock =>
+        !b.hidden && (b.kind === 'drawing' || b.kind === 'image' || (b.kind === 'handwriting' && Boolean(b.floating))) && b.id === selectedBlockId
+    ) ?? null
   const selectedBox = selected
     ? selected.kind === 'drawing'
       ? { x: selected.x, y: selected.y, w: selected.width, h: selected.height, label: `Doodle: ${selected.prompt}`, actionLabel: 'Redraw doodle' }
-      : {
-          x: selected.x,
-          y: selected.y,
-          w: Math.max(120, selected.width || NOTE_DEFAULT_W),
-          h: Math.max(52, layouts[selected.id]?.height ?? NOTE_DEFAULT_H),
-          label: 'Text note',
-          actionLabel: 'Rewrite note',
-        }
+      : selected.kind === 'image'
+        ? { x: selected.x, y: selected.y, w: selected.width, h: selected.height, label: `Image: ${selected.name}`, actionLabel: '' }
+        : {
+            x: selected.x,
+            y: selected.y,
+            w: Math.max(120, selected.width || NOTE_DEFAULT_W),
+            h: Math.max(52, layouts[selected.id]?.height ?? NOTE_DEFAULT_H),
+            label: 'Text note',
+            actionLabel: 'Rewrite note',
+          }
     : null
   const interactive = !readOnly && tool === 'select'
   const pageList = Array.from({ length: pageCount }, (_, k) => k)
@@ -648,6 +825,13 @@ export const LetterCanvas: React.FC<LetterCanvasProps> = ({
               e.preventDefault()
             }
           }}
+          onContextMenu={(e) => {
+            if (readOnly) return
+            if ((e.target as Element | null)?.closest('.block-hit, .selection-bar, button')) return
+            e.preventDefault()
+            const [sx, sy] = clientToSvg(e.clientX, e.clientY)
+            setCtxMenu({ ...clampMenuPos(e.clientX, e.clientY), kind: 'canvas', sx, sy })
+          }}
         >
           <div
             className="sheet-frame"
@@ -692,6 +876,7 @@ export const LetterCanvas: React.FC<LetterCanvasProps> = ({
               <PaperPage
                 key={k}
                 template={template}
+                customPaperUrl={customPaperUrl}
                 top={pageTop(k, template)}
                 waxSeal={k === pageCount - 1 && showWaxSeal && Boolean(template.supportsWaxSeal)}
                 stamp={k === pageCount - 1 && showStamp && Boolean(template.supportsStamp)}
@@ -708,6 +893,101 @@ export const LetterCanvas: React.FC<LetterCanvasProps> = ({
                     {b.strokes.map((st, i) => (
                       <path key={i} d={penStrokePath(flatToPolyline(st), b.penType, fbLook.width, i)} />
                     ))}
+                  </g>
+                )
+              }
+              if (b.kind === 'image') {
+                const isSelected = b.id === selectedBlockId
+                const ar = b.naturalWidth / Math.max(1, b.naturalHeight)
+                return (
+                  <g
+                    key={b.id}
+                    data-image-layer="true"
+                    transform={`translate(${b.x}, ${b.y})`}
+                    pointerEvents={interactive ? undefined : 'none'}
+                  >
+                    {!readOnly && (
+                      <rect
+                        data-ui-only="true"
+                        x={-8}
+                        y={-8}
+                        width={b.width + 16}
+                        height={b.height + 16}
+                        className={`block-hit${isSelected ? ' is-selected' : ''}`}
+                        fill="transparent"
+                        onPointerDown={(e) => {
+                          if (e.button > 0) return
+                          e.stopPropagation()
+                          onSelectBlock?.(b.id)
+                          const [sx, sy] = clientToSvg(e.clientX, e.clientY)
+                          dragRef.current = {
+                            kind: 'move',
+                            blockId: b.id,
+                            startX: sx,
+                            startY: sy,
+                            origX: b.x,
+                            origY: b.y,
+                            width: b.width,
+                            height: b.height,
+                          }
+                        }}
+                        onDoubleClick={(e) => {
+                          e.stopPropagation()
+                          onEditBlock?.(b.id)
+                        }}
+                        onContextMenu={(e) => {
+                          e.preventDefault()
+                          e.stopPropagation()
+                          onSelectBlock?.(b.id)
+                          setCtxMenu({ ...clampMenuPos(e.clientX, e.clientY), kind: 'block', blockId: b.id, blockKind: 'image' })
+                        }}
+                      />
+                    )}
+                    <image
+                      href={b.dataUrl}
+                      x={0}
+                      y={0}
+                      width={b.width}
+                      height={b.height}
+                      preserveAspectRatio="none"
+                      opacity={b.opacity ?? 1}
+                      pointerEvents="none"
+                    />
+                    {isSelected && (
+                      <g data-ui-only="true">
+                        {([0, 1] as const).flatMap((hy) =>
+                          ([0, 1] as const).map((hx) => (
+                            <rect
+                              key={`${hx}${hy}`}
+                              className="block-handle"
+                              x={-8 + hx * (b.width + 16) - HANDLE / 2}
+                              y={-8 + hy * (b.height + 16) - HANDLE / 2}
+                              width={HANDLE}
+                              height={HANDLE}
+                              style={{ cursor: hx === hy ? 'nwse-resize' : 'nesw-resize' }}
+                              onPointerDown={(e) => {
+                                if (e.button > 0) return
+                                e.stopPropagation()
+                                const [sx, sy] = clientToSvg(e.clientX, e.clientY)
+                                dragRef.current = {
+                                  kind: 'resize',
+                                  blockId: b.id,
+                                  hx,
+                                  hy,
+                                  startX: sx,
+                                  startY: sy,
+                                  origX: b.x,
+                                  origY: b.y,
+                                  origW: b.width,
+                                  origH: b.height,
+                                  aspectRatio: ar,
+                                }
+                              }}
+                            />
+                          ))
+                        )}
+                      </g>
+                    )}
                   </g>
                 )
               }
@@ -780,6 +1060,12 @@ export const LetterCanvas: React.FC<LetterCanvasProps> = ({
                         e.stopPropagation()
                         onEditBlock?.(b.id)
                       }}
+                      onContextMenu={(e) => {
+                        e.preventDefault()
+                        e.stopPropagation()
+                        onSelectBlock?.(b.id)
+                        setCtxMenu({ ...clampMenuPos(e.clientX, e.clientY), kind: 'block', blockId: b.id, blockKind: isNote ? 'note' : 'drawing' })
+                      }}
                     />
                   )}
 
@@ -789,10 +1075,12 @@ export const LetterCanvas: React.FC<LetterCanvasProps> = ({
                       <text className="sheet-wait" x={bw / 2} y={bh / 2} textAnchor="middle">
                         {isNote
                           ? b.status === 'error'
-                            ? 'Couldn’t write note'
+                            ? 'Couldn’t write text'
                             : b.status === 'generating'
-                              ? 'Writing note…'
-                              : `Note: “${b.text.slice(0, 18)}”`
+                              ? 'Writing…'
+                              : b.text.trim()
+                                ? 'Waiting for pen…'
+                                : 'Empty text box'
                           : b.status === 'error'
                             ? 'Couldn’t draw this'
                             : b.status === 'generating'
@@ -916,10 +1204,17 @@ export const LetterCanvas: React.FC<LetterCanvasProps> = ({
                 <Pencil size={14} aria-hidden="true" />
                 <span>Edit</span>
               </button>
-              <button type="button" className="mini-btn" onClick={() => onRedrawBlock?.(selected.id)} title={selectedBox.actionLabel}>
-                <RotateCw size={14} aria-hidden="true" />
-                <span>Redraw</span>
-              </button>
+              {selected.kind === 'image' ? (
+                <button type="button" className="mini-btn" onClick={() => onDuplicateBlock?.(selected.id)} title="Duplicate image">
+                  <Copy size={14} aria-hidden="true" />
+                  <span>Duplicate</span>
+                </button>
+              ) : (
+                <button type="button" className="mini-btn" onClick={() => onRedrawBlock?.(selected.id)} title={selectedBox.actionLabel}>
+                  <RotateCw size={14} aria-hidden="true" />
+                  <span>{selected.kind === 'handwriting' ? 'Rewrite' : 'Redraw'}</span>
+                </button>
+              )}
               <span className="selection-sep" aria-hidden="true" />
               <button
                 type="button"
@@ -967,6 +1262,278 @@ export const LetterCanvas: React.FC<LetterCanvasProps> = ({
             </button>
           </div>
         )}
+        {!readOnly && ctxMenu && (
+          <div
+            ref={ctxMenuRef}
+            className="sheet-ctx-menu"
+            role="menu"
+            aria-label={ctxMenu.kind === 'block' ? 'Item actions' : ctxMenu.kind === 'page' ? 'Page actions' : 'Canvas actions'}
+            style={{ left: ctxMenu.x, top: ctxMenu.y }}
+          >
+            {ctxMenu.kind === 'page' ? (
+              <>
+                <button
+                  type="button"
+                  role="menuitem"
+                  className="sheet-ctx-item"
+                  onClick={() => {
+                    onAddPage?.(ctxMenu.pageIndex)
+                    setCtxMenu(null)
+                  }}
+                >
+                  <Plus size={14} aria-hidden="true" />
+                  <span>Add page after</span>
+                </button>
+                <button
+                  type="button"
+                  role="menuitem"
+                  className="sheet-ctx-item"
+                  onClick={() => {
+                    onDuplicatePage?.(ctxMenu.pageIndex)
+                    setCtxMenu(null)
+                  }}
+                >
+                  <Copy size={14} aria-hidden="true" />
+                  <span>Duplicate page</span>
+                  <span className="sheet-ctx-kbd">Ctrl+D</span>
+                </button>
+                <button
+                  type="button"
+                  role="menuitem"
+                  className="sheet-ctx-item"
+                  onClick={() => {
+                    onCopyPage?.(ctxMenu.pageIndex)
+                    setCtxMenu(null)
+                  }}
+                >
+                  <ClipboardCopy size={14} aria-hidden="true" />
+                  <span>Copy page</span>
+                  <span className="sheet-ctx-kbd">Ctrl+C</span>
+                </button>
+                <button
+                  type="button"
+                  role="menuitem"
+                  className="sheet-ctx-item"
+                  disabled={!hasCopiedPage}
+                  onClick={() => {
+                    onPastePage?.(ctxMenu.pageIndex)
+                    setCtxMenu(null)
+                  }}
+                >
+                  <ClipboardPaste size={14} aria-hidden="true" />
+                  <span>Paste page</span>
+                  <span className="sheet-ctx-kbd">Ctrl+V</span>
+                </button>
+                <div className="sheet-ctx-sep" role="separator" />
+                <button
+                  type="button"
+                  role="menuitem"
+                  className="sheet-ctx-item"
+                  disabled={ctxMenu.pageIndex === 0}
+                  onClick={() => {
+                    onReorderPage?.(ctxMenu.pageIndex, ctxMenu.pageIndex - 1)
+                    setCtxMenu(null)
+                  }}
+                >
+                  <ArrowUp size={14} aria-hidden="true" />
+                  <span>Move up</span>
+                </button>
+                <button
+                  type="button"
+                  role="menuitem"
+                  className="sheet-ctx-item"
+                  disabled={ctxMenu.pageIndex >= pageCount - 1}
+                  onClick={() => {
+                    onReorderPage?.(ctxMenu.pageIndex, ctxMenu.pageIndex + 1)
+                    setCtxMenu(null)
+                  }}
+                >
+                  <ArrowDown size={14} aria-hidden="true" />
+                  <span>Move down</span>
+                </button>
+                <div className="sheet-ctx-sep" role="separator" />
+                <button
+                  type="button"
+                  role="menuitem"
+                  className="sheet-ctx-item is-danger"
+                  disabled={pageCount <= 1}
+                  onClick={() => {
+                    onDeletePage?.(ctxMenu.pageIndex)
+                    setCtxMenu(null)
+                  }}
+                >
+                  <Trash2 size={14} aria-hidden="true" />
+                  <span>Delete page</span>
+                  <span className="sheet-ctx-kbd">Del</span>
+                </button>
+              </>
+            ) : ctxMenu.kind === 'block' ? (
+              <>
+                <button
+                  type="button"
+                  role="menuitem"
+                  className="sheet-ctx-item"
+                  onClick={() => {
+                    onEditBlock?.(ctxMenu.blockId)
+                    setCtxMenu(null)
+                  }}
+                >
+                  <Pencil size={14} aria-hidden="true" />
+                  <span>Edit</span>
+                </button>
+                <button
+                  type="button"
+                  role="menuitem"
+                  className="sheet-ctx-item"
+                  onClick={() => {
+                    onDuplicateBlock?.(ctxMenu.blockId)
+                    setCtxMenu(null)
+                  }}
+                >
+                  <Copy size={14} aria-hidden="true" />
+                  <span>Duplicate</span>
+                </button>
+                {ctxMenu.blockKind !== 'image' && (
+                  <button
+                    type="button"
+                    role="menuitem"
+                    className="sheet-ctx-item"
+                    onClick={() => {
+                      onRedrawBlock?.(ctxMenu.blockId)
+                      setCtxMenu(null)
+                    }}
+                  >
+                    <RotateCw size={14} aria-hidden="true" />
+                    <span>{ctxMenu.blockKind === 'note' ? 'Rewrite' : 'Redraw'}</span>
+                  </button>
+                )}
+                <div className="sheet-ctx-sep" role="separator" />
+                <button
+                  type="button"
+                  role="menuitem"
+                  className="sheet-ctx-item"
+                  onClick={() => {
+                    onReorderBlock?.(ctxMenu.blockId, 'front')
+                    setCtxMenu(null)
+                  }}
+                >
+                  <ArrowUpToLine size={14} aria-hidden="true" />
+                  <span>Bring to front</span>
+                </button>
+                <button
+                  type="button"
+                  role="menuitem"
+                  className="sheet-ctx-item"
+                  onClick={() => {
+                    onReorderBlock?.(ctxMenu.blockId, 'back')
+                    setCtxMenu(null)
+                  }}
+                >
+                  <ArrowDownToLine size={14} aria-hidden="true" />
+                  <span>Send to back</span>
+                </button>
+                <div className="sheet-ctx-sep" role="separator" />
+                <button
+                  type="button"
+                  role="menuitem"
+                  className="sheet-ctx-item is-danger"
+                  onClick={() => {
+                    onDeleteBlock?.(ctxMenu.blockId)
+                    setCtxMenu(null)
+                  }}
+                >
+                  <Trash2 size={14} aria-hidden="true" />
+                  <span>Delete</span>
+                  <span className="sheet-ctx-kbd">Del</span>
+                </button>
+              </>
+            ) : (
+              <>
+                <button
+                  type="button"
+                  role="menuitem"
+                  className="sheet-ctx-item"
+                  onClick={() => {
+                    const spot = dropSpot(ctxMenu.sx, ctxMenu.sy, NOTE_DEFAULT_W, NOTE_DEFAULT_H)
+                    onDropTextNote?.(spot.x, spot.y)
+                    setCtxMenu(null)
+                  }}
+                >
+                  <Type size={14} aria-hidden="true" />
+                  <span>Add text here</span>
+                </button>
+                <button
+                  type="button"
+                  role="menuitem"
+                  className="sheet-ctx-item"
+                  onClick={() => {
+                    const spot = dropSpot(ctxMenu.sx, ctxMenu.sy, DOODLE_SIZE, DOODLE_SIZE)
+                    onDropDoodle?.(spot.x, spot.y)
+                    setCtxMenu(null)
+                  }}
+                >
+                  <Sparkles size={14} aria-hidden="true" />
+                  <span>Add doodle here</span>
+                </button>
+                {onRequestAddImage && (
+                  <button
+                    type="button"
+                    role="menuitem"
+                    className="sheet-ctx-item"
+                    onClick={() => {
+                      const spot = dropSpot(ctxMenu.sx, ctxMenu.sy, DOODLE_SIZE, DOODLE_SIZE)
+                      onRequestAddImage(spot.x, spot.y)
+                      setCtxMenu(null)
+                    }}
+                  >
+                    <ImagePlus size={14} aria-hidden="true" />
+                    <span>Add image here</span>
+                  </button>
+                )}
+                <div className="sheet-ctx-sep" role="separator" />
+                <button
+                  type="button"
+                  role="menuitem"
+                  className="sheet-ctx-item"
+                  disabled={zoom >= MAX_ZOOM - 0.01}
+                  onClick={() => {
+                    stepZoom(1)
+                    setCtxMenu(null)
+                  }}
+                >
+                  <ZoomIn size={14} aria-hidden="true" />
+                  <span>Zoom in</span>
+                </button>
+                <button
+                  type="button"
+                  role="menuitem"
+                  className="sheet-ctx-item"
+                  disabled={zoom <= MIN_ZOOM + 0.01}
+                  onClick={() => {
+                    stepZoom(-1)
+                    setCtxMenu(null)
+                  }}
+                >
+                  <ZoomOut size={14} aria-hidden="true" />
+                  <span>Zoom out</span>
+                </button>
+                <button
+                  type="button"
+                  role="menuitem"
+                  className="sheet-ctx-item"
+                  disabled={Math.abs(zoom - 1) < 0.01}
+                  onClick={() => {
+                    applyZoom(1)
+                    setCtxMenu(null)
+                  }}
+                >
+                  <Maximize2 size={14} aria-hidden="true" />
+                  <span>Reset zoom (100%)</span>
+                </button>
+              </>
+            )}
+          </div>
+        )}
       </div>
 
       {!readOnly && (
@@ -975,32 +1542,114 @@ export const LetterCanvas: React.FC<LetterCanvasProps> = ({
             <button
               key={k}
               type="button"
-              className="sheet-thumb"
+              draggable={Boolean(onReorderPage) && pageCount > 1}
+              className={`sheet-thumb${dragPage === k ? ' is-dragging' : ''}${pageDrop?.page === k ? ` is-drop-${pageDrop.pos}` : ''}`}
               aria-current={k === currentPage ? 'page' : undefined}
-              aria-label={`Page ${k + 1}`}
+              aria-label={`Page ${k + 1}. Drag to reorder or right-click for page actions`}
               onClick={() => scrollToPage(k)}
+              onContextMenu={(e) => {
+                e.preventDefault()
+                e.stopPropagation()
+                scrollToPage(k)
+                setCtxMenu({ ...clampMenuPos(e.clientX, e.clientY), kind: 'page', pageIndex: k })
+              }}
+              onKeyDown={(e) => {
+                if ((e.key === 'Delete' || e.key === 'Backspace') && pageCount > 1) {
+                  e.preventDefault()
+                  onDeletePage?.(k)
+                }
+              }}
+              onDragStart={(e) => {
+                setDragPage(k)
+                e.dataTransfer.setData(PAGE_DRAG_TYPE, String(k))
+                e.dataTransfer.effectAllowed = 'move'
+              }}
+              onDragOver={(e) => {
+                if (dragPage === null && !e.dataTransfer.types.includes(PAGE_DRAG_TYPE)) return
+                e.preventDefault()
+                e.dataTransfer.dropEffect = 'move'
+                const r = e.currentTarget.getBoundingClientRect()
+                const pos: 'before' | 'after' = e.clientY < r.top + r.height / 2 ? 'before' : 'after'
+                setPageDrop((prev) => (prev?.page === k && prev.pos === pos ? prev : { page: k, pos }))
+              }}
+              onDragLeave={() => {
+                setPageDrop((prev) => (prev?.page === k ? null : prev))
+              }}
+              onDrop={(e) => {
+                if (!e.dataTransfer.types.includes(PAGE_DRAG_TYPE) && dragPage === null) return
+                e.preventDefault()
+                const raw = e.dataTransfer.getData(PAGE_DRAG_TYPE)
+                const from = raw !== '' ? Number(raw) : dragPage
+                const pos = pageDrop?.page === k ? pageDrop.pos : 'after'
+                setDragPage(null)
+                setPageDrop(null)
+                if (from == null || Number.isNaN(from)) return
+                const targetSlot = pos === 'before' ? k : k + 1
+                const to = from < targetSlot ? targetSlot - 1 : targetSlot
+                if (from !== to) onReorderPage?.(from, to)
+              }}
+              onDragEnd={() => {
+                setDragPage(null)
+                setPageDrop(null)
+              }}
             >
               <svg viewBox={`0 0 ${W} ${H}`} data-orientation={isPortrait ? 'portrait' : 'landscape'} aria-hidden="true">
-                <rect width={W} height={H} fill={template.paperColor} />
+                {customPaperUrl ? (
+                  <>
+                    <rect width={W} height={H} fill="#FFFFFF" />
+                    <image href={customPaperUrl} x={0} y={0} width={W} height={H} preserveAspectRatio="xMidYMid slice" />
+                  </>
+                ) : (
+                  <rect width={W} height={H} fill={template.paperColor} />
+                )}
                 {pages.lines
                   .filter((l) => l.page === k)
                   .map((l, i) => (
                     <rect key={i} className="sheet-thumb-line" x={l.x} y={l.y + 8} width={l.w} height={10} rx={5} />
                   ))}
                 {blocks
+                  .filter((b): b is HandwritingBlock => b.kind === 'handwriting' && Boolean(b.floating) && pageAt(b.y + 30, template) === k)
+                  .map((b) => (
+                    <rect
+                      key={b.id}
+                      className="sheet-thumb-line"
+                      x={b.x}
+                      y={b.y - pageTop(k, template) + 12}
+                      width={Math.min(b.width || NOTE_DEFAULT_W, W - b.x - 16)}
+                      height={Math.max(12, Math.min(80, layouts[b.id]?.height ?? 28))}
+                      rx={5}
+                    />
+                  ))}
+                {blocks
                   .filter((b): b is DrawingBlock => b.kind === 'drawing' && pageAt(b.y + b.height / 2, template) === k)
                   .map((b) => (
                     <rect key={b.id} className="sheet-thumb-doodle" x={b.x} y={b.y - pageTop(k, template)} width={b.width} height={b.height} rx={16} />
+                  ))}
+                {allBlocks
+                  .filter((b): b is ImageBlock => !b.hidden && b.kind === 'image' && pageAt(b.y + b.height / 2, template) === k)
+                  .map((b) => (
+                    <rect key={b.id} className="sheet-thumb-doodle" x={b.x} y={b.y - pageTop(k, template)} width={b.width} height={b.height} rx={8} />
                   ))}
               </svg>
               <span className="sheet-thumb-num">{k + 1}</span>
             </button>
           ))}
+          {onAddPage && (
+            <button
+              type="button"
+              className="sheet-add-page"
+              aria-label="Add new page"
+              title="Add new page"
+              onClick={() => onAddPage()}
+            >
+              <Plus size={16} aria-hidden="true" />
+            </button>
+          )}
         </nav>
       )}
     </div>
   )
-}
+})
 
 /** Filters and gradients shared by every page (and kept in exports so pen textures travel along). */
 function PaperDefs() {
@@ -1038,63 +1687,84 @@ function PaperDefs() {
   )
 }
 
-/** One sheet of paper at sheet y = `top`: base colour, the template's trim, and the seal/stamp on the last page. */
-function PaperPage({ template: t, top, waxSeal, stamp }: { template: PaperTemplate; top: number; waxSeal: boolean; stamp: boolean }) {
+/** One sheet of paper at sheet y = `top`: base colour (or uploaded paper), trim, and seal/stamp on the last page. */
+function PaperPage({
+  template: t,
+  customPaperUrl,
+  top,
+  waxSeal,
+  stamp,
+}: {
+  template: PaperTemplate
+  customPaperUrl?: string | null
+  top: number
+  waxSeal: boolean
+  stamp: boolean
+}) {
   const W = t.width
   const H = t.height
   const ruled = useMemo(() => {
-    if (t.id !== 'lined-notebook') return []
+    if (customPaperUrl || t.id !== 'lined-notebook') return []
     const out: number[] = []
     for (let y = 78; y < H - 44; y += t.lineSpacing ?? 34) out.push(y)
     return out
-  }, [t, H])
+  }, [customPaperUrl, t, H])
   const stripes = useMemo(() => {
-    if (t.id !== 'postcard-airmail') return []
+    if (customPaperUrl || t.id !== 'postcard-airmail') return []
     const out: Array<{ x: number; y: number; color: string }> = []
     for (let x = 14, i = 0; x < W - 28; x += 36, i++) {
       const color = i % 2 === 0 ? '#C43E35' : '#264785'
       out.push({ x, y: 12, color }, { x, y: H - 20, color })
     }
     return out
-  }, [t, W, H])
+  }, [customPaperUrl, t, W, H])
   const mx = t.marginX ?? 88
 
   return (
     <g data-paper-bg="true" transform={`translate(0, ${top})`}>
-      <rect x={0} y={0} width={W} height={H} fill={t.paperColor} />
-      {(t.id === 'cream-cotton' || t.id === 'vintage-parchment') && (
-        <rect x={0} y={0} width={W} height={H} filter="url(#paperGrain)" opacity={0.75} pointerEvents="none" />
-      )}
-      {t.id === 'cream-cotton' && <rect x={26} y={26} width={W - 52} height={H - 52} fill="none" stroke="#E7DFCD" strokeWidth={1} />}
-      {t.id === 'lined-notebook' && (
-        <g>
-          {ruled.map((y) => (
-            <line key={y} x1={28} x2={W - 28} y1={y} y2={y} stroke="#D3DFEE" strokeWidth={1.1} />
-          ))}
-          <line x1={mx} x2={mx} y1={0} y2={H} stroke="#DF8B85" strokeWidth={1.25} />
-          <line x1={mx + 4} x2={mx + 4} y1={0} y2={H} stroke="#DF8B85" strokeWidth={0.75} opacity={0.6} />
-          {[180, 520, 860].map((cy) => (
-            <circle key={cy} cx={36} cy={cy} r={10} fill="#E5E8EE" stroke="#CFD5E0" strokeWidth={1} />
-          ))}
-        </g>
-      )}
-      {t.id === 'vintage-parchment' && (
-        <g>
-          <rect x={0} y={0} width={W} height={H} fill="url(#parchmentVignette)" />
-          <rect x={24} y={24} width={W - 48} height={H - 48} fill="none" stroke="#BA9F74" strokeWidth={1.4} />
-          <rect x={32} y={32} width={W - 64} height={H - 64} fill="none" stroke="#CBB692" strokeWidth={0.8} />
-        </g>
-      )}
-      {t.id === 'postcard-airmail' && (
-        <g>
-          {stripes.map((s, i) => (
-            <rect key={i} x={s.x} y={s.y} width={20} height={8} rx={1} fill={s.color} opacity={0.85} />
-          ))}
-          <line x1={535} x2={535} y1={56} y2={H - 56} stroke="#D4D8E1" strokeWidth={1.4} />
-          {[275, 345, 415, 485].map((y) => (
-            <line key={y} x1={575} x2={W - 56} y1={y} y2={y} stroke="#D8DCE4" strokeWidth={1.2} />
-          ))}
-        </g>
+      {customPaperUrl ? (
+        <>
+          <rect x={0} y={0} width={W} height={H} fill="#FFFFFF" />
+          <image href={customPaperUrl} x={0} y={0} width={W} height={H} preserveAspectRatio="xMidYMid slice" pointerEvents="none" />
+        </>
+      ) : (
+        <>
+          <rect x={0} y={0} width={W} height={H} fill={t.paperColor} />
+          {(t.id === 'cream-cotton' || t.id === 'vintage-parchment') && (
+            <rect x={0} y={0} width={W} height={H} filter="url(#paperGrain)" opacity={0.75} pointerEvents="none" />
+          )}
+          {t.id === 'cream-cotton' && <rect x={26} y={26} width={W - 52} height={H - 52} fill="none" stroke="#E7DFCD" strokeWidth={1} />}
+          {t.id === 'lined-notebook' && (
+            <g>
+              {ruled.map((y) => (
+                <line key={y} x1={28} x2={W - 28} y1={y} y2={y} stroke="#D3DFEE" strokeWidth={1.1} />
+              ))}
+              <line x1={mx} x2={mx} y1={0} y2={H} stroke="#DF8B85" strokeWidth={1.25} />
+              <line x1={mx + 4} x2={mx + 4} y1={0} y2={H} stroke="#DF8B85" strokeWidth={0.75} opacity={0.6} />
+              {[180, 520, 860].map((cy) => (
+                <circle key={cy} cx={36} cy={cy} r={10} fill="#E5E8EE" stroke="#CFD5E0" strokeWidth={1} />
+              ))}
+            </g>
+          )}
+          {t.id === 'vintage-parchment' && (
+            <g>
+              <rect x={0} y={0} width={W} height={H} fill="url(#parchmentVignette)" />
+              <rect x={24} y={24} width={W - 48} height={H - 48} fill="none" stroke="#BA9F74" strokeWidth={1.4} />
+              <rect x={32} y={32} width={W - 64} height={H - 64} fill="none" stroke="#CBB692" strokeWidth={0.8} />
+            </g>
+          )}
+          {t.id === 'postcard-airmail' && (
+            <g>
+              {stripes.map((s, i) => (
+                <rect key={i} x={s.x} y={s.y} width={20} height={8} rx={1} fill={s.color} opacity={0.85} />
+              ))}
+              <line x1={535} x2={535} y1={56} y2={H - 56} stroke="#D4D8E1" strokeWidth={1.4} />
+              {[275, 345, 415, 485].map((y) => (
+                <line key={y} x1={575} x2={W - 56} y1={y} y2={y} stroke="#D8DCE4" strokeWidth={1.2} />
+              ))}
+            </g>
+          )}
+        </>
       )}
       {stamp && (
         <g transform={`translate(${W - 128}, 46)`} opacity={0.9}>

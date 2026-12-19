@@ -1,8 +1,8 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react'
-import { Check, Dices, FilePlus2, Plus, RotateCw, Search, Sparkles, Trash2 } from 'lucide-react'
+import { Check, Dices, FilePlus2, Plus, RotateCw, Search, Sparkles, Trash2, Upload, X } from 'lucide-react'
 import { DRAWING_IDEAS, DRAWING_STYLE_INFO, FEATURED_WRITERS, INK_PRESETS, TEMPLATE_LIST } from '../data/templates'
 import { spans } from '../engine/drawEngine'
-import type { DrawingBlock, HandwritingBlock, ModelState, PaperTemplateId, PenType } from '../types/letter'
+import type { CustomPaper, DrawingBlock, HandwritingBlock, ModelState, PaperTemplateId, PenType } from '../types/letter'
 import { polylineToSvgPath } from '../utils/strokeLayout'
 import { Button } from './ui/Button'
 import { ChipTrack } from './ui/Chip'
@@ -68,19 +68,21 @@ export interface HandStyle {
   temperature: number
 }
 
-/** Handwriting style for the whole letter. `regenerate` = the pen must write it again. */
+/** Handwriting style. `regenerate` = the pen must write it again. */
 export function HandPanel({
   hand,
   inkColor,
   handState,
   onChange,
   onNewTake,
+  onApplyToAll,
 }: {
   hand: HandStyle
   inkColor: string
   handState: ModelState
   onChange: (patch: Partial<HandStyle>, regenerate: boolean) => void
   onNewTake: () => void
+  onApplyToAll?: () => void
 }) {
   const [query, setQuery] = useState('')
   const [tab, setTab] = useState<'featured' | 'all'>('featured')
@@ -193,6 +195,11 @@ export function HandPanel({
       <Button tone="ghost" size="sm" className="ri-rewrite" icon={<RotateCw size={13} />} onClick={onNewTake}>
         Rewrite with a new take
       </Button>
+      {onApplyToAll && (
+        <Button tone="ghost" size="sm" className="ri-rewrite" onClick={onApplyToAll}>
+          Apply style to all text
+        </Button>
+      )}
     </Panel.Section>
   )
 }
@@ -258,9 +265,13 @@ export function PenPanel({
 
 export function PaperPanel({
   templateId,
+  customPaper,
+  customPaperLoading,
   showWaxSeal,
   showStamp,
   onSelectTemplate,
+  onUploadPaper,
+  onClearCustomPaper,
   onToggleWaxSeal,
   onToggleStamp,
   onResetSample,
@@ -269,23 +280,28 @@ export function PaperPanel({
   canStamp,
 }: {
   templateId: PaperTemplateId
+  customPaper: CustomPaper | null
+  customPaperLoading?: boolean
   showWaxSeal: boolean
   showStamp: boolean
   /** The template has a seal / stamp spot; the toggle only shows when it does. */
   canWaxSeal: boolean
   canStamp: boolean
   onSelectTemplate: (id: PaperTemplateId) => void
+  onUploadPaper: (file: File) => void
+  onClearCustomPaper: () => void
   onToggleWaxSeal: () => void
   onToggleStamp: () => void
   onResetSample: () => void
   onClearLetter: () => void
 }) {
+  const fileInputRef = useRef<HTMLInputElement>(null)
   return (
     <>
       <Panel.Section title="Paper">
         <div className="lp-templates" role="radiogroup" aria-label="Paper template">
           {TEMPLATE_LIST.map((tpl) => {
-            const active = tpl.id === templateId
+            const active = !customPaper && tpl.id === templateId
             return (
               <button
                 key={tpl.id}
@@ -306,6 +322,40 @@ export function PaperPanel({
               </button>
             )
           })}
+        </div>
+        <div className="lp-custom-paper">
+          <input
+            ref={fileInputRef}
+            type="file"
+            accept="image/png,image/jpeg,image/webp,application/pdf,.pdf"
+            className="dlg-sr"
+            onChange={(e) => {
+              const file = e.target.files?.[0]
+              e.target.value = ''
+              if (file) onUploadPaper(file)
+            }}
+          />
+          {customPaper ? (
+            <div className="lp-custom-paper-active">
+              <button type="button" className="lp-template is-custom" data-state="active" onClick={() => fileInputRef.current?.click()} title="Replace uploaded paper">
+                <Upload size={14} aria-hidden="true" />
+                <span className="lp-template-name">{customPaper.name}</span>
+              </button>
+              <button type="button" className="lp-custom-clear" aria-label="Remove custom paper" title="Remove custom paper" onClick={onClearCustomPaper}>
+                <X size={14} aria-hidden="true" />
+              </button>
+            </div>
+          ) : (
+            <button
+              type="button"
+              className="lp-upload-btn"
+              disabled={customPaperLoading}
+              onClick={() => fileInputRef.current?.click()}
+            >
+              <Upload size={14} aria-hidden="true" />
+              <span>{customPaperLoading ? 'Loading paper…' : 'Upload custom paper (PNG, JPG, PDF)'}</span>
+            </button>
+          )}
         </div>
         {(canWaxSeal || canStamp) && (
           <div className="lp-toggles">
@@ -403,7 +453,7 @@ export function DoodlePanel({
       if (p) onAdd(p)
     }
     return (
-      <Panel.Section title="Add an AI doodle" aside={`Goes on ${pageLabel}`}>
+      <Panel.Section title="Add a doodle" aside={`Goes on ${pageLabel}`}>
         {status}
         <form
           className="ri-prompt"
@@ -445,7 +495,7 @@ export function DoodlePanel({
   }
 
   return (
-    <Panel.Section title="AI doodle" aside="4 drawings">
+    <Panel.Section title="Doodle" aside="4 drawings">
       {status}
       <form
         className="ri-prompt"

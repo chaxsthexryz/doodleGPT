@@ -47,7 +47,7 @@ export function RecipientView({
           <span className="rv-logo" aria-hidden="true">
             <PenLine size={16} />
           </span>
-          DrawGPT
+          tackii
         </span>
         <h1 className="rv-from">
           {sender ? (

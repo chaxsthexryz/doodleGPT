@@ -125,7 +125,7 @@ export async function exportLetterAsVideo(params: {
   const prepared: PreparedBlock[] = []
   let grandTotalPoints = 0
   for (const block of blocks) {
-    if (block.hidden) continue
+    if (block.hidden || block.kind === 'image') continue
     if (block.kind === 'freehand') {
       const strokes = block.strokes.map(flatToPolyline)
       const total = strokes.reduce((n, pts) => n + pts.length, 0)
@@ -274,7 +274,7 @@ export async function exportLetterAsVideo(params: {
   const url = URL.createObjectURL(videoBlob)
   const link = document.createElement('a')
   link.href = url
-  link.download = `drawgpt-${template.id}.${ext}`
+  link.download = `tackii-${template.id}.${ext}`
   document.body.appendChild(link)
   link.click()
   document.body.removeChild(link)

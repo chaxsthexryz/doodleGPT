@@ -13,6 +13,8 @@
   --color-primary: #111111;
   --color-primary-soft: #efefef;
   --color-primary-text: #111111;
+  --color-select: #3898ff;
+  --color-select-soft: rgba(56, 152, 255, 0.1);
   --color-accent: #f25c05;
   --color-accent-hover: #d95004;
   --color-paper: #fbf7ee;

@@ -3,17 +3,42 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>DrawGPT — Text to Handwritten Letters &amp; AI Pen Drawings</title>
+    <title>tackii — Free Text to Handwriting &amp; Pen Paper Tools</title>
     <meta
       name="description"
-      content="Turn text into natural stroke-by-stroke handwritten letters and AI pen doodles — 100% private and free inside your browser."
+      content="Free browser tools by tackii: convert typed text into natural stroke-by-stroke handwritten pages, generate pen doodles, write on custom lined paper or PDFs, and share replayable letters."
     />
-    <meta property="og:title" content="DrawGPT — Text to Handwritten Letters &amp; AI Pen Drawings" />
+    <link rel="canonical" href="https://tackii.com/" />
+    <meta property="og:title" content="tackii — Free Text to Handwriting &amp; Pen Paper Tools" />
     <meta
       property="og:description"
-      content="Free, 100% in-browser AI handwriting and pen-sketch studio. Export crisp PNG, PDF, or SVG letters."
+      content="Convert typed text into natural handwritten letters and worksheets, add pen doodles and images, and export print-ready PNG, PDF, or single-line SVG right in your browser."
     />
     <meta property="og:type" content="website" />
+    <meta property="og:url" content="https://tackii.com/" />
+    <script>
+      if (location.hash.startsWith('#letter=')) location.replace('/text-to-handwriting' + location.hash);
+    </script>
+    <script type="application/ld+json">
+      {
+        "@context": "https://schema.org",
+        "@type": "WebSite",
+        "name": "tackii",
+        "url": "https://tackii.com/",
+        "description": "Free in-browser text to handwriting, pen doodle, and stationery tools.",
+        "hasPart": {
+          "@type": "ItemList",
+          "itemListElement": [
+            {
+              "@type": "ListItem",
+              "position": 1,
+              "name": "Text to Handwriting Converter",
+              "url": "https://tackii.com/text-to-handwriting"
+            }
+          ]
+        }
+      }
+    </script>
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link
@@ -21,8 +46,129 @@
       rel="stylesheet"
     />
   </head>
-  <body>
-    <div id="root"></div>
-    <script type="module" src="/src/main.tsx"></script>
+  <body class="pg">
+    <!--site-header:home-->
+    <main id="main">
+      <section class="pg-hero hub-hero">
+        <div class="pg-hero-in">
+          <p class="pg-eyebrow">Free browser tools</p>
+          <h1 class="pg-title">Creative <span class="pg-mark">pen &amp; paper</span> tools in your browser.</h1>
+          <p class="pg-lede">
+            Turn typed text into realistic stroke-by-stroke handwritten pages, add hand-drawn doodles and images, write
+            on your own uploaded paper or PDFs, and export ready for print or Cricut — free, no sign-up, private on your
+            device.
+          </p>
+          <div class="hub-actions">
+            <a class="ui-btn" data-tone="primary" data-size="md" href="/text-to-handwriting">Open Text to Handwriting</a>
+            <a class="ui-btn" data-tone="ghost" data-size="md" href="#tools">Browse tools</a>
+          </div>
+        </div>
+      </section>
+
+      <section id="tools" class="pg-section" aria-labelledby="tools-title">
+        <h2 id="tools-title" class="pg-section-title">Tools</h2>
+        <p class="pg-section-lede">Pick a workflow to launch straight in your browser — nothing is uploaded to a server.</p>
+
+        <div class="hub-grid">
+          <a class="hub-card" href="/text-to-handwriting">
+            <div class="hub-card-top">
+              <span class="hub-card-icon" aria-hidden="true">
+                <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20h9" /><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z" /></svg>
+              </span>
+              <span class="hub-card-badge">Flagship</span>
+            </div>
+            <h3>Text to Handwriting</h3>
+            <p>
+              Convert typed text or imported .txt/.docx files into natural handwritten pages across lined notebook,
+              stationery, or custom paper, with multi-page PNG, PDF, and single-line SVG export.
+            </p>
+            <span class="hub-card-cta">Open converter →</span>
+          </a>
+
+          <a class="hub-card" href="/text-to-handwriting?mode=doodle">
+            <div class="hub-card-top">
+              <span class="hub-card-icon" aria-hidden="true">
+                <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l1.8 4.7L18.5 9.5l-4.7 1.8L12 16l-1.8-4.7L5.5 9.5l4.7-1.8Z" /><path d="M19 15l.8 2.2L22 18l-2.2.8L19 21l-.8-2.2L16 18l2.2-.8Z" /></svg>
+              </span>
+            </div>
+            <h3>Doodle Pad</h3>
+            <p>
+              Type short prompts like “a peacock” or “a coffee cup” and pick from 4 pen-drawn sketches, resize or
+              recolor with matching ink, and combine with uploaded transparent images.
+            </p>
+            <span class="hub-card-cta">Open Doodle Pad →</span>
+          </a>
+
+          <a class="hub-card" href="/text-to-handwriting?paper=upload">
+            <div class="hub-card-top">
+              <span class="hub-card-icon" aria-hidden="true">
+                <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8Z" /><path d="M14 2v6h6" /><path d="M12 18v-6" /><path d="m9 15 3-3 3 3" /></svg>
+              </span>
+            </div>
+            <h3>Custom Paper &amp; Worksheet Writer</h3>
+            <p>
+              Upload any PNG, JPG, WEBP, or PDF sheet as your page background, place handwritten notes and stickers
+              anywhere on the page, and export crisp print-ready files.
+            </p>
+            <span class="hub-card-cta">Upload paper →</span>
+          </a>
+
+          <a class="hub-card" href="/text-to-handwriting">
+            <div class="hub-card-top">
+              <span class="hub-card-icon" aria-hidden="true">
+                <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="5" width="18" height="14" rx="2" /><path d="m3 7 9 6 9-6" /></svg>
+              </span>
+            </div>
+            <h3>Handwritten Letters &amp; Replay Links</h3>
+            <p>
+              Write multi-page letters on cream cotton, parchment, or airmail stationery, then export an animated
+              writing video or share a private link that plays back stroke by stroke.
+            </p>
+            <span class="hub-card-cta">Write a letter →</span>
+          </a>
+        </div>
+      </section>
+
+      <section id="about" class="pg-section guide-block-last" aria-labelledby="about-us-title">
+        <p class="pg-eyebrow">About us</p>
+        <h2 id="about-us-title" class="pg-section-title">About tackii</h2>
+        <div class="guide-about-grid">
+          <div class="guide-about-copy">
+            <p>
+              Most text to handwrite tools stamp a flat font where every character repeats identically.
+              <strong>tackii</strong> is built around real pen-stroke generation — so notes, worksheets, cards, and
+              letters look genuinely handwritten on lined paper or your own uploaded PDF templates.
+            </p>
+            <p>
+              Every model runs locally inside your browser with WebAssembly. Nothing you type or upload leaves your
+              device, and you can export multi-page PNGs, printable PDFs, videos, or single-line SVG paths for Cricut
+              and pen plotters anytime.
+            </p>
+          </div>
+          <div class="guide-about-card">
+            <ul class="guide-about-list">
+              <li>
+                <strong>Real pen strokes</strong>
+                <span>Natural stroke-by-stroke variation instead of repetitive copy-paste fonts.</span>
+              </li>
+              <li>
+                <strong>Private in your browser</strong>
+                <span>No sign-up and no server uploads — your typed text and files stay on your device.</span>
+              </li>
+              <li>
+                <strong>Questions or feedback</strong>
+                <span>Reach us anytime at <a href="mailto:contact@tackii.com">contact@tackii.com</a>.</span>
+              </li>
+            </ul>
+            <div class="guide-about-links">
+              <a href="/about.html">More about us &amp; contact</a>
+              <a href="/about.html#credits">Open-source credits</a>
+            </div>
+          </div>
+        </div>
+      </section>
+    </main>
+    <!--site-footer-->
+    <script type="module" src="/src/pages/main.tsx"></script>
   </body>
 </html>

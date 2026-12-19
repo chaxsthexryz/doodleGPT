@@ -96,7 +96,7 @@ function estimateLines(b: HandwritingBlock, width: number): number[] {
  * cross the bottom margin moves to the top of the next page. Blocks still being written reserve their
  * estimated lines so the page count is stable while the pen works. Pure and deterministic.
  */
-export function paginate(blocks: LetterBlock[], t: PaperTemplate): Pagination {
+export function paginate(blocks: LetterBlock[], t: PaperTemplate, minPages = 1): Pagination {
   const result: Pagination = { pageCount: 1, blocks: {}, lines: [] }
   let page = 0
   let y: number | null = null // cursor inside the page; null = nothing placed yet
@@ -133,8 +133,9 @@ export function paginate(blocks: LetterBlock[], t: PaperTemplate): Pagination {
       }
     })
 
-    if (b.pageBreakBefore && y !== null) {
-      page += 1
+    const breaks = b.pageBreakCount ?? (b.pageBreakBefore ? 1 : 0)
+    if (breaks > 0) {
+      page += breaks
       y = null
     }
     if (y !== null) y += gap
@@ -175,12 +176,12 @@ export function paginate(blocks: LetterBlock[], t: PaperTemplate): Pagination {
   let maxPage = lastPage
   for (const b of blocks) {
     if (b.hidden) continue
-    if (b.kind === 'drawing') maxPage = Math.max(maxPage, pageAt(b.y + b.height / 2, t))
+    if (b.kind === 'drawing' || b.kind === 'image') maxPage = Math.max(maxPage, pageAt(b.y + b.height / 2, t))
     else if (b.kind === 'handwriting' && b.floating) maxPage = Math.max(maxPage, pageAt(b.y + 40, t))
     else if (b.kind === 'freehand') {
       for (const st of b.strokes) for (let i = 1; i < st.length; i += 2) maxPage = Math.max(maxPage, pageAt(st[i], t))
     }
   }
-  result.pageCount = Math.max(1, maxPage + 1)
+  result.pageCount = Math.max(1, minPages, maxPage + 1)
   return result
 }

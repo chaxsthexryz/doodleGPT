@@ -1,13 +1,44 @@
+import { rmSync } from 'node:fs'
 import { resolve } from 'node:path'
-import { defineConfig } from 'vite'
+import { defineConfig, type Connect } from 'vite'
 import react from '@vitejs/plugin-react'
 import { injectSiteChrome } from './src/components/site/siteChrome'
+
+function prettyMpaRewrite(req: Connect.IncomingMessage, _res: unknown, next: Connect.NextFunction) {
+  if (req.url) {
+    const [pathname, query] = req.url.split('?')
+    if (pathname === '/text-to-handwriting' || pathname === '/text-to-handwriting/') {
+      req.url = `/text-to-handwriting/index.html${query ? `?${query}` : ''}`
+    }
+  }
+  next()
+}
 
 export default defineConfig({
   plugins: [
     react(),
     // Static header/footer/credits for the content pages (see src/components/site/siteChrome.ts).
     { name: 'site-chrome', transformIndexHtml: injectSiteChrome },
+    {
+      name: 'pretty-mpa-routes',
+      configureServer(server) {
+        server.middlewares.use(prettyMpaRewrite)
+      },
+      configurePreviewServer(server) {
+        server.middlewares.use(prettyMpaRewrite)
+      },
+    },
+    {
+      name: 'strip-prod-models',
+      apply: 'build',
+      closeBundle() {
+        // Production loads large .npz models from Cloudflare R2 (models.tackii.com),
+        // keeping the Pages bundle well under Cloudflare's 25 MiB per-file limit.
+        if (process.env.VITE_KEEP_LOCAL_MODELS !== '1') {
+          rmSync(resolve(__dirname, 'dist/models'), { recursive: true, force: true })
+        }
+      },
+    },
   ],
   server: {
     port: 5185,
@@ -19,6 +50,7 @@ export default defineConfig({
     rollupOptions: {
       input: {
         main: resolve(__dirname, 'index.html'),
+        'text-to-handwriting': resolve(__dirname, 'text-to-handwriting/index.html'),
         privacy: resolve(__dirname, 'privacy.html'),
         terms: resolve(__dirname, 'terms.html'),
         about: resolve(__dirname, 'about.html'),

@@ -1,18 +1,17 @@
 import React, { useEffect, useRef, useState } from 'react'
-import { Cpu, Download, FileText, Megaphone, MoreHorizontal, RotateCcw, Share2 } from 'lucide-react'
+import { Download, FileText, FileUp, MoreHorizontal, Pencil, RotateCcw, Share2 } from 'lucide-react'
 import { Button } from './ui/Button'
 
-/** Top bar of the editor card: document name and size, Replay, Share, Download, and a "…" menu. */
+/** Top bar of the editor card: editable document name and size, Import, Replay, Share, Download, and a mobile "…" menu. */
 interface TopBarProps {
   title: string
+  onTitleChange: (nextTitle: string) => void
   pageCount: number
   wordCount: number
-  showAdSlot: boolean
   exporting: string | null
   videoProgress: number | null
+  onImportDoc: () => void
   onReplayAll: () => void
-  onOpenModels: () => void
-  onToggleAdSlot: () => void
   onOpenDownload: () => void
   onOpenShare: () => void
 }
@@ -21,20 +20,31 @@ const plural = (n: number, word: string) => `${n.toLocaleString()} ${word}${n ==
 
 export const TopBar: React.FC<TopBarProps> = ({
   title,
+  onTitleChange,
   pageCount,
   wordCount,
-  showAdSlot,
   exporting,
   videoProgress,
+  onImportDoc,
   onReplayAll,
-  onOpenModels,
-  onToggleAdSlot,
   onOpenDownload,
   onOpenShare,
 }) => {
   const [moreOpen, setMoreOpen] = useState(false)
+  const [draft, setDraft] = useState(title)
+  const [focused, setFocused] = useState(false)
   const moreRef = useRef<HTMLDivElement>(null)
   const triggerRef = useRef<HTMLButtonElement>(null)
+  const titleInputRef = useRef<HTMLInputElement>(null)
+
+  useEffect(() => {
+    if (!focused) setDraft(title)
+  }, [title, focused])
+
+  const commitTitle = () => {
+    setFocused(false)
+    onTitleChange(draft)
+  }
 
   useEffect(() => {
     if (!moreOpen) return
@@ -83,13 +93,48 @@ export const TopBar: React.FC<TopBarProps> = ({
         <FileText size={16} />
       </span>
       <div className="ed-doc">
-        <h2 className="ed-doc-title">{title}</h2>
+        <div className="ed-doc-title-wrap">
+          <input
+            ref={titleInputRef}
+            type="text"
+            className="ed-doc-title-input"
+            value={draft}
+            maxLength={60}
+            aria-label="Page title"
+            title="Click to rename this page"
+            size={Math.max(10, Math.min(34, (draft || title || 'Untitled').length + 1))}
+            onFocus={(e) => {
+              setFocused(true)
+              e.currentTarget.select()
+            }}
+            onChange={(e) => setDraft(e.target.value)}
+            onBlur={commitTitle}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter') {
+                e.currentTarget.blur()
+              } else if (e.key === 'Escape') {
+                setDraft(title)
+                setFocused(false)
+                e.currentTarget.blur()
+              }
+            }}
+          />
+          <Pencil
+            size={12}
+            className="ed-doc-title-pen"
+            aria-hidden="true"
+            onClick={() => titleInputRef.current?.focus()}
+          />
+        </div>
         <span className="ed-doc-meta">
           {pagesText} · {plural(wordCount, 'word')}
         </span>
       </div>
 
       <div className="ed-top-actions" role="group" aria-label="Letter actions">
+        <Button tone="ghost" className="ed-top-secondary" icon={<FileUp size={14} />} onClick={onImportDoc} title="Import .txt or .docx">
+          Import
+        </Button>
         <Button tone="ghost" className="ed-top-secondary" onClick={onReplayAll} title="Replay the whole letter stroke by stroke">
           Replay
         </Button>
@@ -115,6 +160,10 @@ export const TopBar: React.FC<TopBarProps> = ({
           </button>
           {moreOpen && (
             <div className="topbar-menu" role="menu" aria-label="More options" onKeyDown={onMenuKeyDown}>
+              <button type="button" role="menuitem" className="topbar-menu-item topbar-menu-phone" onClick={pick(onImportDoc)}>
+                <FileUp size={15} aria-hidden="true" />
+                Import .txt / .docx
+              </button>
               <button type="button" role="menuitem" className="topbar-menu-item topbar-menu-phone" onClick={pick(onReplayAll)}>
                 <RotateCcw size={15} aria-hidden="true" />
                 Replay writing
@@ -122,14 +171,6 @@ export const TopBar: React.FC<TopBarProps> = ({
               <button type="button" role="menuitem" className="topbar-menu-item topbar-menu-phone" onClick={pick(onOpenShare)}>
                 <Share2 size={15} aria-hidden="true" />
                 Share link
-              </button>
-              <button type="button" role="menuitem" className="topbar-menu-item" onClick={pick(onOpenModels)}>
-                <Cpu size={15} aria-hidden="true" />
-                Custom models
-              </button>
-              <button type="button" role="menuitem" className="topbar-menu-item" onClick={pick(onToggleAdSlot)}>
-                <Megaphone size={15} aria-hidden="true" />
-                {showAdSlot ? 'Hide ad preview' : 'Show ad preview'}
               </button>
             </div>
           )}

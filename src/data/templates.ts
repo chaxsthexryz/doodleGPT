@@ -86,9 +86,9 @@ export const PAPER_TEMPLATES: Record<PaperTemplateId, PaperTemplate> = {
 }
 
 export const TEMPLATE_LIST: PaperTemplate[] = [
+  PAPER_TEMPLATES['lined-notebook'],
   PAPER_TEMPLATES['cream-cotton'],
   PAPER_TEMPLATES['clean-white'],
-  PAPER_TEMPLATES['lined-notebook'],
   PAPER_TEMPLATES['vintage-parchment'],
   PAPER_TEMPLATES['postcard-airmail'],
 ]

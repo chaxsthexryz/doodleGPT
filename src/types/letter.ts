@@ -39,6 +39,8 @@ export interface HandwritingBlock {
   floating?: boolean
   /** Paragraph starts on a new page (a `---` line before it in the letter text). */
   pageBreakBefore?: boolean
+  /** Number of explicit `---` page breaks before this paragraph (allows blank pages). */
+  pageBreakCount?: number
   seed: number
   items: WordItem[]
   status: BlockStatus
@@ -86,7 +88,22 @@ export interface FreehandBlock {
   hidden?: boolean
 }
 
-export type LetterBlock = HandwritingBlock | DrawingBlock | FreehandBlock
+export interface ImageBlock {
+  id: string
+  kind: 'image'
+  x: number
+  y: number
+  width: number
+  height: number
+  naturalWidth: number
+  naturalHeight: number
+  name: string
+  dataUrl: string
+  opacity?: number
+  hidden?: boolean
+}
+
+export type LetterBlock = HandwritingBlock | DrawingBlock | FreehandBlock | ImageBlock
 
 export interface PaperTemplate {
   id: PaperTemplateId
@@ -102,6 +119,13 @@ export interface PaperTemplate {
   marginX?: number
   supportsWaxSeal?: boolean
   supportsStamp?: boolean
+}
+
+export interface CustomPaper {
+  name: string
+  dataUrl: string
+  width: number
+  height: number
 }
 
 export type PlaybackSpeed = 0.5 | 1 | 2 | 'instant'

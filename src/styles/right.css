@@ -529,6 +529,66 @@
   border-style: dashed;
 }
 
+.lp-custom-paper {
+  margin-top: 8px;
+}
+
+.lp-custom-paper-active {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.lp-custom-paper-active .lp-template.is-custom {
+  flex: 1;
+}
+
+.lp-upload-btn {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  width: 100%;
+  height: 36px;
+  padding: 0 10px;
+  border: 1px dashed var(--color-border);
+  border-radius: var(--radius-md);
+  background: var(--color-panel);
+  color: var(--color-ink);
+  font: 500 var(--text-xs) / 1 var(--font-sans);
+  cursor: pointer;
+  transition: border-color 120ms ease-out, background-color 120ms ease-out;
+}
+
+.lp-upload-btn:hover:not(:disabled) {
+  border-color: var(--color-muted);
+  background: color-mix(in srgb, var(--color-primary) 6%, var(--color-bg));
+}
+
+.lp-upload-btn:disabled {
+  opacity: 0.6;
+  cursor: progress;
+}
+
+.lp-custom-clear {
+  flex: none;
+  width: 34px;
+  height: 36px;
+  padding: 0;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+  background: var(--color-bg);
+  color: var(--color-muted);
+  display: grid;
+  place-items: center;
+  cursor: pointer;
+}
+
+.lp-custom-clear:hover {
+  color: var(--color-ink-red);
+  background: var(--color-panel);
+}
+
 .lp-toggles {
   display: flex;
   flex-direction: column;

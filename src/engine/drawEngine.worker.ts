@@ -12,7 +12,6 @@ caches.delete('drawgpt-models-v6').catch(() => {})
 export type WorkerInboundMessage =
   | { type: 'init-hand'; url: string }
   | { type: 'init-draw'; sketchUrl: string; wordsUrl: string }
-  | { type: 'load-custom'; target: 'hand' | 'sketch' | 'words'; name: string; buffer: ArrayBuffer }
   | {
       type: 'write'
       jobId: number
@@ -62,6 +61,10 @@ const liveTune: PenTune = { guidance: 2, ink: null }
 const AUTO_RETRY_STROKES = 12
 const PLURAL_SAFE_S = new Set(['cactus', 'bus', 'dress', 'compass', 'hourglass', 'octopus', 'walrus', 'hibiscus'])
 const VOWEL_CONSONANT_START = /^(uni|use|eu)/i
+
+type WriteCacheItem = { kind: 'word'; points: Float32Array } | { kind: 'newline' }
+const WRITE_CACHE_LIMIT = 200
+const writeCache = new Map<string, WriteCacheItem[]>()
 
 interface SketchMetrics {
   strokeCount: number
@@ -350,73 +353,54 @@ self.onmessage = async (event: MessageEvent<WorkerInboundMessage>) => {
       return
     }
 
-    if (msg.type === 'load-custom') {
-      if (msg.target === 'hand') {
-        const pen = await Pen.create(msg.buffer)
-        if (pen.vector) {
-          throw new Error('Selected file is a drawing model, not a handwriting model')
-        }
-        handPen = pen
-        handLoadPromise = Promise.resolve(pen)
-        const orderedWriters = [
-          ...(pen.writers.includes('sam') ? ['sam'] : []),
-          ...pen.writers.filter((w) => w && w !== 'sam'),
-        ]
-        self.postMessage({
-          type: 'ready',
-          target: 'hand',
-          writers: orderedWriters,
-          fast: pen.backend.fast,
-          customName: msg.name,
-        } satisfies WorkerOutboundMessage)
-      } else if (msg.target === 'sketch') {
-        const pen = await Pen.create(msg.buffer)
-        if (!pen.vector) {
-          throw new Error('Selected file is a handwriting model, not a drawing model')
-        }
-        if (wordsEncoder) attachEncoder(pen, wordsEncoder)
-        sketchPen = pen
-        if (wordsEncoder) drawLoadPromise = Promise.resolve({ sketch: pen, words: wordsEncoder })
-        self.postMessage({
-          type: 'ready',
-          target: 'draw',
-          writers: pen.writers,
-          fast: pen.backend.fast,
-          customName: msg.name,
-        } satisfies WorkerOutboundMessage)
-      } else if (msg.target === 'words') {
-        const words = await Words.create(msg.buffer)
-        wordsEncoder = words
-        if (sketchPen) {
-          attachEncoder(sketchPen, words)
-          drawLoadPromise = Promise.resolve({ sketch: sketchPen, words })
-        }
-        self.postMessage({
-          type: 'ready',
-          target: 'draw',
-          fast: sketchPen?.backend.fast ?? words.backend.fast,
-          customName: msg.name,
-        } satisfies WorkerOutboundMessage)
-      }
-      return
-    }
-
     if (msg.type === 'write') {
       if (!handPen) throw new Error('Handwriting model is not loaded yet')
       const t0 = performance.now()
-      for await (const item of handPen.writeLines(msg.text, msg.writer, msg.temperature, msg.seed)) {
+      const cacheKey = `${msg.writer}|${msg.temperature.toFixed(2)}|${msg.seed}|${msg.text}`
+      const cached = writeCache.get(cacheKey)
+      if (cached) {
+        writeCache.delete(cacheKey)
+        writeCache.set(cacheKey, cached)
+        for (const item of cached) {
+          if (cancelledJobs.has(msg.jobId)) {
+            cancelledJobs.delete(msg.jobId)
+            return
+          }
+          if (item.kind === 'newline') {
+            self.postMessage({ type: 'newline', jobId: msg.jobId, blockId: msg.blockId } satisfies WorkerOutboundMessage)
+          } else {
+            const copy = new Float32Array(item.points)
+            self.postMessage(
+              { type: 'word', jobId: msg.jobId, blockId: msg.blockId, points: copy } satisfies WorkerOutboundMessage,
+              [copy.buffer]
+            )
+          }
+        }
+        self.postMessage({
+          type: 'done',
+          jobId: msg.jobId,
+          blockId: msg.blockId,
+          ms: performance.now() - t0,
+        } satisfies WorkerOutboundMessage)
+        return
+      }
+
+      const collected: WriteCacheItem[] = []
+      for await (const item of handPen.writeLines(msg.text, msg.writer, msg.temperature, msg.seed, 3)) {
         await waitIfPaused()
         if (cancelledJobs.has(msg.jobId)) {
           cancelledJobs.delete(msg.jobId)
           return
         }
         if (item.kind === 'newline') {
+          collected.push({ kind: 'newline' })
           self.postMessage({
             type: 'newline',
             jobId: msg.jobId,
             blockId: msg.blockId,
           } satisfies WorkerOutboundMessage)
         } else {
+          collected.push({ kind: 'word', points: new Float32Array(item.points) })
           self.postMessage(
             {
               type: 'word',
@@ -428,6 +412,11 @@ self.onmessage = async (event: MessageEvent<WorkerInboundMessage>) => {
           )
         }
       }
+      if (writeCache.size >= WRITE_CACHE_LIMIT) {
+        const oldest = writeCache.keys().next().value
+        if (oldest !== undefined) writeCache.delete(oldest)
+      }
+      writeCache.set(cacheKey, collected)
       self.postMessage({
         type: 'done',
         jobId: msg.jobId,
@@ -624,16 +613,7 @@ self.onmessage = async (event: MessageEvent<WorkerInboundMessage>) => {
     }
   } catch (err) {
     const message = err instanceof Error ? err.message : String(err)
-    const target =
-      msg.type === 'init-hand'
-        ? 'hand'
-        : msg.type === 'init-draw'
-          ? 'draw'
-          : msg.type === 'load-custom'
-            ? msg.target === 'hand'
-              ? 'hand'
-              : 'draw'
-            : undefined
+    const target = msg.type === 'init-hand' ? 'hand' : msg.type === 'init-draw' ? 'draw' : undefined
     const jobId = 'jobId' in msg ? msg.jobId : undefined
     const blockId = 'blockId' in msg ? msg.blockId : undefined
     self.postMessage({

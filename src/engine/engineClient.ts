@@ -1,38 +1,44 @@
 import type { ModelState, WordItem } from '../types/letter'
 import type { WorkerInboundMessage, WorkerOutboundMessage } from './drawEngine.worker'
 
-const HAND_URL = '/models/hand.npz'
-const SKETCH_URL = '/models/sketch.npz?v=8q5'
-const WORDS_URL = '/models/words.npz'
+const MODEL_BASE = (
+  import.meta.env.VITE_MODEL_BASE_URL ||
+  (import.meta.env.PROD ? 'https://models.tackii.com' : '/models')
+).replace(/\/+$/, '')
+const HAND_URL = `${MODEL_BASE}/hand.npz`
+const SKETCH_URL = `${MODEL_BASE}/sketch.npz?v=8q5`
+const WORDS_URL = `${MODEL_BASE}/words.npz`
 
-export type SynthesisJob =
-  | {
-      kind: 'write'
-      jobId: number
-      blockId: string
-      text: string
-      writer: string
-      temperature: number
-      seed: number
-      onItem: (item: WordItem) => void
-      onDone: (ms: number) => void
-      onError: (msg: string) => void
-    }
-  | {
-      kind: 'draw'
-      jobId: number
-      blockId: string
-      prompt: string
-      source: string
-      guidance: number
-      ink: number
-      strokes?: number | null
-      seed: number
-      count: number
-      onFrame: (k: number, seed: number, points: Float32Array) => void
-      onDone: (ms: number) => void
-      onError: (msg: string) => void
-    }
+export type WriteJob = {
+  kind: 'write'
+  jobId: number
+  blockId: string
+  text: string
+  writer: string
+  temperature: number
+  seed: number
+  onItem: (item: WordItem) => void
+  onDone: (ms: number) => void
+  onError: (msg: string) => void
+}
+
+export type DrawJob = {
+  kind: 'draw'
+  jobId: number
+  blockId: string
+  prompt: string
+  source: string
+  guidance: number
+  ink: number
+  strokes?: number | null
+  seed: number
+  count: number
+  onFrame: (k: number, seed: number, points: Float32Array) => void
+  onDone: (ms: number) => void
+  onError: (msg: string) => void
+}
+
+export type SynthesisJob = WriteJob | DrawJob
 
 type StateListener = (state: EngineSnapshot) => void
 
@@ -44,20 +50,18 @@ export interface EngineSnapshot {
 }
 
 class PenEngineClient {
-  private worker: Worker
+  private handWorker: Worker
+  private drawWorker: Worker
   private nextJobId = 1
-  private queue: SynthesisJob[] = []
-  private activeJob: SynthesisJob | null = null
+  private handQueue: WriteJob[] = []
+  private drawQueue: DrawJob[] = []
+  private activeHandJob: WriteJob | null = null
+  private activeDrawJob: DrawJob | null = null
   private listeners = new Set<StateListener>()
   private handReadyPromise: Promise<void> | null = null
   private drawReadyPromise: Promise<void> | null = null
   private handReadyResolvers: Array<{ resolve: () => void; reject: (e: Error) => void }> = []
   private drawReadyResolvers: Array<{ resolve: () => void; reject: (e: Error) => void }> = []
-  private customUploadResolvers: Array<{
-    target: 'hand' | 'draw'
-    resolve: () => void
-    reject: (e: Error) => void
-  }> = []
 
   private state: EngineSnapshot = {
     hand: {
@@ -71,7 +75,7 @@ class PenEngineClient {
     draw: {
       status: 'idle',
       gotBytes: 0,
-      totalBytes: 49777372 + 25875536,
+      totalBytes: 36280000 + 25875536,
       customName: null,
       fast: false,
       writers: [],
@@ -81,24 +85,28 @@ class PenEngineClient {
   }
 
   constructor() {
-    this.worker = new Worker(new URL('./drawEngine.worker.ts', import.meta.url), { type: 'module' })
-    this.worker.onmessage = (event: MessageEvent<WorkerOutboundMessage>) => {
-      this.handleMessage(event.data)
+    this.handWorker = new Worker(new URL('./drawEngine.worker.ts', import.meta.url), { type: 'module' })
+    this.handWorker.onmessage = (event: MessageEvent<WorkerOutboundMessage>) => {
+      this.handleMessage('hand', event.data)
     }
-    this.worker.onerror = (err) => {
-      const message = err.message || 'Web Worker failed to start'
-      this.state = {
-        ...this.state,
-        hand:
-          this.state.hand.status === 'loading'
-            ? { ...this.state.hand, status: 'error', error: message }
-            : this.state.hand,
-        draw:
-          this.state.draw.status === 'loading'
-            ? { ...this.state.draw, status: 'error', error: message }
-            : this.state.draw,
+    this.handWorker.onerror = (err) => {
+      const message = err.message || 'Handwriting worker failed to start'
+      if (this.state.hand.status === 'loading') {
+        this.state = { ...this.state, hand: { ...this.state.hand, status: 'error', error: message } }
+        this.emit()
       }
-      this.emit()
+    }
+
+    this.drawWorker = new Worker(new URL('./drawEngine.worker.ts', import.meta.url), { type: 'module' })
+    this.drawWorker.onmessage = (event: MessageEvent<WorkerOutboundMessage>) => {
+      this.handleMessage('draw', event.data)
+    }
+    this.drawWorker.onerror = (err) => {
+      const message = err.message || 'Drawing worker failed to start'
+      if (this.state.draw.status === 'loading') {
+        this.state = { ...this.state, draw: { ...this.state.draw, status: 'error', error: message } }
+        this.emit()
+      }
     }
   }
 
@@ -114,13 +122,17 @@ class PenEngineClient {
     return this.state
   }
 
+  private currentActiveId(): number | null {
+    return this.activeHandJob?.jobId ?? this.activeDrawJob?.jobId ?? null
+  }
+
   private emit(): void {
     for (const listener of this.listeners) {
       listener(this.state)
     }
   }
 
-  private handleMessage(msg: WorkerOutboundMessage): void {
+  private handleMessage(channel: 'hand' | 'draw', msg: WorkerOutboundMessage): void {
     if (msg.type === 'progress') {
       const prev = this.state[msg.target]
       this.state = {
@@ -155,16 +167,13 @@ class PenEngineClient {
         const list = this.handReadyResolvers
         this.handReadyResolvers = []
         list.forEach((r) => r.resolve())
+        this.pumpHandQueue()
       } else {
         const list = this.drawReadyResolvers
         this.drawReadyResolvers = []
         list.forEach((r) => r.resolve())
+        this.pumpDrawQueue()
       }
-      this.customUploadResolvers
-        .filter((r) => r.target === msg.target)
-        .forEach((r) => r.resolve())
-      this.customUploadResolvers = this.customUploadResolvers.filter((r) => r.target !== msg.target)
-      this.pumpQueue()
       return
     }
 
@@ -193,51 +202,59 @@ class PenEngineClient {
           this.drawReadyResolvers = []
           list.forEach((r) => r.reject(err))
         }
-        this.customUploadResolvers
-          .filter((r) => r.target === msg.target)
-          .forEach((r) => r.reject(err))
-        this.customUploadResolvers = this.customUploadResolvers.filter((r) => r.target !== msg.target)
       }
 
-      if (msg.jobId && this.activeJob?.jobId === msg.jobId) {
-        const job = this.activeJob
-        this.activeJob = null
-        this.state = { ...this.state, activeJobId: null }
+      if (channel === 'hand' && msg.jobId && this.activeHandJob?.jobId === msg.jobId) {
+        const job = this.activeHandJob
+        this.activeHandJob = null
+        this.state = { ...this.state, activeJobId: this.currentActiveId() }
         this.emit()
         job.onError(msg.message)
-        this.pumpQueue()
+        this.pumpHandQueue()
+      } else if (channel === 'draw' && msg.jobId && this.activeDrawJob?.jobId === msg.jobId) {
+        const job = this.activeDrawJob
+        this.activeDrawJob = null
+        this.state = { ...this.state, activeJobId: this.currentActiveId() }
+        this.emit()
+        job.onError(msg.message)
+        this.pumpDrawQueue()
       }
       return
     }
 
-    if (!this.activeJob || msg.jobId !== this.activeJob.jobId) return
-
-    if (msg.type === 'word' && this.activeJob.kind === 'write') {
-      this.activeJob.onItem({ kind: 'word', points: msg.points })
+    if (channel === 'hand') {
+      if (!this.activeHandJob || msg.jobId !== this.activeHandJob.jobId) return
+      if (msg.type === 'word') {
+        this.activeHandJob.onItem({ kind: 'word', points: msg.points })
+        return
+      }
+      if (msg.type === 'newline') {
+        this.activeHandJob.onItem({ kind: 'newline' })
+        return
+      }
+      if (msg.type === 'done') {
+        const finished = this.activeHandJob
+        this.activeHandJob = null
+        this.state = { ...this.state, activeJobId: this.currentActiveId(), lastDurationMs: msg.ms }
+        this.emit()
+        finished.onDone(msg.ms)
+        this.pumpHandQueue()
+      }
       return
     }
 
-    if (msg.type === 'newline' && this.activeJob.kind === 'write') {
-      this.activeJob.onItem({ kind: 'newline' })
+    if (!this.activeDrawJob || msg.jobId !== this.activeDrawJob.jobId) return
+    if (msg.type === 'sketch-frame') {
+      this.activeDrawJob.onFrame(msg.k, msg.seed, msg.points)
       return
     }
-
-    if (msg.type === 'sketch-frame' && this.activeJob.kind === 'draw') {
-      this.activeJob.onFrame(msg.k, msg.seed, msg.points)
-      return
-    }
-
     if (msg.type === 'done') {
-      const finished = this.activeJob
-      this.activeJob = null
-      this.state = {
-        ...this.state,
-        activeJobId: null,
-        lastDurationMs: msg.ms,
-      }
+      const finished = this.activeDrawJob
+      this.activeDrawJob = null
+      this.state = { ...this.state, activeJobId: this.currentActiveId(), lastDurationMs: msg.ms }
       this.emit()
       finished.onDone(msg.ms)
-      this.pumpQueue()
+      this.pumpDrawQueue()
     }
   }
 
@@ -251,7 +268,7 @@ class PenEngineClient {
       this.emit()
       this.handReadyPromise = new Promise<void>((resolve, reject) => {
         this.handReadyResolvers.push({ resolve, reject })
-        this.worker.postMessage({ type: 'init-hand', url: HAND_URL } satisfies WorkerInboundMessage)
+        this.handWorker.postMessage({ type: 'init-hand', url: HAND_URL } satisfies WorkerInboundMessage)
       })
     }
     return this.handReadyPromise
@@ -267,7 +284,7 @@ class PenEngineClient {
       this.emit()
       this.drawReadyPromise = new Promise<void>((resolve, reject) => {
         this.drawReadyResolvers.push({ resolve, reject })
-        this.worker.postMessage({
+        this.drawWorker.postMessage({
           type: 'init-draw',
           sketchUrl: SKETCH_URL,
           wordsUrl: WORDS_URL,
@@ -277,35 +294,26 @@ class PenEngineClient {
     return this.drawReadyPromise
   }
 
-  async loadCustomModel(target: 'hand' | 'sketch', file: File): Promise<void> {
-    if (target === 'sketch') {
-      await this.ensureDrawReady()
-    }
-    const buffer = await file.arrayBuffer()
-    return new Promise<void>((resolve, reject) => {
-      const mappedTarget: 'hand' | 'draw' = target === 'hand' ? 'hand' : 'draw'
-      this.customUploadResolvers.push({ target: mappedTarget, resolve, reject })
-      this.worker.postMessage(
-        {
-          type: 'load-custom',
-          target,
-          name: file.name,
-          buffer,
-        } satisfies WorkerInboundMessage,
-        [buffer]
-      )
-    })
-  }
-
   cancelBlockJobs(blockId: string): void {
-    this.queue = this.queue.filter((job) => job.blockId !== blockId)
-    if (this.activeJob?.blockId === blockId) {
-      const id = this.activeJob.jobId
-      this.worker.postMessage({ type: 'cancel', jobId: id } satisfies WorkerInboundMessage)
-      this.activeJob = null
-      this.state = { ...this.state, activeJobId: null }
+    this.handQueue = this.handQueue.filter((job) => job.blockId !== blockId)
+    this.drawQueue = this.drawQueue.filter((job) => job.blockId !== blockId)
+
+    let changed = false
+    if (this.activeHandJob?.blockId === blockId) {
+      this.handWorker.postMessage({ type: 'cancel', jobId: this.activeHandJob.jobId } satisfies WorkerInboundMessage)
+      this.activeHandJob = null
+      changed = true
+    }
+    if (this.activeDrawJob?.blockId === blockId) {
+      this.drawWorker.postMessage({ type: 'cancel', jobId: this.activeDrawJob.jobId } satisfies WorkerInboundMessage)
+      this.activeDrawJob = null
+      changed = true
+    }
+    if (changed) {
+      this.state = { ...this.state, activeJobId: this.currentActiveId() }
       this.emit()
-      this.pumpQueue()
+      this.pumpHandQueue()
+      this.pumpDrawQueue()
     }
   }
 
@@ -321,11 +329,11 @@ class PenEngineClient {
   }): number {
     this.cancelBlockJobs(params.blockId)
     const jobId = this.nextJobId++
-    this.queue.push({ kind: 'write', jobId, ...params })
+    this.handQueue.push({ kind: 'write', jobId, ...params })
     this.ensureHandReady()
-      .then(() => this.pumpQueue())
+      .then(() => this.pumpHandQueue())
       .catch((err) => {
-        this.queue = this.queue.filter((j) => j.jobId !== jobId)
+        this.handQueue = this.handQueue.filter((j) => j.jobId !== jobId)
         params.onError(err instanceof Error ? err.message : String(err))
       })
     return jobId
@@ -346,60 +354,60 @@ class PenEngineClient {
   }): number {
     this.cancelBlockJobs(params.blockId)
     const jobId = this.nextJobId++
-    this.queue.push({ kind: 'draw', jobId, count: params.count ?? 4, ...params })
+    this.drawQueue.push({ kind: 'draw', jobId, count: params.count ?? 4, ...params })
     this.ensureDrawReady()
-      .then(() => this.pumpQueue())
+      .then(() => this.pumpDrawQueue())
       .catch((err) => {
-        this.queue = this.queue.filter((j) => j.jobId !== jobId)
+        this.drawQueue = this.drawQueue.filter((j) => j.jobId !== jobId)
         params.onError(err instanceof Error ? err.message : String(err))
       })
     return jobId
   }
 
   setPaused(paused: boolean): void {
-    this.worker.postMessage({ type: 'pause', paused } satisfies WorkerInboundMessage)
+    this.handWorker.postMessage({ type: 'pause', paused } satisfies WorkerInboundMessage)
+    this.drawWorker.postMessage({ type: 'pause', paused } satisfies WorkerInboundMessage)
   }
 
   updateLiveTune(guidance: number, ink: number): void {
-    this.worker.postMessage({ type: 'tune', guidance, ink } satisfies WorkerInboundMessage)
+    this.drawWorker.postMessage({ type: 'tune', guidance, ink } satisfies WorkerInboundMessage)
   }
 
-  private pumpQueue(): void {
-    if (this.activeJob || !this.queue.length) return
-    const nextIndex = this.queue.findIndex((job) =>
-      job.kind === 'write' ? this.state.hand.status === 'ready' : this.state.draw.status === 'ready'
-    )
-    if (nextIndex < 0) return
-
-    const [job] = this.queue.splice(nextIndex, 1)
-    this.activeJob = job
+  private pumpHandQueue(): void {
+    if (this.activeHandJob || !this.handQueue.length || this.state.hand.status !== 'ready') return
+    const job = this.handQueue.shift()!
+    this.activeHandJob = job
     this.state = { ...this.state, activeJobId: job.jobId }
     this.emit()
+    this.handWorker.postMessage({
+      type: 'write',
+      jobId: job.jobId,
+      blockId: job.blockId,
+      text: job.text,
+      writer: job.writer,
+      temperature: job.temperature,
+      seed: job.seed,
+    } satisfies WorkerInboundMessage)
+  }
 
-    if (job.kind === 'write') {
-      this.worker.postMessage({
-        type: 'write',
-        jobId: job.jobId,
-        blockId: job.blockId,
-        text: job.text,
-        writer: job.writer,
-        temperature: job.temperature,
-        seed: job.seed,
-      } satisfies WorkerInboundMessage)
-    } else {
-      this.worker.postMessage({
-        type: 'draw',
-        jobId: job.jobId,
-        blockId: job.blockId,
-        prompt: job.prompt,
-        source: job.source,
-        guidance: job.guidance,
-        ink: job.ink,
-        strokes: job.strokes ?? null,
-        seed: job.seed,
-        count: job.count,
-      } satisfies WorkerInboundMessage)
-    }
+  private pumpDrawQueue(): void {
+    if (this.activeDrawJob || !this.drawQueue.length || this.state.draw.status !== 'ready') return
+    const job = this.drawQueue.shift()!
+    this.activeDrawJob = job
+    this.state = { ...this.state, activeJobId: job.jobId }
+    this.emit()
+    this.drawWorker.postMessage({
+      type: 'draw',
+      jobId: job.jobId,
+      blockId: job.blockId,
+      prompt: job.prompt,
+      source: job.source,
+      guidance: job.guidance,
+      ink: job.ink,
+      strokes: job.strokes ?? null,
+      seed: job.seed,
+      count: job.count,
+    } satisfies WorkerInboundMessage)
   }
 }
 

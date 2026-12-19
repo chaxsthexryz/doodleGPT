@@ -179,7 +179,7 @@ export function CookieBanner() {
             <h2 id={`${id}-bt`}>Your letters stay private</h2>
           </div>
           <p id={`${id}-bd`}>
-            What you write never leaves this browser. We use cookies only for ads, which keep DrawGPT free. Google
+            What you write never leaves this browser. We use cookies only for ads, which keep tackii free. Google
             and its partners may use them to show ads based on your visits. <a href="/privacy.html">Privacy policy</a>
           </p>
           <div className="cookie-banner-actions">

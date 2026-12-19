@@ -126,8 +126,8 @@
 }
 
 .sheet-drop {
-  fill: color-mix(in srgb, var(--color-primary) 8%, transparent);
-  stroke: var(--color-primary);
+  fill: var(--color-select-soft);
+  stroke: var(--color-select);
   stroke-width: 2;
   stroke-dasharray: 10 6;
   vector-effect: non-scaling-stroke;
@@ -147,19 +147,19 @@
 }
 
 .letter-svg[data-tool='select'] .block-hit:hover {
-  stroke: var(--color-primary);
-  stroke-opacity: 0.4;
+  stroke: var(--color-select);
+  stroke-opacity: 0.55;
 }
 
 .block-hit.is-selected,
 .letter-svg[data-tool='select'] .block-hit.is-selected:hover {
-  stroke: var(--color-primary);
+  stroke: var(--color-select);
   stroke-opacity: 1;
 }
 
 .block-handle {
   fill: var(--color-bg);
-  stroke: var(--color-primary);
+  stroke: var(--color-select);
   stroke-width: 1.5;
   vector-effect: non-scaling-stroke;
   touch-action: none;
@@ -256,6 +256,7 @@
 }
 
 .sheet-thumb {
+  position: relative;
   display: flex;
   flex-direction: column;
   align-items: center;
@@ -266,6 +267,30 @@
   font: 500 var(--text-xs) / 1 var(--font-sans);
   color: var(--color-muted);
   cursor: pointer;
+}
+
+.sheet-thumb.is-dragging {
+  opacity: 0.4;
+}
+
+.sheet-thumb.is-drop-before::before,
+.sheet-thumb.is-drop-after::after {
+  content: '';
+  position: absolute;
+  left: -4px;
+  right: -4px;
+  height: 2.5px;
+  border-radius: 999px;
+  background: var(--color-select);
+  pointer-events: none;
+}
+
+.sheet-thumb.is-drop-before::before {
+  top: -8px;
+}
+
+.sheet-thumb.is-drop-after::after {
+  bottom: -8px;
 }
 
 .sheet-thumb svg {
@@ -311,6 +336,32 @@
   stroke: var(--color-muted);
   stroke-width: 8;
   opacity: 0.4;
+}
+
+.sheet-add-page {
+  flex: none;
+  width: 58px;
+  height: 40px;
+  padding: 0;
+  border: 1.5px dashed var(--color-border);
+  border-radius: 4px;
+  background: transparent;
+  color: var(--color-muted);
+  display: grid;
+  place-items: center;
+  cursor: pointer;
+  transition: border-color 140ms ease-out, color 140ms ease-out, background-color 140ms ease-out;
+}
+
+.sheet-add-page:hover {
+  border-color: var(--color-primary);
+  color: var(--color-primary);
+  background: var(--color-bg);
+}
+
+.sheet-add-page:focus-visible {
+  outline: 2px solid var(--color-primary);
+  outline-offset: 2px;
 }
 
 /* Floating zoom control inside .sheet-viewport */
@@ -371,6 +422,74 @@
 .sheet-zoom-pct:focus-visible {
   outline: 2px solid var(--color-primary);
   outline-offset: 1px;
+}
+
+/* Right-click context menu on blocks and paper canvas */
+.sheet-ctx-menu {
+  position: fixed;
+  z-index: 60;
+  min-width: 196px;
+  padding: 5px;
+  background: var(--color-bg);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+  box-shadow: var(--shadow-float);
+  font-family: var(--font-sans);
+  animation: sel-rise 120ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.sheet-ctx-item {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 32px;
+  padding: 0 9px;
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--color-ink);
+  font: 500 var(--text-sm) / 1 var(--font-sans);
+  text-align: left;
+  cursor: pointer;
+  transition: background-color 110ms ease-out, color 110ms ease-out;
+}
+
+.sheet-ctx-item svg {
+  color: var(--color-muted);
+  flex: none;
+}
+
+.sheet-ctx-item:hover:not(:disabled) {
+  background: var(--color-panel);
+}
+
+.sheet-ctx-item:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+
+.sheet-ctx-item.is-danger:hover:not(:disabled),
+.sheet-ctx-item.is-danger:hover:not(:disabled) svg {
+  color: var(--color-ink-red);
+  background: color-mix(in srgb, var(--color-ink-red) 8%, transparent);
+}
+
+.sheet-ctx-item:focus-visible {
+  outline: 2px solid var(--color-select);
+  outline-offset: 1px;
+}
+
+.sheet-ctx-kbd {
+  margin-left: auto;
+  font-size: 11px;
+  color: var(--color-muted);
+}
+
+.sheet-ctx-sep {
+  height: 1px;
+  margin: 4px 2px;
+  background: var(--color-border);
 }
 
 @media (prefers-reduced-motion: reduce) {

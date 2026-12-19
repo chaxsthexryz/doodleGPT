@@ -1,8 +1,8 @@
 <?xml version="1.0" encoding="UTF-8"?>
-<!-- TODO: replace placeholder domain (yourdomain.com) -->
 <urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
-  <url><loc>https://yourdomain.com/</loc></url>
-  <url><loc>https://yourdomain.com/about.html</loc><lastmod>2026-12-17</lastmod></url>
-  <url><loc>https://yourdomain.com/privacy.html</loc><lastmod>2026-12-17</lastmod></url>
-  <url><loc>https://yourdomain.com/terms.html</loc><lastmod>2026-12-17</lastmod></url>
+  <url><loc>https://tackii.com/</loc><lastmod>2026-12-19</lastmod></url>
+  <url><loc>https://tackii.com/text-to-handwriting</loc><lastmod>2026-12-19</lastmod></url>
+  <url><loc>https://tackii.com/about.html</loc><lastmod>2026-12-19</lastmod></url>
+  <url><loc>https://tackii.com/privacy.html</loc><lastmod>2026-12-19</lastmod></url>
+  <url><loc>https://tackii.com/terms.html</loc><lastmod>2026-12-19</lastmod></url>
 </urlset>

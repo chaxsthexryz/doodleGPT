@@ -28,7 +28,7 @@ export function exportLetterAsSvg(
   svgEl: SVGSVGElement,
   width: number,
   height: number,
-  filename = 'drawgpt.svg',
+  filename = 'tackii.svg',
   y = 0
 ): void {
   const clean = cloneCleanSvg(svgEl, width, height, y)
@@ -77,7 +77,7 @@ export async function exportLetterAsPng(
   svgEl: SVGSVGElement,
   width: number,
   height: number,
-  filename = 'drawgpt.png',
+  filename = 'tackii.png',
   longEdgePx?: number,
   y = 0
 ): Promise<void> {
@@ -93,7 +93,7 @@ export async function exportLetterAsPdf(
   width: number,
   height: number,
   orientation: 'portrait' | 'landscape',
-  filename = 'drawgpt.pdf',
+  filename = 'tackii.pdf',
   longEdgePx?: number,
   /** Top of each page to include, in sheet coordinates: one PDF page per entry. */
   pageYs: number[] = [0]

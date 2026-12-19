@@ -164,55 +164,62 @@ export function serializeLetterPayload(
   showStamp: boolean,
   blocks: LetterBlock[]
 ): SharedLetterPayload {
-  const compactBlocks: CompactBlock[] = blocks.map((b) => {
+  const compactBlocks: CompactBlock[] = blocks.flatMap((b): CompactBlock[] => {
+    if (b.kind === 'image') return []
     if (b.kind === 'handwriting') {
-      return {
-        k: 'h',
-        r: b.role,
+      return [
+        {
+          k: 'h',
+          r: b.role,
+          x: Math.round(b.x),
+          y: Math.round(b.y),
+          w: Math.round(b.width),
+          tx: b.text,
+          wr: b.writer,
+          tm: b.temperature,
+          sc: Math.round(b.scale),
+          c: b.inkColor,
+          sw: b.strokeWidth,
+          nb: b.nibStyle ?? 'fountain',
+          sd: b.seed,
+          pt: b.penType,
+          hd: b.hidden ? 1 : undefined,
+          fl: b.floating ? 1 : undefined,
+          pb: b.pageBreakBefore ? 1 : undefined,
+        },
+      ]
+    }
+    if (b.kind === 'freehand') {
+      return [
+        {
+          k: 'f',
+          s: b.strokes.map((st) => st.map((v) => Math.round(v * 10) / 10)),
+          c: b.inkColor,
+          pt: b.penType,
+          sw: b.strokeWidth,
+          hd: b.hidden ? 1 : undefined,
+        },
+      ]
+    }
+    return [
+      {
+        k: 'd',
         x: Math.round(b.x),
         y: Math.round(b.y),
         w: Math.round(b.width),
-        tx: b.text,
-        wr: b.writer,
-        tm: b.temperature,
-        sc: Math.round(b.scale),
+        h: Math.round(b.height),
+        p: b.prompt,
+        sr: b.source,
+        g: b.guidance,
+        in: b.inkDensity,
         c: b.inkColor,
         sw: b.strokeWidth,
         nb: b.nibStyle ?? 'fountain',
         sd: b.seed,
         pt: b.penType,
         hd: b.hidden ? 1 : undefined,
-        fl: b.floating ? 1 : undefined,
-        pb: b.pageBreakBefore ? 1 : undefined,
-      }
-    }
-    if (b.kind === 'freehand') {
-      return {
-        k: 'f',
-        s: b.strokes.map((st) => st.map((v) => Math.round(v * 10) / 10)),
-        c: b.inkColor,
-        pt: b.penType,
-        sw: b.strokeWidth,
-        hd: b.hidden ? 1 : undefined,
-      }
-    }
-    return {
-      k: 'd',
-      x: Math.round(b.x),
-      y: Math.round(b.y),
-      w: Math.round(b.width),
-      h: Math.round(b.height),
-      p: b.prompt,
-      sr: b.source,
-      g: b.guidance,
-      in: b.inkDensity,
-      c: b.inkColor,
-      sw: b.strokeWidth,
-      nb: b.nibStyle ?? 'fountain',
-      sd: b.seed,
-      pt: b.penType,
-      hd: b.hidden ? 1 : undefined,
-    }
+      },
+    ]
   })
   return { v: 1, t: templateId, wx: showWaxSeal, st: showStamp, pg: 1, b: compactBlocks }
 }

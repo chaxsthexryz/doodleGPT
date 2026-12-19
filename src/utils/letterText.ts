@@ -1,4 +1,6 @@
-import type { HandwritingBlock, HandwritingRole, LetterBlock, PenType } from '../types/letter'
+import type { HandwritingBlock, HandwritingRole, LetterBlock, PaperTemplate, PenType } from '../types/letter'
+import { pageMargins, pageTop } from './paginate'
+import { LINE_HEIGHT_UNITS } from './strokeLayout'
 
 /** The text area caps the letter here; longer pastes are cut. */
 export const MAX_LETTER_CHARS = 6000
@@ -93,15 +95,15 @@ const newId = () => `write-${Date.now().toString(36)}-t${syncCounter++}`
  */
 export function syncBlocksFromText(text: string, blocks: LetterBlock[], style: LetterStyle): SyncResult {
   const spans = paragraphSpans(text.slice(0, MAX_LETTER_CHARS))
-  const paras: Array<{ text: string; pageBreakBefore: boolean }> = []
-  let pendingBreak = false
+  const paras: Array<{ text: string; pageBreakCount: number }> = []
+  let pendingBreaks = 0
   for (const s of spans) {
     if (s.text === PAGE_BREAK) {
-      pendingBreak = paras.length > 0 || pendingBreak
+      pendingBreaks += 1
       continue
     }
-    paras.push({ text: s.text, pageBreakBefore: pendingBreak })
-    pendingBreak = false
+    paras.push({ text: s.text, pageBreakCount: pendingBreaks })
+    pendingBreaks = 0
   }
   const roles = inferRoles(paras.map((p) => p.text))
 
@@ -117,10 +119,17 @@ export function syncBlocksFromText(text: string, blocks: LetterBlock[], style: L
   const out: HandwritingBlock[] = paras.map((p, i) => {
     const role = roles[i]
     const kept = matched[i]
+    const hasBreak = p.pageBreakCount > 0
     if (kept) {
-      return kept.role === role && Boolean(kept.pageBreakBefore) === p.pageBreakBefore
+      const keptCount = kept.pageBreakCount ?? (kept.pageBreakBefore ? 1 : 0)
+      return kept.role === role && Boolean(kept.pageBreakBefore) === hasBreak && keptCount === p.pageBreakCount
         ? kept
-        : { ...kept, role, pageBreakBefore: p.pageBreakBefore || undefined }
+        : {
+            ...kept,
+            role,
+            pageBreakBefore: hasBreak || undefined,
+            pageBreakCount: p.pageBreakCount || undefined,
+          }
     }
     const reuse = existing[i] && !used.has(existing[i].id) ? existing[i] : null
     if (reuse) used.add(reuse.id)
@@ -140,7 +149,8 @@ export function syncBlocksFromText(text: string, blocks: LetterBlock[], style: L
       nibStyle: (reuse?.penType ?? style.penType) === 'fountain' ? 'fountain' : 'monoline',
       penType: reuse?.penType ?? style.penType,
       seed: textSeed(p.text),
-      pageBreakBefore: p.pageBreakBefore || undefined,
+      pageBreakBefore: hasBreak || undefined,
+      pageBreakCount: p.pageBreakCount || undefined,
       items: [],
       status: 'idle',
     }
@@ -157,7 +167,8 @@ export function textFromBlocks(blocks: LetterBlock[]): string {
   const parts: string[] = []
   for (const b of blocks) {
     if (b.kind !== 'handwriting' || b.floating) continue
-    if (b.pageBreakBefore && parts.length) parts.push(PAGE_BREAK)
+    const breaks = b.pageBreakCount ?? (b.pageBreakBefore ? 1 : 0)
+    for (let i = 0; i < breaks; i++) parts.push(PAGE_BREAK)
     parts.push(b.text.trim())
   }
   return parts.filter(Boolean).join('\n\n')
@@ -170,4 +181,90 @@ export function paragraphRange(text: string, n: number): TextSpan | null {
 
 export function countWords(text: string): number {
   return text.split(/\s+/).filter((w) => w && w !== PAGE_BREAK).length
+}
+
+/** Splits raw text into independent draggable/selectable HandwritingBlocks laid out cleanly across pages. */
+export function createFloatingBlocksFromText(
+  rawText: string,
+  template: PaperTemplate,
+  style: LetterStyle
+): HandwritingBlock[] {
+  const spans = paragraphSpans(rawText.slice(0, MAX_LETTER_CHARS))
+  const paras: Array<{ text: string; pageBreakBefore: boolean }> = []
+  let pendingBreak = false
+  for (const s of spans) {
+    if (s.text === PAGE_BREAK) {
+      pendingBreak = paras.length > 0 || pendingBreak
+      continue
+    }
+    paras.push({ text: s.text, pageBreakBefore: pendingBreak })
+    pendingBreak = false
+  }
+  if (!paras.length) return []
+
+  const roles = inferRoles(paras.map((p) => p.text))
+  const m = pageMargins(template, style.scale)
+  const contentW = Math.max(140, template.width - m.left - m.right)
+  const LH = LINE_HEIGHT_UNITS * style.scale
+  const ls = template.lineSpacing
+  const pitch = ls ? ls * Math.max(1, Math.round(LH / ls)) : LH
+  const gap = ls ? ls : Math.round(pitch * 0.5)
+  const charW = 0.2 * style.scale
+
+  let page = 0
+  let y = m.top
+
+  return paras.map((p, idx) => {
+    const role = roles[idx]
+    if (p.pageBreakBefore && y > m.top) {
+      page += 1
+      y = m.top
+    }
+
+    let width = contentW
+    let x = m.left
+    if (role === 'date') {
+      width = Math.min(250, contentW)
+      x = Math.round(template.width - m.right - width)
+    } else if (role === 'signature') {
+      width = Math.min(280, Math.round(contentW * 0.52))
+      x = Math.round(m.left + contentW * 0.45)
+    }
+
+    let lineCount = 0
+    for (const hard of p.text.split('\n')) {
+      const w = hard.trim().length * charW
+      lineCount += w > 0 ? Math.max(1, Math.ceil(w / Math.max(80, width))) : 1
+    }
+    const estH = Math.max(1, lineCount) * pitch
+
+    if (y + estH > template.height - m.bottom && y > m.top) {
+      page += 1
+      y = m.top
+    }
+
+    const block: HandwritingBlock = {
+      id: newId(),
+      kind: 'handwriting',
+      floating: true,
+      role,
+      x,
+      y: pageTop(page, template) + Math.round(y),
+      width,
+      text: p.text,
+      writer: style.writer,
+      temperature: style.temperature,
+      scale: style.scale,
+      inkColor: style.inkColor,
+      strokeWidth: style.strokeWidth,
+      nibStyle: style.penType === 'fountain' ? 'fountain' : 'monoline',
+      penType: style.penType,
+      seed: textSeed(p.text),
+      items: [],
+      status: 'idle',
+    }
+
+    y += estH + gap
+    return block
+  })
 }

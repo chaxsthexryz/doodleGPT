@@ -11,6 +11,8 @@ import { Button } from './ui/Button'
 export interface LoadingCardProps {
   hand: ModelState
   draw: ModelState
+  /** When false, draw model preloads silently in the background without blocking the UI. */
+  showDrawLoading?: boolean
   /** Retry a failed download. Without it, Retry reloads the page. */
   onRetry?: () => void
 }
@@ -24,10 +26,10 @@ function etaText(seconds: number) {
   return `about ${Math.round(seconds / 60)} min left`
 }
 
-export function LoadingCard({ hand, draw, onRetry }: LoadingCardProps) {
+export function LoadingCard({ hand, draw, showDrawLoading = true, onRetry }: LoadingCardProps) {
   const rows = [
     { key: 'hand', name: 'Handwriting model', state: hand },
-    { key: 'draw', name: 'Word reader + Doodle model', state: draw },
+    ...(showDrawLoading ? [{ key: 'draw', name: 'Word reader + Doodle model', state: draw }] : []),
   ].filter((r) => r.state.status !== 'idle')
 
   const loading = rows.some((r) => r.state.status === 'loading')
