@@ -19,6 +19,12 @@
     />
     <meta property="og:type" content="website" />
     <meta property="og:url" content="https://tackii.com/text-to-handwriting/" />
+    <meta property="og:site_name" content="tackii" />
+    <meta property="og:image" content="https://tackii.com/og-image.png" />
+    <meta property="og:image:width" content="1200" />
+    <meta property="og:image:height" content="630" />
+    <meta property="og:image:alt" content="tackii: free text to handwriting in your browser" />
+    <meta name="twitter:card" content="summary_large_image" />
     <script type="application/ld+json">
       {
         "@context": "https://schema.org",
@@ -26,6 +32,7 @@
         "name": "tackii — Text to Handwriting",
         "alternateName": ["Text to Handwritten", "Text to Handwrite"],
         "url": "https://tackii.com/text-to-handwriting/",
+        "publisher": { "@id": "https://tackii.com/#organization" },
         "applicationCategory": "UtilitiesApplication",
         "operatingSystem": "Any",
         "description": "Free browser-based text to handwriting converter that writes typed words stroke by stroke onto lined paper, custom worksheets, or stationery with doodles and images.",
@@ -39,6 +46,78 @@
           "Natural stroke-by-stroke handwriting styles and pen types",
           "Upload custom lined paper, PDFs, or page images",
           "Export print-ready PNG, PDF, and single-line SVG"
+        ]
+      }
+    </script>
+    <script type="application/ld+json">
+      {
+        "@context": "https://schema.org",
+        "@type": "FAQPage",
+        "mainEntity": [
+          {
+            "@type": "Question",
+            "name": "How do I convert text to handwritten pages?",
+            "acceptedAnswer": {
+              "@type": "Answer",
+              "text": "Type or paste your text (or import a .txt or .docx file) on the left, choose a handwriting style, ink, and paper such as lined notebook, then export your handwritten pages as PNG, PDF, or SVG."
+            }
+          },
+          {
+            "@type": "Question",
+            "name": "Does tackii look like real handwriting or just a font?",
+            "acceptedAnswer": {
+              "@type": "Answer",
+              "text": "Every letter is drawn stroke by stroke by a pen model rather than stamped from a fixed font file, so shapes connect and vary naturally from line to line like real handwrite output."
+            }
+          },
+          {
+            "@type": "Question",
+            "name": "Is tackii free?",
+            "acceptedAnswer": {
+              "@type": "Answer",
+              "text": "Yes. Every text to handwriting feature is free with no account required."
+            }
+          },
+          {
+            "@type": "Question",
+            "name": "Does my text leave my device?",
+            "acceptedAnswer": {
+              "@type": "Answer",
+              "text": "No. The handwriting and doodle models run inside your browser, so what you type and draw is never uploaded. Download it or share its link to keep a copy."
+            }
+          },
+          {
+            "@type": "Question",
+            "name": "Can I upload my own lined paper, worksheet, or images?",
+            "acceptedAnswer": {
+              "@type": "Answer",
+              "text": "Yes. Open Paper to upload a PNG, JPG, WEBP, or PDF background as your writing sheet, or click Image to place logos, photos, and transparent PNG stickers anywhere on a page."
+            }
+          },
+          {
+            "@type": "Question",
+            "name": "Can I use what I make commercially?",
+            "acceptedAnswer": {
+              "@type": "Answer",
+              "text": "Yes. Your letters and doodles are yours to print, sell, or use in products like cards and Cricut projects. See the Terms page for full details."
+            }
+          },
+          {
+            "@type": "Question",
+            "name": "How do I print my handwritten pages?",
+            "acceptedAnswer": {
+              "@type": "Answer",
+              "text": "Choose Download, then PDF, pick US Letter, A4, or a folded card size, and print at 100% actual scale."
+            }
+          },
+          {
+            "@type": "Question",
+            "name": "What is a doodle?",
+            "acceptedAnswer": {
+              "@type": "Answer",
+              "text": "Type a short idea like “a cat with a balloon” or pick a quick starter prompt. A sketch model draws four options stroke by stroke in your ink color; pick one and drag or resize it anywhere on the page."
+            }
+          }
         ]
       }
     </script>
@@ -61,7 +140,7 @@
         <section class="pg-hero">
           <div class="pg-hero-in">
             <p class="pg-eyebrow">Free online tool</p>
-            <h1 class="pg-title">Turn typed words into a <span class="pg-mark">handwritten</span> letter</h1>
+            <h1 class="pg-title">Text to handwriting: turn typed words into a <span class="pg-mark">handwritten</span> letter</h1>
             <p class="pg-lede">
               Write notes, cards, worksheets, or multi-page letters in your browser. tackii draws every character stroke
               by stroke using a neural pen model — never a repetitive handwriting font — and keeps everything privately
