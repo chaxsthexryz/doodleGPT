@@ -1410,7 +1410,7 @@ function App() {
       <main id="main" className="ed-page">
         <section className="ed-hero" aria-labelledby="ed-hero-title">
           <h1 id="ed-hero-title" className="ed-hero-title">
-            Turn typed words into a <HeroHandwritten /> letter
+            Text to handwriting: turn typed words into a <HeroHandwritten /> letter
           </h1>
           <p className="ed-hero-lede">
             Write notes, cards, or letters on the left — add pen doodles or images on the same page. Free, no account,
