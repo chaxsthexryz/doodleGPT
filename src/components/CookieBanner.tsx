@@ -5,7 +5,7 @@ import { Button } from './ui/Button'
 
 /*
  * Cookie consent (Doop P-04 banner, P-05 settings) + Google Consent Mode v2.
- * The only optional purpose is ads personalization: the site runs no analytics.
+ * Covers analytics measurement and ads personalization.
  */
 
 const STORAGE_KEY = 'drawgpt.consent.v1'
@@ -15,6 +15,7 @@ export const CONSENT_EVENT = 'drawgpt:consent'
 
 export interface Consent {
   ads: boolean
+  analytics?: boolean
   ts: number
 }
 
@@ -28,7 +29,12 @@ declare global {
 export function getConsent(): Consent | null {
   try {
     const v = JSON.parse(localStorage.getItem(STORAGE_KEY) ?? 'null')
-    return typeof v?.ads === 'boolean' ? { ads: v.ads, ts: Number(v.ts) || 0 } : null
+    if (typeof v?.ads !== 'boolean') return null
+    return {
+      ads: v.ads,
+      analytics: typeof v.analytics === 'boolean' ? v.analytics : v.ads,
+      ts: Number(v.ts) || 0,
+    }
   } catch {
     return null
   }
@@ -39,32 +45,51 @@ function gtag(..._args: unknown[]) {
   ;(window.dataLayer = window.dataLayer || []).push(arguments)
 }
 
-const consentState = (ads: boolean) => {
-  const v = ads ? 'granted' : 'denied'
-  return { ad_storage: v, ad_user_data: v, ad_personalization: v, analytics_storage: 'denied' }
+const consentState = (ads: boolean, analytics: boolean) => {
+  const adVal = ads ? 'granted' : 'denied'
+  const anVal = analytics ? 'granted' : 'denied'
+  return { ad_storage: adVal, ad_user_data: adVal, ad_personalization: adVal, analytics_storage: anVal }
 }
 
 let consentInitialized = false
 
-/** Call once, before any Google tag loads: Consent Mode v2 defaults (all denied), then the saved choice. */
+/** Call once, before any Google tag loads: keeps head Consent Mode defaults and applies any saved choice. */
 export function initConsent() {
   if (consentInitialized) return
   consentInitialized = true
+  const hadDataLayer = Array.isArray(window.dataLayer) && window.dataLayer.length > 0
   window.gtag = window.gtag || gtag
-  window.gtag('consent', 'default', { ...consentState(false), wait_for_update: 500 })
+  if (!hadDataLayer) {
+    window.gtag('consent', 'default', { ...consentState(false, false), wait_for_update: 500 })
+  }
   const saved = getConsent()
-  if (saved) window.gtag('consent', 'update', consentState(saved.ads))
+  if (saved) window.gtag('consent', 'update', consentState(saved.ads, saved.analytics ?? saved.ads))
+
+  if (typeof document !== 'undefined') {
+    document.addEventListener('pointerdown', (e) => {
+      const target = e.target as Element | null
+      document.querySelectorAll<HTMLDetailsElement>('details.site-nav-drop[open]').forEach((el) => {
+        if (!target || !el.contains(target)) el.removeAttribute('open')
+      })
+    })
+    document.addEventListener('keydown', (e) => {
+      if (e.key !== 'Escape') return
+      document.querySelectorAll<HTMLDetailsElement>('details.site-nav-drop[open]').forEach((el) => {
+        el.removeAttribute('open')
+      })
+    })
+  }
 }
 
-function saveConsent(ads: boolean): Consent {
-  const consent = { ads, ts: Date.now() }
+function saveConsent(ads: boolean, analytics: boolean): Consent {
+  const consent: Consent = { ads, analytics, ts: Date.now() }
   try {
     localStorage.setItem(STORAGE_KEY, JSON.stringify(consent))
   } catch {
     // Storage blocked: the choice still applies for this page view.
   }
   initConsent()
-  window.gtag?.('consent', 'update', consentState(ads))
+  window.gtag?.('consent', 'update', consentState(ads, analytics))
   window.dispatchEvent(new CustomEvent(CONSENT_EVENT, { detail: consent }))
   return consent
 }
@@ -126,12 +151,15 @@ export function CookieBanner() {
   const [banner, setBanner] = useState<'shown' | 'leaving' | 'gone'>('gone')
   const [settingsOpen, setSettingsOpen] = useState(false)
   const [adsDraft, setAdsDraft] = useState(false)
+  const [analyticsDraft, setAnalyticsDraft] = useState(false)
   const dialogRef = useRef<HTMLDialogElement>(null)
   const id = useId()
 
   useEffect(() => {
     const open = () => {
-      setAdsDraft(getConsent()?.ads ?? false)
+      const saved = getConsent()
+      setAdsDraft(saved?.ads ?? false)
+      setAnalyticsDraft(saved?.analytics ?? saved?.ads ?? false)
       setSettingsOpen(true)
     }
     const onClick = (e: MouseEvent) => {
@@ -156,8 +184,8 @@ export function CookieBanner() {
     else if (!settingsOpen && d.open) d.close()
   }, [settingsOpen])
 
-  const decide = (ads: boolean) => {
-    saveConsent(ads)
+  const decide = (ads: boolean, analytics: boolean) => {
+    saveConsent(ads, analytics)
     setSettingsOpen(false)
     setBanner((b) => (b === 'shown' ? 'leaving' : b))
   }
@@ -183,13 +211,13 @@ export function CookieBanner() {
             and its partners may use them to show ads based on your visits. <a href="/privacy">Privacy policy</a>
           </p>
           <div className="cookie-banner-actions">
-            <Button tone="ghost" className="pg-btn-outline" onClick={() => decide(false)}>
+            <Button tone="ghost" className="pg-btn-outline" onClick={() => decide(false, false)}>
               Reject all
             </Button>
             <Button tone="ghost" className="pg-btn-outline" onClick={openCookieSettings}>
               Settings
             </Button>
-            <Button onClick={() => decide(true)}>Accept all</Button>
+            <Button onClick={() => decide(true, true)}>Accept all</Button>
           </div>
         </section>
       )}
@@ -208,8 +236,8 @@ export function CookieBanner() {
               <div>
                 <h2 id={`${id}-st`}>Cookie settings</h2>
                 <p id={`${id}-sd`}>
-                  Your letters and drawings are never stored in cookies or sent anywhere. These settings only control
-                  ads.
+                  Your letters and drawings are never stored in cookies or sent anywhere. These settings control
+                  analytics and ad personalization.
                 </p>
               </div>
               <button type="button" className="cookie-dialog-close" aria-label="Close" onClick={() => setSettingsOpen(false)}>
@@ -224,6 +252,12 @@ export function CookieBanner() {
                 locked
               />
               <ConsentRow
+                title="Analytics"
+                text="Measures aggregate page visits and tool usage via Google Analytics. Your typed words, signatures, and drawings are never sent."
+                checked={analyticsDraft}
+                onChange={setAnalyticsDraft}
+              />
+              <ConsentRow
                 title="Ads personalization"
                 text="Lets Google and its partners use cookies to show ads based on your visits to this and other sites. When off, you still see ads, but they are not personalized."
                 checked={adsDraft}
@@ -231,14 +265,14 @@ export function CookieBanner() {
               />
             </div>
             <div className="cookie-dialog-actions">
-              <Button tone="ghost" className="pg-btn-outline" onClick={() => decide(false)}>
+              <Button tone="ghost" className="pg-btn-outline" onClick={() => decide(false, false)}>
                 Reject all
               </Button>
               <span className="cookie-dialog-spacer" />
-              <Button tone="ghost" className="pg-btn-outline" onClick={() => decide(adsDraft)}>
+              <Button tone="ghost" className="pg-btn-outline" onClick={() => decide(adsDraft, analyticsDraft)}>
                 Save choices
               </Button>
-              <Button onClick={() => decide(true)}>Accept all</Button>
+              <Button onClick={() => decide(true, true)}>Accept all</Button>
             </div>
           </div>
         )}

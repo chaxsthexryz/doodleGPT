@@ -219,8 +219,8 @@ export const GuideSection = memo(function GuideSection() {
           <p className="pg-eyebrow">Guide</p>
           <RevealTitle id="guide-title" text="Convert text to handwriting in about a minute" mark="handwriting" />
           <p className="pg-section-lede" data-reveal="line">
-            tackii is a free text to handwritten converter that writes your words stroke by stroke with a real pen model
-            — plus matching doodles and uploaded images. Everything runs privately in your browser tab.
+            tackii is a free text to handwritten converter that writes your words stroke by stroke with a real pen model,
+            plus matching doodles and uploaded images. Everything runs privately in your browser tab.
           </p>
           <ol className="step-grid">
             {STEPS.map((s, i) => (
@@ -290,7 +290,7 @@ export const GuideSection = memo(function GuideSection() {
             <div className="guide-about-copy">
               <p>
                 Most text to handwrite generators stamp a static font where every letter repeats identically.{' '}
-                <strong>tackii</strong> is built to convert typed words into genuine pen-stroke movement — so notes,
+                <strong>tackii</strong> is built to convert typed words into genuine pen-stroke movement, so notes,
                 study sheets, cards, and letters look naturally handwritten on lined paper, vintage stationery, or your
                 own uploaded PDF templates.
               </p>
@@ -309,7 +309,7 @@ export const GuideSection = memo(function GuideSection() {
                 </li>
                 <li>
                   <strong>Private in your browser</strong>
-                  <span>No sign-up and no server uploads — your typed text and documents stay on your device.</span>
+                  <span>No sign-up and no server uploads. Your typed text and documents stay on your device.</span>
                 </li>
                 <li>
                   <strong>Ready for print &amp; SVG</strong>

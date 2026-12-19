@@ -123,18 +123,18 @@ export const DRAWING_IDEAS: string[] = [
 ]
 
 export const FEATURED_WRITERS: Array<{ id: string; label: string }> = [
-  { id: 'sam', label: 'Sam — Flowing Cursive' },
-  { id: '1xbo4', label: 'Clara — Classic Letter' },
-  { id: 's864n', label: 'Sweep — Expressive Script' },
-  { id: 'gvrbu', label: 'Journal — Warm Semi-Cursive' },
-  { id: '54psw', label: 'Pocket — Compact Script' },
-  { id: '5ta4r', label: 'Notebook — Relaxed Print' },
-  { id: 'zxy14', label: 'Everyday — Clean Print' },
-  { id: 'daqvk', label: 'Narrow — Tidy Print' },
-  { id: '6m45t', label: 'Open — Crisp Print' },
-  { id: 'enxz9', label: 'Broad — Wide Print' },
-  { id: '9uis5', label: 'Crisp — Neat Print' },
-  { id: 'y1i73', label: 'Casual — Light Print' },
+  { id: 'sam', label: 'Sam · Flowing Cursive' },
+  { id: '1xbo4', label: 'Clara · Classic Letter' },
+  { id: 's864n', label: 'Sweep · Expressive Script' },
+  { id: 'gvrbu', label: 'Journal · Warm Semi-Cursive' },
+  { id: '54psw', label: 'Pocket · Compact Script' },
+  { id: '5ta4r', label: 'Notebook · Relaxed Print' },
+  { id: 'zxy14', label: 'Everyday · Clean Print' },
+  { id: 'daqvk', label: 'Narrow · Tidy Print' },
+  { id: '6m45t', label: 'Open · Crisp Print' },
+  { id: 'enxz9', label: 'Broad · Wide Print' },
+  { id: '9uis5', label: 'Crisp · Neat Print' },
+  { id: 'y1i73', label: 'Casual · Light Print' },
 ]
 
 let idCounter = 1

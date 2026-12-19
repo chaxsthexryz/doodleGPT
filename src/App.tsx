@@ -86,14 +86,32 @@ const HISTORY_LIMIT = 40
 const DOODLE = 200
 const newSeed = () => Math.floor(Math.random() * 10000)
 const isPhone = () => window.matchMedia('(max-width: 767px)').matches
-const DEFAULT_SEO_TITLE = 'Text to Handwriting — Turn Typed Text into Handwritten Pages | tackii'
+const DEFAULT_SEO_TITLE = 'Text to Handwriting Converter | Free Online | tackii'
+const CURSIVE_SEO_TITLE = 'Cursive Handwriting Generator | Free Online | tackii'
 const DEFAULT_HAND: HandStyle = { writer: 'sam', scale: 62, temperature: 0.15 }
+const CURSIVE_HAND: HandStyle = { writer: 'sam', scale: 64, temperature: 0.2 }
+const CURSIVE_WRITER_IDS = ['sam', '1xbo4', 's864n', 'gvrbu', '54psw']
 const DEFAULT_STROKE = 1.55
+
+const CURSIVE_SAMPLE = `Dear Friend,
+
+Good cursive carries rhythm from one letter into the next. Every loop, slant, and pen lift shifts slightly as you write, giving each line a natural flow that static fonts never match.
+
+Try switching between Sam, Clara, Sweep, Journal, and Pocket above, or adjust the pen and ink to match your stationery.
+
+Warmly,
+Elena`
 
 const INITIAL_STYLE: LetterStyle = {
   ...DEFAULT_HAND,
   inkColor: INK_PRESETS[0].color,
   penType: 'gel',
+  strokeWidth: DEFAULT_STROKE,
+}
+const CURSIVE_INITIAL_STYLE: LetterStyle = {
+  ...CURSIVE_HAND,
+  inkColor: INK_PRESETS[0].color,
+  penType: 'fountain',
   strokeWidth: DEFAULT_STROKE,
 }
 const STARTER_DOODLE: DrawingBlock = {
@@ -107,6 +125,7 @@ const STARTER_DOODLE: DrawingBlock = {
   seed: 42,
 }
 const INITIAL_BLOCKS: LetterBlock[] = [...syncBlocksFromText(SAMPLE_LETTER, [], INITIAL_STYLE).blocks, STARTER_DOODLE]
+const CURSIVE_INITIAL_BLOCKS: LetterBlock[] = syncBlocksFromText(CURSIVE_SAMPLE, [], CURSIVE_INITIAL_STYLE).blocks
 
 interface HistorySnapshot {
   text: string
@@ -126,7 +145,8 @@ function slugTitle(title: string): string {
   return clean || 'tackii-letter'
 }
 
-function App() {
+function App({ preset = 'default' }: { preset?: 'default' | 'cursive' } = {}) {
+  const isCursive = preset === 'cursive'
   const [engine, setEngine] = useState<EngineSnapshot>(() => penEngine.getSnapshot())
   const [templateId, setTemplateId] = useState<PaperTemplateId>('lined-notebook')
   const [customPaper, setCustomPaper] = useState<CustomPaper | null>(null)
@@ -135,12 +155,12 @@ function App() {
   const [minPages, setMinPages] = useState(1)
   const [showWaxSeal, setShowWaxSeal] = useState(false)
   const [showStamp, setShowStamp] = useState(false)
-  const [hand, setHand] = useState<HandStyle>(DEFAULT_HAND)
-  const [activePenType, setActivePenType] = useState<PenType>('gel')
+  const [hand, setHand] = useState<HandStyle>(() => (isCursive ? CURSIVE_HAND : DEFAULT_HAND))
+  const [activePenType, setActivePenType] = useState<PenType>(() => (isCursive ? 'fountain' : 'gel'))
   const [activeInk, setActiveInk] = useState(INK_PRESETS[0].color)
   const [strokeWidth, setStrokeWidth] = useState(DEFAULT_STROKE)
-  const [text, setText] = useState(SAMPLE_LETTER)
-  const [blocks, setBlocks] = useState<LetterBlock[]>(() => INITIAL_BLOCKS)
+  const [text, setText] = useState(() => (isCursive ? CURSIVE_SAMPLE : SAMPLE_LETTER))
+  const [blocks, setBlocks] = useState<LetterBlock[]>(() => (isCursive ? CURSIVE_INITIAL_BLOCKS : INITIAL_BLOCKS))
   const [selectedBlockId, setSelectedBlockId] = useState<string | null>(null)
   const [isPaused, setIsPaused] = useState(false)
   const [speed, setSpeed] = useState<PlaybackSpeed>(1)
@@ -575,7 +595,9 @@ function App() {
 
   const handleRandomizeHand = () => {
     const avail = FEATURED_WRITERS.filter((w) => engine.hand.writers.length === 0 || engine.hand.writers.includes(w.id))
-    const pool = (avail.length > 1 ? avail : FEATURED_WRITERS).map((w) => w.id)
+    const basePool = (avail.length > 1 ? avail : FEATURED_WRITERS).map((w) => w.id)
+    const cursivePool = isCursive ? basePool.filter((id) => CURSIVE_WRITER_IDS.includes(id)) : []
+    const pool = cursivePool.length > 1 ? cursivePool : basePool
     const others = pool.filter((id) => id !== pillHand.writer)
     const pickPool = others.length ? others : pool
     const nextWriter = pickPool[Math.floor(Math.random() * pickPool.length)]
@@ -1186,10 +1208,16 @@ function App() {
     setCustomTitle(null)
     setMinPages(1)
     setLeftMode('write')
-    loadLetter(SAMPLE_LETTER, [
-      ...syncBlocksFromText(SAMPLE_LETTER, [], letterStyleRef.current).blocks,
-      { ...STARTER_DOODLE, candidates: [], points: null, status: 'idle' },
-    ])
+    const resetText = isCursive ? CURSIVE_SAMPLE : SAMPLE_LETTER
+    loadLetter(
+      resetText,
+      isCursive
+        ? syncBlocksFromText(resetText, [], letterStyleRef.current).blocks
+        : [
+            ...syncBlocksFromText(resetText, [], letterStyleRef.current).blocks,
+            { ...STARTER_DOODLE, candidates: [], points: null, status: 'idle' },
+          ]
+    )
   }
 
   const handleClearLetter = () => {
@@ -1237,9 +1265,11 @@ function App() {
   const scope = (opts?: DownloadOptions) => (opts?.pages === 'current' ? [page] : allPages)
 
   useEffect(() => {
-    const isDefaultSample = customTitle === null && text === SAMPLE_LETTER
-    document.title = isDefaultSample || !docTitle ? DEFAULT_SEO_TITLE : `${docTitle} — tackii`
-  }, [customTitle, docTitle, text])
+    const sample = isCursive ? CURSIVE_SAMPLE : SAMPLE_LETTER
+    const isDefaultSample = customTitle === null && text === sample
+    const seoTitle = isCursive ? CURSIVE_SEO_TITLE : DEFAULT_SEO_TITLE
+    document.title = isDefaultSample || !docTitle ? seoTitle : `${docTitle} | tackii`
+  }, [customTitle, docTitle, text, isCursive])
 
   const handleExportPng = (opts?: DownloadOptions) => {
     const list = scope(opts)
@@ -1298,7 +1328,7 @@ function App() {
       toast('Link copied')
     } catch {
       // Clipboard may be unavailable in non-secure contexts; the hash is still in the address bar.
-      toast("Couldn't copy — link is in the address bar", 'error')
+      toast("Couldn't copy. The link is in the address bar.", 'error')
     }
     setShareCopied(true)
     window.setTimeout(() => setShareCopied(false), 2600)
@@ -1322,6 +1352,13 @@ function App() {
   const canUndo = undoStackRef.current.length > 0
   const canRedo = redoStackRef.current.length > 0
   const doodleBlocks = blocks.filter((b): b is DrawingBlock => b.kind === 'drawing' && !b.hidden)
+  const isWriting = blocks.some(
+    (b) =>
+      b.kind === 'handwriting' &&
+      !b.hidden &&
+      b.text.trim().length > 0 &&
+      (b.status === 'generating' || ((b.status === 'queued' || b.status === 'idle') && b.items.length === 0))
+  )
 
   const pillHand: HandStyle = selectedFloatingNote
     ? { writer: selectedFloatingNote.writer, scale: selectedFloatingNote.scale, temperature: selectedFloatingNote.temperature }
@@ -1403,18 +1440,28 @@ function App() {
     )
   }
 
+  const EditorWrap = isCursive ? 'div' : 'main'
   return (
     <div className="app-shell">
-      <SiteHeader />
+      {!isCursive && <SiteHeader />}
 
-      <main id="main" className="ed-page">
+      <EditorWrap id={isCursive ? undefined : 'main'} className="ed-page">
         <section className="ed-hero" aria-labelledby="ed-hero-title">
           <h1 id="ed-hero-title" className="ed-hero-title">
-            Text to handwriting: turn typed words into a <HeroHandwritten /> letter
+            {isCursive ? (
+              <>
+                Cursive generator: turn typed text into <span className="ed-hero-hand">flowing cursive</span>
+              </>
+            ) : (
+              <>
+                Text to handwriting: turn typed words into a <HeroHandwritten /> letter
+              </>
+            )}
           </h1>
           <p className="ed-hero-lede">
-            Write notes, cards, or letters on the left — add pen doodles or images on the same page. Free, no account,
-            runs in your browser.
+            {isCursive
+              ? 'Write connected cursive letters, cards, and notes stroke by stroke. Choose flowing script hands, fountain or gel nibs, and export PNG, PDF, or single-line SVG free in your browser.'
+              : 'Write notes, cards, or letters on the left, and add pen doodles or images on the same page. Free, no account, runs in your browser.'}
           </p>
         </section>
 
@@ -1812,10 +1859,18 @@ function App() {
               )}
 
               <footer className="ed-text-foot">
-                <span>
-                  {selectedFloatingNote
-                    ? `${countWords(selectedFloatingNote.text).toLocaleString()} words in note · ${wordCount.toLocaleString()} in letter`
-                    : `${wordCount.toLocaleString()} words · ${text.length.toLocaleString()} characters${text.length >= MAX_LETTER_CHARS ? ' (limit reached)' : ''}`}
+                <span className="ed-text-foot-left">
+                  <span>
+                    {selectedFloatingNote
+                      ? `${countWords(selectedFloatingNote.text).toLocaleString()} words in note · ${wordCount.toLocaleString()} in letter`
+                      : `${wordCount.toLocaleString()} words · ${text.length.toLocaleString()} characters${text.length >= MAX_LETTER_CHARS ? ' (limit reached)' : ''}`}
+                  </span>
+                  {isWriting && (
+                    <span className="ed-writing-status" role="status" aria-live="polite">
+                      <span className="ed-writing-dot" aria-hidden="true" />
+                      Writing…
+                    </span>
+                  )}
                 </span>
                 <span>
                   Fits on {pageCount} page{pageCount === 1 ? '' : 's'}
@@ -2056,10 +2111,10 @@ function App() {
             </section>
           </div>
         </section>
-      </main>
+      </EditorWrap>
 
-      <GuideSection />
-      <CookieBanner />
+      {!isCursive && <GuideSection />}
+      {!isCursive && <CookieBanner />}
 
       <DownloadDialog
         open={downloadOpen}

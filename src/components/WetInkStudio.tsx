@@ -39,7 +39,7 @@ type PopId = 'hand' | 'pen' | 'ink' | 'paper' | 'download'
 
 const HANDS: Array<{ id: string; label: string; short: string }> = [
   { id: 'j323n', label: 'Flowing Signature', short: 'Signature' },
-  { id: 'sam', label: 'Sam — Balanced', short: 'Sam' },
+  { id: 'sam', label: 'Sam · Balanced', short: 'Sam' },
   { id: 'p8m7r', label: 'Classic Cursive', short: 'Classic' },
   { id: '26h2y', label: 'Slanted Script', short: 'Slanted' },
   { id: '6djta', label: 'Neat Print-Cursive', short: 'Print' },
@@ -86,6 +86,41 @@ const QUICK_SAMPLES: Array<{ label: string; text: string; pen: string; paper: st
     paper: 'Navy',
     letterSize: 7,
     hand: '26h2y',
+  },
+]
+
+const SIGNATURE_SAMPLES: Array<{ label: string; text: string; pen: string; paper: string; letterSize: number; hand: string }> = [
+  {
+    label: 'Executive Flex',
+    text: 'Elena Vance',
+    pen: 'Flex nib, iron gall',
+    paper: 'Smooth notebook',
+    letterSize: 9.5,
+    hand: 'j323n',
+  },
+  {
+    label: 'Classic Blue',
+    text: 'Elena Vance',
+    pen: 'Blue-black',
+    paper: 'Smooth notebook',
+    letterSize: 9.0,
+    hand: 'p8m7r',
+  },
+  {
+    label: 'Slanted Script',
+    text: 'Elena Vance',
+    pen: 'Wet nib, dark blue',
+    paper: 'Smooth notebook',
+    letterSize: 9.0,
+    hand: '26h2y',
+  },
+  {
+    label: 'Clean Print',
+    text: 'Elena Vance',
+    pen: 'Rollerball, black',
+    paper: 'Smooth notebook',
+    letterSize: 8.5,
+    hand: '6djta',
   },
 ]
 
@@ -172,7 +207,8 @@ function PopSlider({
   )
 }
 
-export function WetInkStudio() {
+export function WetInkStudio({ preset = 'calligraphy' }: { preset?: 'calligraphy' | 'signature' } = {}) {
+  const isSignature = preset === 'signature'
   const handoffRef = useRef<WetInkHandoff | null | undefined>(undefined)
   if (handoffRef.current === undefined) {
     handoffRef.current = readInitialHandoff()
@@ -181,22 +217,34 @@ export function WetInkStudio() {
   const initialPenName =
     initialHandoff?.penPreset && PEN_PRESETS.some((p: { name: string }) => p.name === initialHandoff.penPreset)
       ? initialHandoff.penPreset
-      : 'Teal, red sheen'
+      : isSignature
+        ? 'Flex nib, iron gall'
+        : 'Teal, red sheen'
   const initialPaperName =
     initialHandoff?.paperPreset && PAPER_PRESETS.some((p: { name: string }) => p.name === initialHandoff.paperPreset)
       ? initialHandoff.paperPreset
-      : 'Cream office'
+      : isSignature
+        ? 'Smooth notebook'
+        : 'Cream office'
   const initialPenDefaults = PEN_PRESETS.find((p: { name: string }) => p.name === initialPenName)?.values ?? {}
   const initialPaperDefaults = PAPER_PRESETS.find((p: { name: string }) => p.name === initialPaperName)?.values ?? {}
   const initialRulingVal =
     initialHandoff?.ruling && RULINGS.some((r) => r.id === initialHandoff.ruling)
       ? initialHandoff.ruling
-      : (initialPaperDefaults.ruling ?? 'none')
+      : isSignature
+        ? 'none'
+        : (initialPaperDefaults.ruling ?? 'none')
   const initialHandId =
     initialHandoff?.hand && HANDS.some((h) => h.id === initialHandoff.hand) ? initialHandoff.hand : 'j323n'
-  const initialTextVal = initialHandoff?.text ?? 'Clara Morgan'
-  const initialLetterSizeVal = initialHandoff ? (initialTextVal.length > 40 ? 6.0 : 8.0) : 8.5
-  const initialInkColorVal = initialHandoff?.inkColor || initialPenDefaults.inkColor || '#00aabf'
+  const initialTextVal = initialHandoff?.text ?? (isSignature ? 'Elena Vance' : 'Clara Morgan')
+  const initialLetterSizeVal = initialHandoff
+    ? initialTextVal.length > 40
+      ? 6.0
+      : 8.0
+    : isSignature
+      ? 9.5
+      : 8.5
+  const initialInkColorVal = initialHandoff?.inkColor || initialPenDefaults.inkColor || (isSignature ? '#2b2a33' : '#00aabf')
   const initialNibWidthVal = initialPenDefaults.nibWidth ?? 0.6
   const initialFlexVal = initialPenDefaults.flex ?? 0.5
   const defaultQualityRef = useRef<WetQuality | null>(null)
@@ -216,7 +264,7 @@ export function WetInkStudio() {
   const [backend, setBackend] = useState<'webgl' | 'svg'>('webgl')
   const [qualityLevel, setQualityLevel] = useState<WetQuality>(defaultQualityRef.current)
   const [mode, setMode] = useState<Mode>('write')
-  const [docTitle, setDocTitle] = useState(initialHandoff?.title || 'Wet Ink Sheet')
+  const [docTitle, setDocTitle] = useState(initialHandoff?.title || (isSignature ? 'My Signature' : 'Wet Ink Sheet'))
   const [text, setText] = useState(initialTextVal)
   const [hand, setHand] = useState<string>(initialHandId)
   const [penPreset, setPenPreset] = useState<string>(initialPenName)
@@ -529,8 +577,8 @@ export function WetInkStudio() {
     drawFrame()
     setStatusNote(
       activeMode === 'webgl'
-        ? 'WebGL2 wet-ink physics active — sleeps when dry'
-        : 'SVG preview active — runs locally in your browser'
+        ? 'WebGL2 wet-ink physics active, sleeps when dry'
+        : 'SVG preview active, runs locally in your browser'
     )
 
     const toPagePoint = (clientX: number, clientY: number) => {
@@ -888,15 +936,24 @@ export function WetInkStudio() {
       <div className="ed-page">
         <section className="ed-hero" aria-labelledby="wet-hero-title">
           <h1 id="wet-hero-title" className="ed-hero-title">
-            Write with real <span className="ed-hero-hand">calligraphy</span> &amp; wet ink
+            {isSignature ? (
+              <>
+                Create a handwritten <span className="ed-hero-hand">signature</span> PNG
+              </>
+            ) : (
+              <>
+                Write with real <span className="ed-hero-hand">calligraphy</span> &amp; wet ink
+              </>
+            )}
           </h1>
           <p className="ed-hero-lede">
-            Type calligraphy, notes, or signatures — or draw freehand with live fountain pen flow, edge rimming, and
-            paper fibers. Free, no account, runs in your browser.
+            {isSignature
+              ? 'Type your name or sign freehand with realistic fountain pen ink, then export a clean transparent PNG for PDFs, email footers, and docs. Free, no account, runs in your browser.'
+              : 'Type calligraphy, notes, or signatures, or draw freehand with live fountain pen flow, edge rimming, and paper fibers. Free, no account, runs in your browser.'}
           </p>
         </section>
 
-        <section className="ed-card" aria-label="Wet Ink Studio">
+        <section className="ed-card" aria-label={isSignature ? 'Handwritten Signature Studio' : 'Wet Ink Studio'}>
           <header className="ed-top">
             <span className="ed-doc-icon" aria-hidden="true">
               <FileText size={16} />
@@ -1083,25 +1140,26 @@ export function WetInkStudio() {
                 <>
                   <textarea
                     className="ed-textarea"
-                    aria-label="Type calligraphy text or signature"
+                    aria-label={isSignature ? 'Type your name or initials' : 'Type calligraphy text or signature'}
                     value={text}
                     maxLength={240}
-                    placeholder="Type a name, calligraphy quote, or signature…"
+                    placeholder={isSignature ? 'Type your full name or initials…' : 'Type a name, calligraphy quote, or signature…'}
                     onChange={(e) => {
                       const val = e.target.value
                       setText(val)
                       controllerRef.current?.setParams({ text: val }, { restart: true })
                     }}
                   />
-                  <div className="ed-doodle-chips" aria-label="Quick presets">
-                    {QUICK_SAMPLES.map((sample) => (
+                  <div className="ed-doodle-chips" aria-label={isSignature ? 'Signature styles' : 'Quick presets'}>
+                    {(isSignature ? SIGNATURE_SAMPLES : QUICK_SAMPLES).map((sample) => (
                       <button
                         key={sample.label}
                         type="button"
                         className="ed-doodle-chip"
-                        aria-pressed={text === sample.text && penPreset === sample.pen}
+                        aria-pressed={isSignature ? penPreset === sample.pen && hand === sample.hand : text === sample.text && penPreset === sample.pen}
                         onClick={() => {
-                          setText(sample.text)
+                          const nextText = isSignature ? text.trim() || sample.text : sample.text
+                          setText(nextText)
                           setHand(sample.hand)
                           setPenPreset(sample.pen)
                           setPaperPreset(sample.paper)
@@ -1114,20 +1172,22 @@ export function WetInkStudio() {
                             setNibWidth(penObj.values.nibWidth ?? 0.6)
                             setFlex(penObj.values.flex ?? 0.5)
                           }
-                          controllerRef.current?.applySample(sample)
+                          controllerRef.current?.applySample({ ...sample, text: nextText })
                         }}
                       >
                         {sample.label}
                       </button>
                     ))}
-                    <button
-                      type="button"
-                      className="ed-doodle-chip"
-                      onClick={() => controllerRef.current?.playCalligraphySample()}
-                    >
-                      <Sparkles size={11} style={{ marginRight: 4, verticalAlign: -1 }} />
-                      Pelican calligraphy
-                    </button>
+                    {!isSignature && (
+                      <button
+                        type="button"
+                        className="ed-doodle-chip"
+                        onClick={() => controllerRef.current?.playCalligraphySample()}
+                      >
+                        <Sparkles size={11} style={{ marginRight: 4, verticalAlign: -1 }} />
+                        Pelican calligraphy
+                      </button>
+                    )}
                   </div>
                 </>
               ) : (
@@ -1167,6 +1227,17 @@ export function WetInkStudio() {
                       </Button>
                     </div>
                   </div>
+                </div>
+              )}
+
+              {isSignature && (
+                <div className="wet-sig-cta-row">
+                  <Button tone="accent" size="md" className="wet-sig-cta-btn" onClick={() => controllerRef.current?.exportPng(true)}>
+                    <span className="ui-btn-icon" aria-hidden="true">
+                      <Droplets size={14} />
+                    </span>
+                    Save Transparent Signature PNG
+                  </Button>
                 </div>
               )}
 

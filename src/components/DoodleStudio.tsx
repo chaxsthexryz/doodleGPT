@@ -229,7 +229,7 @@ export function DoodleStudio() {
       toast('Copied single-line SVG to clipboard')
       setTimeout(() => setCopiedSvg(false), 1800)
     } catch {
-      toast('Clipboard permission blocked — use Download instead', 'error')
+      toast('Clipboard permission blocked. Use Download instead.', 'error')
     }
   }
 
@@ -315,7 +315,7 @@ export function DoodleStudio() {
             Turn short prompts into <span className="ed-hero-hand">hand-drawn</span> doodles
           </h1>
           <p className="ed-hero-lede">
-            Sketch 4 clean single-line options from any idea — copy SVG straight into Figma, export Cricut-ready paths,
+            Sketch 4 clean single-line options from any idea. Copy SVG straight into Figma, export Cricut-ready paths,
             or add directly to a handwritten letter.
           </p>
         </section>
@@ -603,7 +603,7 @@ export function DoodleStudio() {
                               </g>
                             </svg>
                           ) : (
-                            <span className="ri-tile-wait">{busy ? 'Drawing…' : '—'}</span>
+                            <span className="ri-tile-wait">{busy ? 'Drawing…' : ''}</span>
                           )}
                         </button>
                       )

@@ -118,6 +118,26 @@
   fill: var(--color-muted);
 }
 
+.sheet-nib-dot {
+  animation: sheet-nib-pulse 1.1s ease-in-out infinite;
+}
+
+@keyframes sheet-nib-pulse {
+  0%, 100% {
+    opacity: 0.25;
+  }
+  50% {
+    opacity: 0.9;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .sheet-nib-dot {
+    animation: none;
+    opacity: 0.65;
+  }
+}
+
 .sheet-doodle-wait {
   fill: color-mix(in srgb, var(--color-primary) 4%, transparent);
   stroke: color-mix(in srgb, var(--color-primary) 35%, transparent);

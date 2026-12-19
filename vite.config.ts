@@ -10,6 +10,10 @@ function prettyMpaRewrite(req: Connect.IncomingMessage, _res: unknown, next: Con
     const q = query ? `?${query}` : ''
     if (pathname === '/text-to-handwriting' || pathname === '/text-to-handwriting/') {
       req.url = `/text-to-handwriting/index.html${q}`
+    } else if (pathname === '/cursive-generator' || pathname === '/cursive-generator/') {
+      req.url = `/cursive-generator/index.html${q}`
+    } else if (pathname === '/signature-generator' || pathname === '/signature-generator/') {
+      req.url = `/signature-generator/index.html${q}`
     } else if (pathname === '/wet-ink' || pathname === '/wet-ink/') {
       req.url = `/wet-ink/index.html${q}`
     } else if (pathname === '/doodle-generator' || pathname === '/doodle-generator/') {
@@ -65,6 +69,8 @@ export default defineConfig({
       input: {
         main: resolve(__dirname, 'index.html'),
         'text-to-handwriting': resolve(__dirname, 'text-to-handwriting/index.html'),
+        'cursive-generator': resolve(__dirname, 'cursive-generator/index.html'),
+        'signature-generator': resolve(__dirname, 'signature-generator/index.html'),
         'wet-ink': resolve(__dirname, 'wet-ink/index.html'),
         'doodle-generator': resolve(__dirname, 'doodle-generator/index.html'),
         'how-it-works': resolve(__dirname, 'how-it-works/index.html'),

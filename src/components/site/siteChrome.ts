@@ -8,6 +8,8 @@
 export type SitePage =
   | 'home'
   | 'editor'
+  | 'cursive'
+  | 'signature'
   | 'wet_ink'
   | 'doodle'
   | 'how'
@@ -31,16 +33,78 @@ const wordmark = (cls: string) =>
   <rect x="275.60" y="5.90" width="13.80" height="11.20" fill="#F96300"/>
 </svg>`
 
+const TOOL_GROUPS: Array<{
+  heading: string
+  items: Array<{ href: string; label: string; desc: string; page: SitePage }>
+}> = [
+  {
+    heading: 'Handwriting & Script',
+    items: [
+      {
+        href: '/text-to-handwriting/',
+        label: 'Text to Handwriting',
+        desc: 'Multi-page letters, notes & custom PDFs',
+        page: 'editor',
+      },
+      {
+        href: '/cursive-generator/',
+        label: 'Cursive Generator',
+        desc: 'Flowing script hands & fountain nibs',
+        page: 'cursive',
+      },
+    ],
+  },
+  {
+    heading: 'Signatures, Ink & Drawing',
+    items: [
+      {
+        href: '/signature-generator/',
+        label: 'Signature Generator',
+        desc: 'Transparent handwritten signature PNG',
+        page: 'signature',
+      },
+      {
+        href: '/wet-ink/',
+        label: 'Calligraphy & Wet Ink',
+        desc: 'Live fountain pen & liquid ink physics',
+        page: 'wet_ink',
+      },
+      {
+        href: '/doodle-generator/',
+        label: 'Doodle Generator',
+        desc: 'Single-line SVG sketches for Cricut & Figma',
+        page: 'doodle',
+      },
+    ],
+  },
+]
+
 const NAV: { href: string; label: string; page?: SitePage }[] = [
-  { href: '/', label: 'Tools', page: 'home' },
-  { href: '/text-to-handwriting/', label: 'Handwriting', page: 'editor' },
-  { href: '/wet-ink/', label: 'Calligraphy', page: 'wet_ink' },
-  { href: '/doodle-generator/', label: 'Doodles', page: 'doodle' },
   { href: '/how-it-works/', label: 'How it works', page: 'how' },
   { href: '/guides/', label: 'Guides', page: 'guides' },
 ]
 
 export function siteHeaderHtml(active: SitePage): string {
+  const isToolActive =
+    active === 'home' ||
+    active === 'editor' ||
+    active === 'cursive' ||
+    active === 'signature' ||
+    active === 'wet_ink' ||
+    active === 'doodle'
+  const groups = TOOL_GROUPS.map(
+    (g) =>
+      `<div class="site-nav-drop-group"><span class="site-nav-drop-heading">${g.heading}</span>${g.items
+        .map(
+          (item) =>
+            `<a class="site-nav-drop-item" href="${item.href}"${item.page === active ? ' aria-current="page"' : ''}><span class="site-nav-drop-title">${item.label}</span><span class="site-nav-drop-sub">${item.desc}</span></a>`
+        )
+        .join('')}</div>`
+  ).join('')
+  const toolsDropdown = `<details class="site-nav-drop">
+<summary class="site-nav-link site-nav-drop-btn"${isToolActive ? ' data-active="true"' : ''}>Tools <svg class="site-nav-chevron" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg></summary>
+<div class="site-nav-drop-menu" role="region" aria-label="tackii tools">${groups}<a class="site-nav-drop-all" href="/"${active === 'home' ? ' aria-current="page"' : ''}>View all tools →</a></div>
+</details>`
   const links = NAV.map(
     (n) =>
       `<a class="site-nav-link" href="${n.href}"${n.page === active ? ' aria-current="page"' : ''}>${n.label}</a>`
@@ -48,7 +112,7 @@ export function siteHeaderHtml(active: SitePage): string {
   return `<a class="pg-skip" href="#main">Skip to content</a>
 <header class="site-header"><div class="site-header-in">
 <a class="site-brand" href="/">${wordmark('site-wordmark')}</a>
-<nav class="site-nav" aria-label="Site">${links}</nav>
+<nav class="site-nav" aria-label="Site">${toolsDropdown}${links}</nav>
 <a class="ui-btn site-header-cta" data-tone="primary" data-size="md" href="/text-to-handwriting/">Open editor</a>
 </div></header>`
 }
@@ -60,7 +124,7 @@ export function siteFooterInnerHtml(): string {
 <a class="site-footer-brand" href="/">${wordmark('site-wordmark site-wordmark-sm')}</a>
 </div>
 <nav class="site-footer-nav" aria-label="Footer">
-<a href="/">Tools</a><a href="/text-to-handwriting/">Text to Handwriting</a><a href="/wet-ink/">Calligraphy</a><a href="/doodle-generator/">Doodles</a><a href="/how-it-works/">How it works</a><a href="/guides/">Guides</a><a href="/about">About &amp; contact</a><a href="/privacy">Privacy</a><a href="/terms">Terms</a>
+<a href="/">Tools</a><a href="/text-to-handwriting/">Text to Handwriting</a><a href="/cursive-generator/">Cursive</a><a href="/signature-generator/">Signature</a><a href="/wet-ink/">Calligraphy</a><a href="/doodle-generator/">Doodles</a><a href="/how-it-works/">How it works</a><a href="/guides/">Guides</a><a href="/about">About &amp; contact</a><a href="/privacy">Privacy</a><a href="/terms">Terms</a>
 </nav>
 </div>
 <div class="site-footer-in site-footer-bottom"><span>© 2026 tackii</span><span>Free, runs on open models.</span></div>`
@@ -111,9 +175,32 @@ export function creditsHtml(): string {
   ).join('')}</ul>`
 }
 
-/** Replaces <!--site-header:PAGE-->, <!--site-footer--> and <!--site-credits--> markers. */
+const GOOGLE_TAG_HEAD = `<script>
+      window.dataLayer = window.dataLayer || [];
+      function gtag(){dataLayer.push(arguments);}
+      window.gtag = gtag;
+      gtag('consent', 'default', {
+        ad_storage: 'denied',
+        ad_user_data: 'denied',
+        ad_personalization: 'denied',
+        analytics_storage: 'denied',
+        region: ['AT','BE','BG','HR','CY','CZ','DK','EE','FI','FR','DE','GR','HU','IS','IE','IT','LV','LI','LT','LU','MT','NL','NO','PL','PT','RO','SK','SI','ES','SE','GB','CH'],
+        wait_for_update: 500
+      });
+      gtag('consent', 'default', {
+        ad_storage: 'denied',
+        ad_user_data: 'denied',
+        ad_personalization: 'denied',
+        analytics_storage: 'granted'
+      });
+      gtag('js', new Date());
+    </script>
+    <script async src="https://www.googletagmanager.com/gtm.js?id=GTM-PF469NNG"></script>`
+
+/** Replaces <head> (with Google Tag + Consent Mode), <!--site-header:PAGE-->, <!--site-footer--> and <!--site-credits--> markers. */
 export function injectSiteChrome(html: string): string {
-  return html
+  const withTag = html.includes('GTM-PF469NNG') ? html : html.replace('<head>', `<head>\n    ${GOOGLE_TAG_HEAD}`)
+  return withTag
     .replace(/<!--site-header:(\w+)-->/, (_m, page: string) => siteHeaderHtml(page as SitePage))
     .replace('<!--site-footer-->', siteFooterHtml())
     .replace('<!--site-credits-->', creditsHtml())

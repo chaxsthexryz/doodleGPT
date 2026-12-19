@@ -516,6 +516,17 @@
   letter-spacing: 0.04em;
 }
 
+.wet-sig-cta-row {
+  padding: 10px 14px;
+  border-top: 1px solid var(--color-border);
+  background: var(--color-bg);
+}
+
+.wet-sig-cta-btn {
+  width: 100%;
+  justify-content: center;
+}
+
 /* ---------- How It Works Diagrams ---------- */
 .how-diagram-card {
   margin: 20px 0 8px;

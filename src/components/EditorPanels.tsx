@@ -40,12 +40,12 @@ export const PEN_OPTIONS: ReadonlyArray<{ value: PenType; label: string }> = [
 ]
 
 /** Short name for a writer id: "Sam" for featured hands, else the id. */
-export const writerName = (id: string) => FEATURED_WRITERS.find((w) => w.id === id)?.label.split(' — ')[0] ?? id
+export const writerName = (id: string) => FEATURED_WRITERS.find((w) => w.id === id)?.label.split(' · ')[0] ?? id
 
 export function writerMeta(id: string): { name: string; style: string } {
   const label = FEATURED_WRITERS.find((w) => w.id === id)?.label
   if (!label) return { name: id, style: '' }
-  const [name, style = ''] = label.split(' — ')
+  const [name, style = ''] = label.split(' · ')
   return { name, style }
 }
 
@@ -135,7 +135,7 @@ export function HandPanel({
     >
       <div className="ri-styles" role="group" aria-label="Handwriting styles">
         {featured.map((w) => {
-          const [name, desc] = w.label.split(' — ')
+          const [name, desc] = w.label.split(' · ')
           const preview = WRITER_PREVIEWS[w.id]
           return (
             <button
@@ -504,7 +504,7 @@ const QUICK_DOODLE_PICKS = [
             })}
           </div>
         </div>
-        <p className="ri-muted">Sketches 4 ink options in the middle of your page — drag or resize anytime.</p>
+        <p className="ri-muted">Sketches 4 ink options in the middle of your page. Drag or resize anytime.</p>
       </Panel.Section>
     )
   }

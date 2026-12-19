@@ -721,6 +721,13 @@ export const LetterCanvas = React.memo<LetterCanvasProps>(({
     })
   )
 
+  const mainQueued = allBlocks.filter((b): b is HandwritingBlock => {
+    if (b.hidden || b.kind !== 'handwriting' || b.floating || b.status === 'error' || !b.text.trim()) return false
+    const r = rendered.get(b.id)
+    return Boolean(r && r.sliced.paths.length === 0 && (pages.blocks[b.id]?.boxes.length ?? 0) > 0)
+  })
+  const activeWritingId = mainQueued.find((b) => b.status === 'generating')?.id ?? mainQueued[0]?.id ?? null
+
   const selected =
     allBlocks.find(
       (b): b is DrawingBlock | HandwritingBlock | ImageBlock =>
@@ -1015,10 +1022,21 @@ export const LetterCanvas = React.memo<LetterCanvasProps>(({
                           onClick={() => onFocusParagraph(b.id)}
                         />
                       ))}
-                    {waiting && (b.status === 'error' || !readOnly) && (
+                    {waiting && b.status === 'error' && (
                       <text data-ui-only="true" className="sheet-wait" x={boxes[0].x} y={boxes[0].y + boxes[0].h * 0.7} pointerEvents="none">
-                        {b.status === 'error' ? `Couldn't write this paragraph: ${b.error || 'failed'}` : b.status === 'generating' ? 'Writing…' : 'Waiting for the pen…'}
+                        {`Couldn't write this paragraph: ${b.error || 'failed'}`}
                       </text>
+                    )}
+                    {waiting && !readOnly && b.id === activeWritingId && (
+                      <circle
+                        data-ui-only="true"
+                        className="sheet-nib-dot"
+                        cx={boxes[0].x + 5}
+                        cy={boxes[0].y + boxes[0].h * 0.56}
+                        r={4.5}
+                        fill={b.inkColor}
+                        pointerEvents="none"
+                      />
                     )}
                     <g {...penGroupAttrs(look)} pointerEvents="none">
                       {sliced.paths.map((d, i) => (
@@ -1072,21 +1090,21 @@ export const LetterCanvas = React.memo<LetterCanvasProps>(({
                   {sliced.paths.length === 0 && !readOnly && (
                     <g data-ui-only="true" pointerEvents="none">
                       <rect className="sheet-doodle-wait" x={0} y={0} width={bw} height={bh} rx={8} />
-                      <text className="sheet-wait" x={bw / 2} y={bh / 2} textAnchor="middle">
-                        {isNote
-                          ? b.status === 'error'
-                            ? 'Couldn’t write text'
-                            : b.status === 'generating'
-                              ? 'Writing…'
-                              : b.text.trim()
-                                ? 'Waiting for pen…'
-                                : 'Empty text box'
-                          : b.status === 'error'
-                            ? 'Couldn’t draw this'
-                            : b.status === 'generating'
-                              ? 'Sketching…'
-                              : `Drawing “${(b as DrawingBlock).prompt}”`}
-                      </text>
+                      {isNote && b.status !== 'error' && b.text.trim() ? (
+                        <circle className="sheet-nib-dot" cx={bw / 2} cy={bh / 2} r={4.5} fill={b.inkColor} />
+                      ) : (
+                        <text className="sheet-wait" x={bw / 2} y={bh / 2} textAnchor="middle">
+                          {isNote
+                            ? b.status === 'error'
+                              ? 'Couldn’t write text'
+                              : 'Empty text box'
+                            : b.status === 'error'
+                              ? 'Couldn’t draw this'
+                              : b.status === 'generating'
+                                ? 'Sketching…'
+                                : `Drawing “${(b as DrawingBlock).prompt}”`}
+                        </text>
+                      )}
                     </g>
                   )}
 
