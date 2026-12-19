@@ -12,39 +12,83 @@ export interface TextSpan {
   start: number
   end: number
   text: string
+  blankLinesBefore: number
 }
 
-/** Paragraphs (split on blank lines) with their character range in `text`; empty ones are dropped. */
+/** Splits typed text on blank lines while preserving exact blank-line counts and leading indentation. */
 export function paragraphSpans(text: string): TextSpan[] {
   const out: TextSpan[] = []
-  const push = (a: number, b: number) => {
-    const raw = text.slice(a, b)
-    const lead = raw.length - raw.trimStart().length
-    const body = raw.trim()
-    if (body) out.push({ start: a + lead, end: a + lead + body.length, text: body.split('\n').map((l) => l.trimEnd()).join('\n') })
+  let pos = 0
+  let pendingBlankLines = 0
+  let activeStart = -1
+  let activeEnd = -1
+  let activeLines: string[] = []
+  let activeBlankLines = 0
+
+  const flush = () => {
+    if (activeLines.length === 0) return
+    out.push({
+      start: activeStart,
+      end: activeEnd,
+      text: activeLines.join('\n'),
+      blankLinesBefore: activeBlankLines,
+    })
+    activeLines = []
+    activeStart = -1
+    activeEnd = -1
+    activeBlankLines = 0
   }
-  const re = /\n[ \t]*\n\s*/g
-  let start = 0
-  let m: RegExpExecArray | null
-  while ((m = re.exec(text))) {
-    push(start, m.index)
-    start = re.lastIndex
+
+  while (pos <= text.length) {
+    if (pos === text.length) {
+      flush()
+      break
+    }
+    const lf = text.indexOf('\n', pos)
+    const rawEnd = lf === -1 ? text.length : lf
+    const hasCr = rawEnd > pos && text[rawEnd - 1] === '\r'
+    const lineEnd = hasCr ? rawEnd - 1 : rawEnd
+    const line = text.slice(pos, lineEnd)
+
+    if (line.trim() === '') {
+      flush()
+      pendingBlankLines += 1
+    } else {
+      if (activeLines.length === 0) {
+        activeStart = pos
+        activeBlankLines = pendingBlankLines
+        pendingBlankLines = 0
+      }
+      activeEnd = lineEnd
+      activeLines.push(line.trimEnd())
+    }
+
+    if (lf === -1) {
+      flush()
+      break
+    }
+    pos = lf + 1
   }
-  push(start, text.length)
+
   return out
 }
 
-const MONTH = '(?:jan|feb|mar|apr|may|jun|jul|aug|sep|sept|oct|nov|dec)[a-z]*\\.?'
-const DATE_RES = [
-  new RegExp(`^(?:[a-z]+day,?\\s+)?${MONTH}\\s+\\d{1,2}(?:st|nd|rd|th)?(?:,?\\s+\\d{4})?$`, 'i'),
-  new RegExp(`^(?:[a-z]+day,?\\s+)?\\d{1,2}(?:st|nd|rd|th)?\\s+(?:of\\s+)?${MONTH}(?:,?\\s+\\d{4})?$`, 'i'),
-  /^\d{1,2}[/.-]\d{1,2}[/.-]\d{2,4}$/,
-  /^\d{4}-\d{2}-\d{2}$/,
-]
-const looksLikeDate = (s: string) => DATE_RES.some((re) => re.test(s.trim()))
+const wordsSignature = (s: string) =>
+  s
+    .split('\n')
+    .map((l) => l.trim())
+    .join('\n')
 
-/** Role from position and shape: a first-line date, a short "Dear X," greeting, a short sign-off at the end. */
+/** Role from position and shape (used only when spawning standalone floating notes). */
 export function inferRoles(paragraphs: string[]): HandwritingRole[] {
+  const MONTH = '(?:jan|feb|mar|apr|may|jun|jul|aug|sep|sept|oct|nov|dec)[a-z]*\\.?'
+  const DATE_RES = [
+    new RegExp(`^(?:[a-z]+day,?\\s+)?${MONTH}\\s+\\d{1,2}(?:st|nd|rd|th)?(?:,?\\s+\\d{4})?$`, 'i'),
+    new RegExp(`^(?:[a-z]+day,?\\s+)?\\d{1,2}(?:st|nd|rd|th)?\\s+(?:of\\s+)?${MONTH}(?:,?\\s+\\d{4})?$`, 'i'),
+    /^\d{1,2}[/.-]\d{1,2}[/.-]\d{2,4}$/,
+    /^\d{4}-\d{2}-\d{2}$/,
+  ]
+  const looksLikeDate = (s: string) => DATE_RES.some((re) => re.test(s.trim()))
   const roles: HandwritingRole[] = paragraphs.map(() => 'paragraph')
   let i = 0
   if (paragraphs[0] && !paragraphs[0].includes('\n') && looksLikeDate(paragraphs[0])) roles[i++] = 'date'
@@ -95,38 +139,48 @@ const newId = () => `write-${Date.now().toString(36)}-t${syncCounter++}`
  */
 export function syncBlocksFromText(text: string, blocks: LetterBlock[], style: LetterStyle): SyncResult {
   const spans = paragraphSpans(text.slice(0, MAX_LETTER_CHARS))
-  const paras: Array<{ text: string; pageBreakCount: number }> = []
+  const paras: Array<{ text: string; pageBreakCount: number; blankLinesBefore: number }> = []
   let pendingBreaks = 0
+  let afterBreak = false
   for (const s of spans) {
-    if (s.text === PAGE_BREAK) {
+    if (s.text.trim() === PAGE_BREAK) {
       pendingBreaks += 1
+      afterBreak = true
       continue
     }
-    paras.push({ text: s.text, pageBreakCount: pendingBreaks })
+    const blankLinesBefore = afterBreak ? Math.max(0, s.blankLinesBefore - 1) : s.blankLinesBefore
+    paras.push({ text: s.text, pageBreakCount: pendingBreaks, blankLinesBefore })
     pendingBreaks = 0
+    afterBreak = false
   }
-  const roles = inferRoles(paras.map((p) => p.text))
 
   const existing = blocks.filter((b): b is HandwritingBlock => b.kind === 'handwriting' && !b.floating)
   const used = new Set<string>()
   const matched: Array<HandwritingBlock | null> = paras.map((p) => {
-    const hit = existing.find((b) => !used.has(b.id) && b.text === p.text)
+    const sig = wordsSignature(p.text)
+    const hit = existing.find((b) => !used.has(b.id) && wordsSignature(b.text) === sig)
     if (hit) used.add(hit.id)
     return hit ?? null
   })
 
   const stale: HandwritingBlock[] = []
   const out: HandwritingBlock[] = paras.map((p, i) => {
-    const role = roles[i]
     const kept = matched[i]
     const hasBreak = p.pageBreakCount > 0
     if (kept) {
       const keptCount = kept.pageBreakCount ?? (kept.pageBreakBefore ? 1 : 0)
-      return kept.role === role && Boolean(kept.pageBreakBefore) === hasBreak && keptCount === p.pageBreakCount
+      const keptBlanks = kept.blankLinesBefore ?? (i === 0 ? 0 : 1)
+      return kept.role === 'paragraph' &&
+        kept.text === p.text &&
+        keptBlanks === p.blankLinesBefore &&
+        Boolean(kept.pageBreakBefore) === hasBreak &&
+        keptCount === p.pageBreakCount
         ? kept
         : {
             ...kept,
-            role,
+            role: 'paragraph',
+            text: p.text,
+            blankLinesBefore: p.blankLinesBefore,
             pageBreakBefore: hasBreak || undefined,
             pageBreakCount: p.pageBreakCount || undefined,
           }
@@ -136,11 +190,12 @@ export function syncBlocksFromText(text: string, blocks: LetterBlock[], style: L
     const block: HandwritingBlock = {
       id: reuse?.id ?? newId(),
       kind: 'handwriting',
-      role,
+      role: 'paragraph',
       x: 0,
       y: 0,
       width: 0,
       text: p.text,
+      blankLinesBefore: p.blankLinesBefore,
       writer: reuse?.writer ?? style.writer,
       temperature: reuse?.temperature ?? style.temperature,
       scale: reuse?.scale ?? style.scale,
@@ -148,7 +203,7 @@ export function syncBlocksFromText(text: string, blocks: LetterBlock[], style: L
       strokeWidth: reuse?.strokeWidth ?? style.strokeWidth,
       nibStyle: (reuse?.penType ?? style.penType) === 'fountain' ? 'fountain' : 'monoline',
       penType: reuse?.penType ?? style.penType,
-      seed: textSeed(p.text),
+      seed: textSeed(wordsSignature(p.text)),
       pageBreakBefore: hasBreak || undefined,
       pageBreakCount: p.pageBreakCount || undefined,
       items: [],
@@ -162,16 +217,28 @@ export function syncBlocksFromText(text: string, blocks: LetterBlock[], style: L
   return { blocks: [...out, ...blocks.filter((b) => b.kind !== 'handwriting' || b.floating)], stale, removed }
 }
 
-/** Letter text from handwriting blocks (shared links, old letters): paragraphs joined by blank lines. */
+/** Letter text from handwriting blocks: preserves exact blank lines and indentation. */
 export function textFromBlocks(blocks: LetterBlock[]): string {
-  const parts: string[] = []
+  let out = ''
+  let firstInSection = true
   for (const b of blocks) {
     if (b.kind !== 'handwriting' || b.floating) continue
     const breaks = b.pageBreakCount ?? (b.pageBreakBefore ? 1 : 0)
-    for (let i = 0; i < breaks; i++) parts.push(PAGE_BREAK)
-    parts.push(b.text.trim())
+    for (let i = 0; i < breaks; i++) {
+      out += (out ? '\n\n' : '') + PAGE_BREAK
+      firstInSection = true
+    }
+    const blanks = b.blankLinesBefore ?? (firstInSection ? 0 : 1)
+    if (out) {
+      const minSep = breaks > 0 ? 2 : 1
+      out += '\n'.repeat(minSep + blanks)
+    } else if (blanks > 0) {
+      out += '\n'.repeat(blanks)
+    }
+    out += b.text.trimEnd()
+    firstInSection = false
   }
-  return parts.filter(Boolean).join('\n\n')
+  return out
 }
 
 /** Character range of the n-th written paragraph (page-break markers skipped), for focusing the text area. */

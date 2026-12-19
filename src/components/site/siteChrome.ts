@@ -5,7 +5,16 @@
  * No DOM or React imports here: vite.config.ts loads this file in Node.
  */
 
-export type SitePage = 'home' | 'editor' | 'guides' | 'about' | 'privacy' | 'terms'
+export type SitePage =
+  | 'home'
+  | 'editor'
+  | 'wet_ink'
+  | 'doodle'
+  | 'how'
+  | 'guides'
+  | 'about'
+  | 'privacy'
+  | 'terms'
 
 /** Pure-vector 1:1 Telegraf "tackii" wordmark with black + orange i dots. */
 const wordmark = (cls: string) =>
@@ -24,11 +33,11 @@ const wordmark = (cls: string) =>
 
 const NAV: { href: string; label: string; page?: SitePage }[] = [
   { href: '/', label: 'Tools', page: 'home' },
-  { href: '/text-to-handwriting/', label: 'Text to Handwriting', page: 'editor' },
+  { href: '/text-to-handwriting/', label: 'Handwriting', page: 'editor' },
+  { href: '/wet-ink/', label: 'Calligraphy', page: 'wet_ink' },
+  { href: '/doodle-generator/', label: 'Doodles', page: 'doodle' },
+  { href: '/how-it-works/', label: 'How it works', page: 'how' },
   { href: '/guides/', label: 'Guides', page: 'guides' },
-  { href: '/about', label: 'About', page: 'about' },
-  { href: '/privacy', label: 'Privacy', page: 'privacy' },
-  { href: '/terms', label: 'Terms', page: 'terms' },
 ]
 
 export function siteHeaderHtml(active: SitePage): string {
@@ -51,7 +60,7 @@ export function siteFooterInnerHtml(): string {
 <a class="site-footer-brand" href="/">${wordmark('site-wordmark site-wordmark-sm')}</a>
 </div>
 <nav class="site-footer-nav" aria-label="Footer">
-<a href="/">Tools</a><a href="/text-to-handwriting/">Text to Handwriting</a><a href="/guides/">Guides</a><a href="/about">About &amp; contact</a><a href="/privacy">Privacy</a><a href="/terms">Terms</a>
+<a href="/">Tools</a><a href="/text-to-handwriting/">Text to Handwriting</a><a href="/wet-ink/">Calligraphy</a><a href="/doodle-generator/">Doodles</a><a href="/how-it-works/">How it works</a><a href="/guides/">Guides</a><a href="/about">About &amp; contact</a><a href="/privacy">Privacy</a><a href="/terms">Terms</a>
 </nav>
 </div>
 <div class="site-footer-in site-footer-bottom"><span>© 2026 tackii</span><span>Free, runs on open models.</span></div>`
@@ -67,6 +76,12 @@ export const CREDITS = [
     href: 'https://github.com/greydanus/pengpt',
     use: 'Handwriting model the pen strokes are drawn with',
     license: 'Apache 2.0',
+  },
+  {
+    name: 'Wet Ink',
+    href: 'https://github.com/public/pen',
+    use: 'Real-time WebGL2 pen, wet ink, and paper physics simulation',
+    license: 'MIT',
   },
   {
     name: 'Google Quick, Draw!',

@@ -20,7 +20,7 @@ import {
   ZoomOut,
 } from 'lucide-react'
 import type { DrawingBlock, EditorTool, HandwritingBlock, ImageBlock, LetterBlock, PaperTemplate, PenType, PlaybackSpeed } from '../types/letter'
-import { flatToPolyline, layoutDrawingBlock, layoutHandwritingBlock, type StrokePolyline } from '../utils/strokeLayout'
+import { flatToPolyline, layoutDrawingBlock, layoutHandwritingBlock, leadingIndentSpaces, type StrokePolyline } from '../utils/strokeLayout'
 import { FREEHAND_WIDTH, pushIfFar, simplifyStroke } from '../utils/freehand'
 import { PEN_FILTER_IDS, penGroupAttrs, penLook, penStrokePath, resolvePenType } from '../utils/penTypes'
 import { clampToPage, pageAt, pageTop, sheetHeight, type Pagination } from '../utils/paginate'
@@ -220,7 +220,7 @@ export const LetterCanvas = React.memo<LetterCanvasProps>(({
       map[b.id] =
         b.kind === 'handwriting'
           ? b.floating
-            ? layoutHandwritingBlock(b.items, Math.max(120, b.width || NOTE_DEFAULT_W), b.scale)
+            ? layoutHandwritingBlock(b.items, Math.max(120, b.width || NOTE_DEFAULT_W), b.scale, b.text.split('\n').map(leadingIndentSpaces))
             : (pages.blocks[b.id] ?? EMPTY)
           : layoutDrawingBlock(b.points, b.width, b.height)
     }

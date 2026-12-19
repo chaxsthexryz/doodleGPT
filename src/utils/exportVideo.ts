@@ -1,5 +1,5 @@
 import type { LetterBlock, PaperTemplate, PenType } from '../types/letter'
-import { flatToPolyline, layoutDrawingBlock, layoutHandwritingBlock, type StrokePolyline } from './strokeLayout'
+import { flatToPolyline, layoutDrawingBlock, layoutHandwritingBlock, leadingIndentSpaces, type StrokePolyline } from './strokeLayout'
 import { pageAt, pageTop, sheetHeight, type Pagination } from './paginate'
 import { penLook, penStrokePath, resolvePenType, type PenLook } from './penTypes'
 
@@ -146,7 +146,7 @@ export async function exportLetterAsVideo(params: {
     const layout =
       block.kind === 'handwriting'
         ? block.floating
-          ? layoutHandwritingBlock(block.items, Math.max(120, block.width || 280), block.scale)
+          ? layoutHandwritingBlock(block.items, Math.max(120, block.width || 280), block.scale, block.text.split('\n').map(leadingIndentSpaces))
           : (pages.blocks[block.id] ?? { strokes: [], totalPoints: 0 })
         : layoutDrawingBlock(block.points, block.width, block.height)
     if (!layout.totalPoints) continue

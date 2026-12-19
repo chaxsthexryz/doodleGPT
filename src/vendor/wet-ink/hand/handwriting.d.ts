@@ -1,0 +1,1 @@
+export const HANDWRITING_MARGIN_MM: number; export function layOutHandwriting(text: string, settings: Record<string, any>, page: { width: number; height: number }, seed: number, learnedWords?: any): any[];

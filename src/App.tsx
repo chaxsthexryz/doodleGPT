@@ -18,7 +18,7 @@ import {
 } from 'lucide-react'
 import { CookieBanner } from './components/CookieBanner'
 import { DownloadDialog, type DownloadOptions } from './components/DownloadDialog'
-import { DoodlePanel, HandPanel, InkPanel, PaperPanel, PenPanel, inkName, writerName, PEN_OPTIONS, type HandStyle } from './components/EditorPanels'
+import { DoodlePanel, HandPanel, InkPanel, PaperPanel, PenPanel, inkName, writerMeta, PEN_OPTIONS, type HandStyle } from './components/EditorPanels'
 import { EnvelopeModal } from './components/EnvelopeModal'
 import { GuideSection } from './components/GuideSection'
 import { HeroHandwritten } from './components/HeroHandwritten'
@@ -32,6 +32,7 @@ import { Popover } from './components/ui/Popover'
 import { ToastStack, toast } from './components/ui/Toast'
 import { ToolButton } from './components/ui/ToolButton'
 import { DRAWING_IDEAS, FEATURED_WRITERS, INK_PRESETS, PAPER_TEMPLATES, SAMPLE_LETTER, createDoodleBlock, nextBlockId } from './data/templates'
+import { WRITER_PREVIEWS } from './data/writerPreviews'
 import { penEngine, type EngineSnapshot } from './engine/engineClient'
 import type {
   CustomPaper,
@@ -355,6 +356,32 @@ function App() {
           // Malformed shared link: fall through to the sample letter.
         }
       }
+      const params = new URLSearchParams(window.location.search)
+      const handoffDoodle = params.get('doodle')?.trim()
+      if (handoffDoodle) {
+        const inkParam = params.get('ink')
+        const seedParam = Number(params.get('seed'))
+        const strokesParam = Number(params.get('strokes'))
+        const extraBlock: DrawingBlock = {
+          ...createDoodleBlock(
+            290,
+            660,
+            handoffDoodle.slice(0, 80),
+            inkParam && /^#[0-9a-f]{6}$/i.test(inkParam) ? inkParam : INITIAL_STYLE.inkColor,
+            DOODLE
+          ),
+          seed: Number.isFinite(seedParam) && seedParam > 0 ? Math.floor(seedParam) : newSeed(),
+          strokeHint: Number.isFinite(strokesParam) && strokesParam > 0 ? Math.floor(strokesParam) : null,
+          source: Number.isFinite(strokesParam) && strokesParam === 12 ? 'icons' : '',
+        }
+        const nextBlocks = [...blocksRef.current, extraBlock]
+        blocksRef.current = nextBlocks
+        setBlocks(nextBlocks)
+        setSelectedBlockId(extraBlock.id)
+        setLeftMode('doodle')
+        window.history.replaceState(null, '', window.location.pathname)
+      }
+
       blocksRef.current.forEach(runBlock)
     }
 
@@ -457,7 +484,14 @@ function App() {
           const live = byId.get(b.id)
           if (!live || staleIds.has(b.id)) return b
           return b.kind === 'handwriting' && live.kind === 'handwriting'
-            ? { ...live, role: b.role, pageBreakBefore: b.pageBreakBefore, pageBreakCount: b.pageBreakCount }
+            ? {
+                ...live,
+                role: b.role,
+                text: b.text,
+                blankLinesBefore: b.blankLinesBefore,
+                pageBreakBefore: b.pageBreakBefore,
+                pageBreakCount: b.pageBreakCount,
+              }
             : live
         })
         const ids = new Set(out.map((b) => b.id))
@@ -1655,6 +1689,20 @@ function App() {
                   lastTextHistoryAtRef.current = now
                   handleUpdateFloatingNote(selectedFloatingNote.id, { text: e.target.value }, true, TEXT_SYNC_MS)
                 }}
+                onKeyDown={(e) => {
+                  if (e.key === 'Tab' && !e.ctrlKey && !e.metaKey && !e.altKey) {
+                    e.preventDefault()
+                    const el = e.currentTarget
+                    const cur = selectedFloatingNote.text
+                    const start = el.selectionStart ?? cur.length
+                    const end = el.selectionEnd ?? start
+                    const next = `${cur.slice(0, start)}    ${cur.slice(end)}`
+                    handleUpdateFloatingNote(selectedFloatingNote.id, { text: next }, true, TEXT_SYNC_MS)
+                    requestAnimationFrame(() => {
+                      el.setSelectionRange(start + 4, start + 4)
+                    })
+                  }
+                }}
               />
             </>
           ) : selectedImage ? (
@@ -1746,6 +1794,19 @@ function App() {
                     spellCheck
                     placeholder={'Dear Clara,\n\nType or paste your letter here. Leave a blank line between paragraphs.'}
                     onChange={(e) => handleTextChange(e.target.value)}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Tab' && !e.ctrlKey && !e.metaKey && !e.altKey) {
+                        e.preventDefault()
+                        const el = e.currentTarget
+                        const start = el.selectionStart ?? text.length
+                        const end = el.selectionEnd ?? start
+                        const next = `${text.slice(0, start)}    ${text.slice(end)}`
+                        handleTextChange(next)
+                        requestAnimationFrame(() => {
+                          el.setSelectionRange(start + 4, start + 4)
+                        })
+                      }
+                    }}
                   />
                 </>
               )}
@@ -1773,7 +1834,33 @@ function App() {
                 >
                   <Dices key={diceTick} size={15} className={diceTick ? 'ed-dice-spin' : undefined} aria-hidden="true" />
                 </button>
-                <Popover label="Handwriting style" {...panelProps('hand')} className="ed-popover" triggerClassName="ed-pill" trigger={pill('Hand', writerName(pillHand.writer))}>
+                <Popover
+                  label="Handwriting style"
+                  {...panelProps('hand')}
+                  className="ed-popover"
+                  triggerClassName="ed-pill ed-pill-hand"
+                  trigger={pill(
+                    'Hand',
+                    (() => {
+                      const hp = WRITER_PREVIEWS[pillHand.writer]
+                      const meta = writerMeta(pillHand.writer)
+                      return hp ? (
+                        <>
+                          <svg className="ed-pill-hand-svg" viewBox={hp.viewBox} style={{ color: pillInk }} aria-hidden="true">
+                            <g fill="none" stroke="currentColor" strokeWidth={2.0} strokeLinecap="round" strokeLinejoin="round">
+                              {hp.paths.map((d, idx) => (
+                                <path key={idx} d={d} />
+                              ))}
+                            </g>
+                          </svg>
+                          {meta.style && <span className="ed-pill-hand-style">{meta.style}</span>}
+                        </>
+                      ) : (
+                        meta.name
+                      )
+                    })()
+                  )}
+                >
                   <HandPanel
                     hand={pillHand}
                     inkColor={pillInk}

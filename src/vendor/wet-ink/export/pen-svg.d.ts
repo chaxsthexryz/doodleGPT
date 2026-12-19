@@ -1,0 +1,1 @@
+export function describePaper(settings: Record<string, any>): any; export function strokesFromPerformance(performance: any, settings: Record<string, any>): any[]; export function strokeFromSegments(input: Record<string, any>): any; export function exportPenSvg(input: { strokes: any[]; page: { width: number; height: number }; paper: any }): string;

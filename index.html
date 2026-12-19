@@ -6,40 +6,63 @@
     <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
     <link rel="icon" type="image/png" sizes="32x32" href="/favicon-32.png" />
     <link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png" />
-    <title>tackii — Free Text to Handwriting &amp; Pen Paper Tools</title>
+    <title>tackii — Free Text to Handwriting, Calligraphy &amp; Doodles</title>
     <meta
       name="description"
-      content="Free browser tools by tackii: convert typed text into natural stroke-by-stroke handwritten pages, generate pen doodles, write on custom lined paper or PDFs, and share replayable letters."
+      content="Convert typed text to realistic handwriting, write in wet ink calligraphy, and generate single-line SVG doodles free in your browser."
     />
     <link rel="canonical" href="https://tackii.com/" />
-    <meta property="og:title" content="tackii — Free Text to Handwriting &amp; Pen Paper Tools" />
+    <meta property="og:site_name" content="tackii" />
+    <meta property="og:title" content="tackii — Free Text to Handwriting, Calligraphy &amp; Doodles" />
     <meta
       property="og:description"
-      content="Convert typed text into natural handwritten letters and worksheets, add pen doodles and images, and export print-ready PNG, PDF, or single-line SVG right in your browser."
+      content="Convert typed text to realistic handwriting, write in wet ink calligraphy, and generate single-line SVG doodles free in your browser."
     />
     <meta property="og:type" content="website" />
     <meta property="og:url" content="https://tackii.com/" />
+    <meta property="og:image" content="https://tackii.com/og-cover.png" />
+    <meta property="og:image:width" content="1200" />
+    <meta property="og:image:height" content="630" />
+    <meta name="twitter:card" content="summary_large_image" />
+    <meta name="twitter:title" content="tackii — Free Text to Handwriting, Calligraphy &amp; Doodles" />
+    <meta
+      name="twitter:description"
+      content="Convert typed text to realistic handwriting, write in wet ink calligraphy, and generate single-line SVG doodles free in your browser."
+    />
+    <meta name="twitter:image" content="https://tackii.com/og-cover.png" />
     <script>
       if (location.hash.startsWith('#letter=')) location.replace('/text-to-handwriting/' + location.hash);
     </script>
     <script type="application/ld+json">
       {
         "@context": "https://schema.org",
-        "@type": "WebSite",
-        "name": "tackii",
-        "url": "https://tackii.com/",
-        "description": "Free in-browser text to handwriting, pen doodle, and stationery tools.",
-        "hasPart": {
-          "@type": "ItemList",
-          "itemListElement": [
-            {
-              "@type": "ListItem",
-              "position": 1,
-              "name": "Text to Handwriting Converter",
-              "url": "https://tackii.com/text-to-handwriting/"
-            }
-          ]
-        }
+        "@graph": [
+          {
+            "@type": "Organization",
+            "@id": "https://tackii.com/#organization",
+            "name": "tackii",
+            "url": "https://tackii.com/",
+            "logo": "https://tackii.com/apple-touch-icon.png",
+            "email": "contact@tackii.com"
+          },
+          {
+            "@type": "WebSite",
+            "@id": "https://tackii.com/#website",
+            "name": "tackii",
+            "url": "https://tackii.com/",
+            "publisher": { "@id": "https://tackii.com/#organization" },
+            "description": "Free in-browser text to handwriting, calligraphy, and single-line pen doodle tools."
+          },
+          {
+            "@type": "ItemList",
+            "name": "tackii Browser Tools",
+            "itemListElement": [
+              { "@type": "ListItem", "position": 1, "name": "Text to Handwriting Converter", "url": "https://tackii.com/text-to-handwriting/" },
+              { "@type": "ListItem", "position": 2, "name": "Calligraphy & Wet Ink Studio", "url": "https://tackii.com/wet-ink/" },
+              { "@type": "ListItem", "position": 3, "name": "Hand-Drawn Doodle & Single-Line SVG Generator", "url": "https://tackii.com/doodle-generator/" }
+            ]
+          }
+        ]
       }
     </script>
     <link rel="preconnect" href="https://fonts.googleapis.com" />
@@ -68,8 +91,10 @@
           </p>
           <div class="hub-actions">
             <a class="ui-btn" data-tone="primary" data-size="md" href="/text-to-handwriting/">Open Text to Handwriting</a>
-            <a class="ui-btn" data-tone="ghost" data-size="md" href="/guides/">Read guides</a>
+            <a class="ui-btn" data-tone="ghost" data-size="md" href="/wet-ink/">Calligraphy &amp; Wet Ink</a>
+            <a class="ui-btn" data-tone="ghost" data-size="md" href="/how-it-works/">How it works</a>
           </div>
+          <div id="hero-demo"></div>
         </div>
       </section>
 
@@ -77,7 +102,7 @@
         <h2 id="tools-title" class="pg-section-title">Tools</h2>
         <p class="pg-section-lede">Pick a workflow to launch straight in your browser — nothing is uploaded to a server.</p>
 
-        <div class="hub-grid">
+        <div class="hub-grid hub-grid-3">
           <a class="hub-card" href="/text-to-handwriting/">
             <div class="hub-card-top">
               <span class="hub-card-icon" aria-hidden="true">
@@ -88,51 +113,39 @@
             <h3>Text to Handwriting</h3>
             <p>
               Convert typed text or imported .txt/.docx files into natural handwritten pages across lined notebook,
-              stationery, or custom paper, with multi-page PNG, PDF, and single-line SVG export.
+              stationery, or uploaded PDFs — with multi-page PNG, PDF, video, and single-line SVG export.
             </p>
             <span class="hub-card-cta">Open converter →</span>
           </a>
 
-          <a class="hub-card" href="/text-to-handwriting/?mode=doodle">
+          <a class="hub-card" href="/wet-ink/">
+            <div class="hub-card-top">
+              <span class="hub-card-icon" aria-hidden="true">
+                <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 19 19 12 22 15 15 22z" /><path d="m18 13-1.5-7.5L2 2l3.5 14.5L13 18z" /><path d="m2 2 7.586 7.586" /><circle cx="11" cy="11" r="2" /></svg>
+              </span>
+              <span class="hub-card-badge" style="background: var(--color-accent)">New</span>
+            </div>
+            <h3>Calligraphy &amp; Wet Ink Studio</h3>
+            <p>
+              Write or sign in real-time WebGL2 liquid ink simulation — fountain pens, flex nibs, sheen inks, and
+              textured paper fibers. Export crisp transparent PNG signatures or vector SVG.
+            </p>
+            <span class="hub-card-cta">Open Calligraphy Studio →</span>
+          </a>
+
+          <a class="hub-card" href="/doodle-generator/">
             <div class="hub-card-top">
               <span class="hub-card-icon" aria-hidden="true">
                 <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l1.8 4.7L18.5 9.5l-4.7 1.8L12 16l-1.8-4.7L5.5 9.5l4.7-1.8Z" /><path d="M19 15l.8 2.2L22 18l-2.2.8L19 21l-.8-2.2L16 18l2.2-.8Z" /></svg>
               </span>
+              <span class="hub-card-badge" style="background: var(--color-accent)">New</span>
             </div>
-            <h3>Doodle Pad</h3>
+            <h3>Doodle &amp; Single-Line SVG Generator</h3>
             <p>
-              Type short prompts like “a peacock” or “a coffee cup” and pick from 4 pen-drawn sketches, resize or
-              recolor with matching ink, and combine with uploaded transparent images.
+              Type short prompts like “a coffee cup” or “a sailboat” and pick from 4 pen-drawn sketches — copy clean SVG
+              for Figma or Cricut, download transparent PNG, or drop straight onto a letter.
             </p>
-            <span class="hub-card-cta">Open Doodle Pad →</span>
-          </a>
-
-          <a class="hub-card" href="/text-to-handwriting/?paper=upload">
-            <div class="hub-card-top">
-              <span class="hub-card-icon" aria-hidden="true">
-                <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8Z" /><path d="M14 2v6h6" /><path d="M12 18v-6" /><path d="m9 15 3-3 3 3" /></svg>
-              </span>
-            </div>
-            <h3>Custom Paper &amp; Worksheet Writer</h3>
-            <p>
-              Upload any PNG, JPG, WEBP, or PDF sheet as your page background, place handwritten notes and stickers
-              anywhere on the page, and export crisp print-ready files.
-            </p>
-            <span class="hub-card-cta">Upload paper →</span>
-          </a>
-
-          <a class="hub-card" href="/text-to-handwriting/">
-            <div class="hub-card-top">
-              <span class="hub-card-icon" aria-hidden="true">
-                <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="5" width="18" height="14" rx="2" /><path d="m3 7 9 6 9-6" /></svg>
-              </span>
-            </div>
-            <h3>Handwritten Letters &amp; Replay Links</h3>
-            <p>
-              Write multi-page letters on cream cotton, parchment, or airmail stationery, then export an animated
-              writing video or share a private link that plays back stroke by stroke.
-            </p>
-            <span class="hub-card-cta">Write a letter →</span>
+            <span class="hub-card-cta">Open Doodle Generator →</span>
           </a>
         </div>
       </section>
@@ -144,7 +157,7 @@
           Step-by-step walkthroughs for realistic handwritten notes, custom PDF worksheets, and Cricut single-line SVG
           exports.
         </p>
-        <div class="hub-grid">
+        <div class="hub-grid hub-grid-3">
           <a class="hub-card" href="/guides/text-to-handwriting-guide/">
             <h3>How to Convert Typed Text into Realistic Handwritten Pages</h3>
             <p>Choose a handwriting style, tune letter spacing and natural variation, pick nib physics, and export crisp pages.</p>
@@ -209,6 +222,6 @@
       </section>
     </main>
     <!--site-footer-->
-    <script type="module" src="/src/pages/main.tsx"></script>
+    <script type="module" src="/src/pages/homeMain.tsx"></script>
   </body>
 </html>

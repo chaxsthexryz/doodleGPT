@@ -2,10 +2,21 @@ import { spans } from '../engine/drawEngine'
 import type { WordItem } from '../types/letter'
 
 export const LINE_HEIGHT_UNITS = 0.55
-const SPACE_UNITS = 0.16
+export const SPACE_UNITS = 0.16
 const TOP_OFFSET_UNITS = 0.36
 
 export type StrokePolyline = Array<[number, number]>
+
+/** Counts leading horizontal indentation on a typed line (`\t` = 4 spaces). */
+export function leadingIndentSpaces(line: string): number {
+  let count = 0
+  for (let i = 0; i < line.length; i++) {
+    if (line[i] === ' ') count += 1
+    else if (line[i] === '\t') count += 4
+    else break
+  }
+  return count
+}
 
 /** Freehand strokes are stored flat ([x0,y0,x1,y1,…]); this pairs them up. */
 export function flatToPolyline(flat: number[]): StrokePolyline {
@@ -23,19 +34,29 @@ export interface LayoutResult {
   lineCount?: number
 }
 
-export function layoutHandwritingBlock(items: WordItem[], widthPx: number, scale: number): LayoutResult {
+export function layoutHandwritingBlock(
+  items: WordItem[],
+  widthPx: number,
+  scale: number,
+  lineIndents?: number[]
+): LayoutResult {
   const safeScale = Math.max(24, scale)
   const widthUnits = Math.max(1.2, widthPx / safeScale)
+  const indentFor = (hl: number) => Math.min(widthUnits * 0.85, (lineIndents?.[hl] ?? 0) * SPACE_UNITS)
   const strokes: StrokePolyline[] = []
   const lines: number[] = []
-  let x = 0
+  let hardLine = 0
+  let x = indentFor(0)
   let line = 0
+  let isLineStart = true
   let totalPoints = 0
 
   for (const item of items) {
     if (item.kind === 'newline') {
-      x = 0
+      hardLine += 1
       line += 1
+      x = indentFor(hardLine)
+      isLineStart = true
       continue
     }
     const p = item.points
@@ -47,7 +68,10 @@ export function layoutHandwritingBlock(items: WordItem[], widthPx: number, scale
       if (p[i] > hi) hi = p[i]
     }
     const wordWidth = hi - lo
-    if (x > 0 && x + wordWidth > widthUnits) {
+    if (isLineStart && x > 0 && x + wordWidth > widthUnits) {
+      // Heavy leading indentation on a short line stays right-bounded instead of wrapping to column 0.
+      x = Math.max(0, widthUnits - wordWidth)
+    } else if (!isLineStart && x + wordWidth > widthUnits) {
       x = 0
       line += 1
     }
@@ -66,6 +90,7 @@ export function layoutHandwritingBlock(items: WordItem[], widthPx: number, scale
       }
     }
     x += wordWidth + SPACE_UNITS
+    isLineStart = false
   }
 
   const minHeight = Math.max(52, (TOP_OFFSET_UNITS + (line + 0.55) * LINE_HEIGHT_UNITS) * safeScale)

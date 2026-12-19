@@ -1,0 +1,1 @@
+export function findFootprint(medium: any, settings: Record<string, any>, pressure: number, turn: number): any; export function putPenDown(simulation: any, footprint: any, from: { x: number; y: number }, to: { x: number; y: number }, seconds: number, pressure: number): void;

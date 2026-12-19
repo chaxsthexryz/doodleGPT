@@ -41,6 +41,8 @@ export interface HandwritingBlock {
   pageBreakBefore?: boolean
   /** Number of explicit `---` page breaks before this paragraph (allows blank pages). */
   pageBreakCount?: number
+  /** Exact blank lines between the previous paragraph/page-top and this block. */
+  blankLinesBefore?: number
   seed: number
   items: WordItem[]
   status: BlockStatus

@@ -1,0 +1,1 @@
+export const LEARNED_HANDS: Record<string, { height: number; slant: number }>; export class LearnedHandwriting { worker: Worker | null; constructor(onAnswer: () => void); find(text: string, hand: string): any; }

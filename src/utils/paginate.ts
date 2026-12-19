@@ -1,5 +1,5 @@
 import type { HandwritingBlock, LetterBlock, PaperTemplate } from '../types/letter'
-import { LINE_HEIGHT_UNITS, layoutHandwritingBlock, type StrokePolyline } from './strokeLayout'
+import { LINE_HEIGHT_UNITS, SPACE_UNITS, layoutHandwritingBlock, leadingIndentSpaces, type StrokePolyline } from './strokeLayout'
 
 /*
  * Multi-page layout. Pages stack vertically in one "tall sheet": page k spans
@@ -78,23 +78,31 @@ export interface Pagination {
 
 function estimateLines(b: HandwritingBlock, width: number): number[] {
   const charW = CHAR_UNITS * b.scale
+  const spaceW = SPACE_UNITS * b.scale
   const out: number[] = []
   for (const hard of b.text.split('\n')) {
-    let left = hard.trim().length * charW
-    if (!left) continue
-    while (left > width) {
+    const indentPx = Math.min(width * 0.85, leadingIndentSpaces(hard) * spaceW)
+    const wordsW = hard.trim().length * charW
+    if (!wordsW) continue
+    let avail = Math.max(charW * 4, width - indentPx)
+    if (wordsW <= avail) {
+      out.push(indentPx + wordsW)
+    } else {
       out.push(width)
-      left -= width
+      let left = wordsW - avail
+      while (left > width) {
+        out.push(width)
+        left -= width
+      }
+      out.push(Math.max(charW * 4, left))
     }
-    out.push(Math.max(charW * 4, left))
   }
   return out
 }
 
 /**
- * Flows the handwriting blocks (in array order) through pages, one line at a time: a line that would
- * cross the bottom margin moves to the top of the next page. Blocks still being written reserve their
- * estimated lines so the page count is stable while the pen works. Pure and deterministic.
+ * Flows the handwriting blocks cleanly through pages 1-to-1 with typed Enters and leading indentation.
+ * Pure and deterministic.
  */
 export function paginate(blocks: LetterBlock[], t: PaperTemplate, minPages = 1): Pagination {
   const result: Pagination = { pageCount: 1, blocks: {}, lines: [] }
@@ -105,15 +113,13 @@ export function paginate(blocks: LetterBlock[], t: PaperTemplate, minPages = 1):
   for (const b of blocks) {
     if (b.kind !== 'handwriting' || b.floating || b.hidden) continue
     const m = pageMargins(t, b.scale)
-    const contentW = t.width - m.left - m.right
+    const width = t.width - m.left - m.right
     const LH = LINE_HEIGHT_UNITS * b.scale
     const ls = t.lineSpacing
     const pitch = ls ? ls * Math.max(1, Math.round(LH / ls)) : LH
-    const gap = ls ? 0 : Math.round(pitch * 0.5)
-    const indent = b.role === 'signature' ? Math.round(contentW * 0.45) : 0
-    const width = contentW - indent
+    const indents = b.text.split('\n').map(leadingIndentSpaces)
 
-    const layout = layoutHandwritingBlock(b.items, width, b.scale)
+    const layout = layoutHandwritingBlock(b.items, width, b.scale, indents)
     const strokeLines = layout.lines ?? []
     const est = b.status === 'done' || b.status === 'error' ? [] : estimateLines(b, width)
     const lineCount = Math.max(layout.lineCount ?? 0, est.length)
@@ -122,7 +128,7 @@ export function paginate(blocks: LetterBlock[], t: PaperTemplate, minPages = 1):
       continue
     }
 
-    // Measured width of each written line (for right-aligned dates and thumbnails).
+    // Measured width of each written line (for page thumbnails).
     const lineW = new Array<number>(lineCount).fill(0)
     const lineMin = new Array<number>(lineCount).fill(Infinity)
     layout.strokes.forEach((s, i) => {
@@ -138,18 +144,27 @@ export function paginate(blocks: LetterBlock[], t: PaperTemplate, minPages = 1):
       page += breaks
       y = null
     }
-    if (y !== null) y += gap
+    const blanks = b.blankLinesBefore ?? (y === null ? 0 : 1)
+    y = y === null ? m.top : y
+    for (let k = 0; k < blanks; k++) {
+      if (y + pitch > t.height - m.bottom && y > m.top) {
+        page += 1
+        y = m.top
+      } else {
+        y += pitch
+      }
+    }
+
     const lineTop: number[] = []
     const lineDx: number[] = []
     for (let L = 0; L < lineCount; L++) {
-      if (y === null) y = m.top
-      else if (y + pitch > t.height - m.bottom && y > m.top) {
+      if (y + pitch > t.height - m.bottom && y > m.top) {
         page += 1
         y = m.top
       }
       const written = lineW[L] > 0
       const w = written ? lineW[L] - Math.min(0, lineMin[L]) : (est[L] ?? 0)
-      const dx = m.left + indent + (b.role === 'date' ? Math.max(0, width - w) : 0)
+      const dx = m.left
       lineTop[L] = pageTop(page, t) + y
       lineDx[L] = dx
       if (w > 0) result.lines.push({ page, x: dx, y, w: Math.min(w, width) })
@@ -168,7 +183,7 @@ export function paginate(blocks: LetterBlock[], t: PaperTemplate, minPages = 1):
     for (let L = 0; L < lineCount; L++) {
       const prev = boxes[boxes.length - 1]
       if (prev && Math.abs(prev.y + prev.h - lineTop[L]) < 1) prev.h += pitch
-      else boxes.push({ x: m.left + indent, y: lineTop[L], w: width, h: pitch })
+      else boxes.push({ x: m.left, y: lineTop[L], w: width, h: pitch })
     }
     result.blocks[b.id] = { strokes, totalPoints: layout.totalPoints, boxes }
   }

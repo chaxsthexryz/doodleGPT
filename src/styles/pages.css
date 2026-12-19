@@ -985,6 +985,9 @@ a.ui-btn {
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 16px;
 }
+.hub-grid-3 {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
 .hub-card {
   display: flex;
   flex-direction: column;
@@ -1299,6 +1302,12 @@ a.ui-btn {
   }
 }
 
+@media (max-width: 960px) {
+  .hub-grid-3 {
+    grid-template-columns: 1fr;
+  }
+}
+
 @media (max-width: 767px) {
   .site-header {
     height: auto;
@@ -1314,10 +1323,15 @@ a.ui-btn {
   .site-nav {
     order: 3;
     flex-basis: 100%;
-    overflow-x: auto;
-    margin: 0 -16px;
-    padding: 0 12px;
-    scrollbar-width: none;
+    flex-wrap: wrap;
+    gap: 2px 4px;
+    margin: 0 -6px;
+    padding: 0;
+  }
+  .site-nav-link {
+    height: 30px;
+    padding: 0 9px;
+    font-size: 13px;
   }
   .site-footer-in {
     flex-direction: column;
@@ -1407,6 +1421,7 @@ a.ui-btn {
   .use-card {
     scroll-snap-align: start;
   }
+
   .guide-faq,
   .guide-about-grid,
   .hub-grid {

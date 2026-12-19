@@ -132,7 +132,7 @@ export const TopBar: React.FC<TopBarProps> = ({
       </div>
 
       <div className="ed-top-actions" role="group" aria-label="Letter actions">
-        <Button tone="ghost" className="ed-top-secondary" icon={<FileUp size={14} />} onClick={onImportDoc} title="Import .txt or .docx">
+        <Button tone="ghost" className="ed-top-secondary" onClick={onImportDoc} title="Import .txt or .docx">
           Import
         </Button>
         <Button tone="ghost" className="ed-top-secondary" onClick={onReplayAll} title="Replay the whole letter stroke by stroke">

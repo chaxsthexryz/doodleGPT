@@ -4,7 +4,7 @@ import { PAGE_BREAK, syncBlocksFromText, type LetterStyle } from './letterText'
 import { pageAt, pageTop, type Pagination } from './paginate'
 
 export interface PageSnapshot {
-  paragraphs: string[]
+  paragraphs: Array<{ text: string; blankLinesBefore?: number }>
   overlays: Array<HandwritingBlock | DrawingBlock | FreehandBlock | ImageBlock>
 }
 
@@ -20,7 +20,7 @@ export function snapshotPages(blocks: LetterBlock[], pages: Pagination, template
     if (b.kind === 'handwriting' && !b.floating) {
       const box = pages.blocks[b.id]?.boxes[0]
       const k = clampPage(box ? pageAt(box.y, template) : 0, count)
-      snaps[k].paragraphs.push(b.text)
+      snaps[k].paragraphs.push({ text: b.text, blankLinesBefore: b.blankLinesBefore })
     } else if (b.kind === 'handwriting' && b.floating) {
       const k = clampPage(pageAt(b.y + 40, template), count)
       snaps[k].overlays.push({ ...b, y: b.y - pageTop(k, template) })
@@ -80,7 +80,7 @@ export function clonePageSnapshot(snap: PageSnapshot): PageSnapshot {
     }
   })
   return {
-    paragraphs: [...snap.paragraphs],
+    paragraphs: snap.paragraphs.map((p) => ({ ...p })),
     overlays,
   }
 }
@@ -95,17 +95,28 @@ export function rebuildFromPages(
   const safeSnaps = snapshots.length ? snapshots : [{ paragraphs: [], overlays: [] }]
   let lastTextPage = -1
   for (let k = safeSnaps.length - 1; k >= 0; k--) {
-    if (safeSnaps[k].paragraphs.some((p) => p.trim())) {
+    if (safeSnaps[k].paragraphs.some((p) => p.text.trim())) {
       lastTextPage = k
       break
     }
+  }
+
+  const joinPageParas = (paras: Array<{ text: string; blankLinesBefore?: number }>, firstOnPage: boolean) => {
+    let chunk = ''
+    paras.forEach((p, idx) => {
+      const blanks = p.blankLinesBefore ?? (idx === 0 && firstOnPage ? 0 : 1)
+      if (chunk) chunk += '\n'.repeat(1 + blanks)
+      else if (blanks > 0) chunk += '\n'.repeat(blanks)
+      chunk += p.text
+    })
+    return chunk
   }
 
   const nextText =
     lastTextPage >= 0
       ? safeSnaps
           .slice(0, lastTextPage + 1)
-          .map((s) => s.paragraphs.join('\n\n'))
+          .map((s) => joinPageParas(s.paragraphs, true))
           .join(`\n\n${PAGE_BREAK}\n\n`)
       : ''
 
@@ -121,6 +132,8 @@ export function rebuildFromPages(
       return {
         ...live,
         role: b.role,
+        text: b.text,
+        blankLinesBefore: b.blankLinesBefore,
         pageBreakBefore: b.pageBreakBefore,
         pageBreakCount: b.pageBreakCount,
       }

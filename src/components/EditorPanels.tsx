@@ -18,6 +18,7 @@ import {
   X,
 } from 'lucide-react'
 import { DRAWING_IDEAS, DRAWING_STYLE_INFO, FEATURED_WRITERS, INK_PRESETS, TEMPLATE_LIST } from '../data/templates'
+import { WRITER_PREVIEWS } from '../data/writerPreviews'
 import { spans } from '../engine/drawEngine'
 import type { CustomPaper, DrawingBlock, HandwritingBlock, ModelState, PaperTemplateId, PenType } from '../types/letter'
 import { polylineToSvgPath } from '../utils/strokeLayout'
@@ -40,6 +41,13 @@ export const PEN_OPTIONS: ReadonlyArray<{ value: PenType; label: string }> = [
 
 /** Short name for a writer id: "Sam" for featured hands, else the id. */
 export const writerName = (id: string) => FEATURED_WRITERS.find((w) => w.id === id)?.label.split(' — ')[0] ?? id
+
+export function writerMeta(id: string): { name: string; style: string } {
+  const label = FEATURED_WRITERS.find((w) => w.id === id)?.label
+  if (!label) return { name: id, style: '' }
+  const [name, style = ''] = label.split(' — ')
+  return { name, style }
+}
 
 export const inkName = (color: string) =>
   INK_PRESETS.find((p) => p.color.toLowerCase() === color.toLowerCase())?.name ?? 'Custom'
@@ -128,6 +136,7 @@ export function HandPanel({
       <div className="ri-styles" role="group" aria-label="Handwriting styles">
         {featured.map((w) => {
           const [name, desc] = w.label.split(' — ')
+          const preview = WRITER_PREVIEWS[w.id]
           return (
             <button
               key={w.id}
@@ -136,10 +145,25 @@ export function HandPanel({
               aria-pressed={hand.writer === w.id}
               onClick={() => onChange({ writer: w.id }, true)}
             >
-              <span className="ri-style-sample" style={{ color: inkColor }}>
-                {name}
-              </span>
-              {desc && <span className="ri-style-name">{desc}</span>}
+              {preview ? (
+                <svg
+                  className="ri-style-svg"
+                  viewBox={preview.viewBox}
+                  style={{ color: inkColor }}
+                  aria-hidden="true"
+                >
+                  <g fill="none" stroke="currentColor" strokeWidth={2.05} strokeLinecap="round" strokeLinejoin="round">
+                    {preview.paths.map((d, idx) => (
+                      <path key={idx} d={d} />
+                    ))}
+                  </g>
+                </svg>
+              ) : (
+                <span className="ri-style-sample" style={{ color: inkColor }}>
+                  {name}
+                </span>
+              )}
+              <span className="ri-style-name">{desc ? `${name} · ${desc}` : name}</span>
             </button>
           )
         })}

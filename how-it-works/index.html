@@ -1,0 +1,220 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+    <link rel="icon" type="image/png" sizes="32x32" href="/favicon-32.png" />
+    <link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png" />
+    <title>How tackii Works — Pen Strokes &amp; Wet Ink | tackii</title>
+    <meta
+      name="description"
+      content="How tackii draws unique pen strokes instead of fonts, simulates WebGL2 wet ink, exports single-line Cricut SVGs, and keeps text on your device."
+    />
+    <link rel="canonical" href="https://tackii.com/how-it-works/" />
+    <meta property="og:site_name" content="tackii" />
+    <meta property="og:title" content="How tackii Works — Pen Strokes &amp; Wet Ink | tackii" />
+    <meta
+      property="og:description"
+      content="How tackii draws unique pen strokes instead of fonts, simulates WebGL2 wet ink, exports single-line Cricut SVGs, and keeps text on your device."
+    />
+    <meta property="og:type" content="article" />
+    <meta property="og:url" content="https://tackii.com/how-it-works/" />
+    <meta property="og:image" content="https://tackii.com/og-cover.png" />
+    <meta property="og:image:width" content="1200" />
+    <meta property="og:image:height" content="630" />
+    <meta name="twitter:card" content="summary_large_image" />
+    <meta name="twitter:title" content="How tackii Works — Pen Strokes &amp; Wet Ink | tackii" />
+    <meta
+      name="twitter:description"
+      content="How tackii draws unique pen strokes instead of fonts, simulates WebGL2 wet ink, exports single-line Cricut SVGs, and keeps text on your device."
+    />
+    <meta name="twitter:image" content="https://tackii.com/og-cover.png" />
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=Caveat:wght@400;700&family=Inter:wght@400;500;600&display=swap"
+      rel="stylesheet"
+    />
+    <script
+      async
+      src="https://pagead2.googlesyndication.com/pagead/js/adsbygoogle.js?client=ca-pub-7230050054237041"
+      crossorigin="anonymous"
+    ></script>
+  </head>
+  <body class="pg">
+    <!--site-header:how-->
+    <main id="main">
+      <section class="pg-hero">
+        <div class="legal-grid">
+          <div class="legal-hero-text">
+            <p class="pg-eyebrow">Documentation</p>
+            <h1 class="pg-title">How <span class="pg-mark">tackii</span> works</h1>
+            <p class="pg-lede">
+              Inside our browser-side stroke synthesis, WebGL2 thin-film ink physics, true single-line SVG paths for
+              pen plotters, and why everything runs privately on your own hardware.
+            </p>
+          </div>
+        </div>
+      </section>
+
+      <div class="legal-grid legal-body">
+        <nav class="legal-toc" aria-label="On this page">
+          <p class="legal-toc-label">On this page</p>
+          <a href="#demo">Live showcase</a>
+          <a href="#strokes-vs-fonts">Strokes vs. fonts</a>
+          <a href="#wet-ink-physics">Wet ink physics</a>
+          <a href="#single-line-svg">Single-line SVGs</a>
+          <a href="#on-device">On-device pipeline</a>
+          <a href="#credits">Open models &amp; licenses</a>
+        </nav>
+
+        <article>
+          <h2 id="demo">1. Watch it in action</h2>
+          <p>
+            Every tool in tackii starts from pen movement — pen down, continuous trajectory, speed variation, and pen lift
+            — rather than pasting flat images or repeating rigid font glyphs.
+          </p>
+          <div id="how-demo"></div>
+
+          <h2 id="strokes-vs-fonts">2. Real pen strokes vs. static fonts</h2>
+          <p>
+            When you use a standard handwriting font in a word processor, every letter <code>e</code> on the page is an
+            exact pixel-for-pixel rubber stamp of the same glyph. Real human handwriting never repeats identically.
+            tackii's stroke model draws each word dynamically from scratch as a sequence of pen waypoints:
+          </p>
+          <div class="how-diagram-card">
+            <div class="how-compare-grid">
+              <div class="how-compare-box">
+                <h4>Static Script Font (identical stamps)</h4>
+                <svg viewBox="0 0 260 66" width="100%" height="66" aria-label="Identical repeated glyphs">
+                  <g fill="none" stroke="#6e6e6e" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+                    <path d="M 18 42 C 30 42, 34 30, 26 28 C 16 27, 14 48, 25 50 C 33 51, 38 44, 41 40" />
+                    <path d="M 62 42 C 74 42, 78 30, 70 28 C 60 27, 58 48, 69 50 C 77 51, 82 44, 85 40" />
+                    <path d="M 106 42 C 118 42, 122 30, 114 28 C 104 27, 102 48, 113 50 C 121 51, 126 44, 129 40" />
+                    <path d="M 150 42 C 162 42, 166 30, 158 28 C 148 27, 146 48, 157 50 C 165 51, 170 44, 173 40" />
+                  </g>
+                </svg>
+              </div>
+              <div class="how-compare-box">
+                <h4>tackii Stroke Trajectory (unique every time)</h4>
+                <svg viewBox="0 0 260 66" width="100%" height="66" aria-label="Unique organic handwritten strokes">
+                  <g fill="none" stroke="#22358c" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round">
+                    <path d="M 16 42 C 29 40, 32 29, 24 28 C 15 28, 14 47, 25 50 C 34 52, 41 42, 45 38" />
+                    <path d="M 59 41 C 71 42, 77 32, 69 27 C 58 26, 56 49, 68 49 C 77 49, 82 44, 86 41" />
+                    <path d="M 105 44 C 119 42, 121 29, 113 29 C 104 30, 104 49, 115 51 C 123 51, 127 42, 132 39" />
+                    <path d="M 148 40 C 160 41, 165 31, 157 27 C 148 27, 145 46, 155 49 C 165 51, 172 44, 176 41" />
+                  </g>
+                </svg>
+              </div>
+            </div>
+            <p class="how-diagram-cap">
+              Adjusting <strong>Neat &harr; Loose</strong> in <a href="/text-to-handwriting/">Text to Handwriting</a>
+              changes how tightly the hand follows average letter proportions, and clicking <strong>Rewrite</strong> gives
+              every word a fresh sample.
+            </p>
+          </div>
+
+          <h2 id="wet-ink-physics">3. Wet ink &amp; paper physics</h2>
+          <p>
+            In <a href="/wet-ink/">Wet Ink Studio</a> (built on <a href="https://github.com/public/pen" rel="noopener">Alex Stapleton's MIT Wet Ink engine</a>),
+            a fountain pen stroke isn't a greyscale brush texture — it is simulated in WebGL2 on a sub-millimeter regular
+            grid tracking liquid film depth, paper saturation, and pigments:
+          </p>
+          <ul>
+            <li><strong>Dark edges &amp; rims:</strong> Evaporation dries the perimeter fastest, pulling wet dye outward from the center of the stroke into a darker rim.</li>
+            <li><strong>Paper fiber feathering:</strong> Cotton, laid, and cheap notepad presets vary fiber openness so liquid wicks along strands organically.</li>
+            <li><strong>Kubelka–Munk ink mixing:</strong> Crossing wet strokes blend dye reflectances accurately in wide Rec. 2020 gamut instead of muddying into grey.</li>
+          </ul>
+
+          <h2 id="single-line-svg">4. True single-line SVGs for Cricut &amp; plotters</h2>
+          <p>
+            If you export an outlined cursive font to Cricut Design Space or AxiDraw plotters, each stroke is stored as a
+            closed loop around its outer boundary — causing the pen carriage to trace every letter <em>twice</em>:
+          </p>
+          <div class="how-diagram-card">
+            <div class="how-compare-grid">
+              <div class="how-compare-box">
+                <h4>Typical Font SVG (hollow double outline)</h4>
+                <svg viewBox="0 0 240 60" width="100%" height="60" aria-label="Hollow double outline font path">
+                  <path
+                    d="M 28 46 L 44 14 L 54 14 L 70 46 L 62 46 L 57 36 L 41 36 L 36 46 Z M 44 30 L 54 30 L 49 20 Z"
+                    fill="none"
+                    stroke="#c0392b"
+                    stroke-width="1.4"
+                  />
+                  <text x="92" y="34" font-size="12" fill="#6e6e6e">Draws both edges</text>
+                </svg>
+              </div>
+              <div class="how-compare-box">
+                <h4>tackii Single-Line SVG (open centerline)</h4>
+                <svg viewBox="0 0 240 60" width="100%" height="60" aria-label="True single centerline SVG stroke">
+                  <path
+                    d="M 30 46 L 48 14 L 66 46 M 37 34 L 59 34"
+                    fill="none"
+                    stroke="#1f9d55"
+                    stroke-width="2.4"
+                    stroke-linecap="round"
+                    stroke-linejoin="round"
+                  />
+                  <text x="92" y="34" font-size="12" fill="#1d1d20">One clean pen pass</text>
+                </svg>
+              </div>
+            </div>
+            <p class="how-diagram-cap">
+              Both <a href="/text-to-handwriting/">Text to Handwriting</a> and
+              <a href="/doodle-generator/">Doodle Generator</a> export true open centerline paths cleanly when using Gel
+              or Cricut Single-Line SVG export.
+            </p>
+          </div>
+
+          <h2 id="on-device">5. 100% on-device pipeline &amp; privacy</h2>
+          <p>
+            Unlike cloud handwriting tools that bill per page and store your private letters on remote GPUs, tackii pushes
+            computation directly into your browser:
+          </p>
+          <div class="how-diagram-card">
+            <svg viewBox="0 0 720 112" width="100%" height="112" aria-label="On-device execution pipeline">
+              <g font-family="Inter, system-ui, sans-serif">
+                <rect x="8" y="18" width="150" height="72" rx="10" fill="#fbf7ee" stroke="#e5e5e5" />
+                <text x="83" y="47" text-anchor="middle" font-size="12" font-weight="600" fill="#1d1d20">1. Static Edge CDN</text>
+                <text x="83" y="65" text-anchor="middle" font-size="11" fill="#6e6e6e">Cached compact weights</text>
+                <text x="83" y="79" text-anchor="middle" font-size="11" fill="#6e6e6e">(~5.8 MB – 36 MB)</text>
+
+                <path d="M 164 54 L 188 54 M 183 49 L 188 54 L 183 59" fill="none" stroke="#f25c05" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" />
+
+                <rect x="194" y="18" width="166" height="72" rx="10" fill="#ffffff" stroke="#111111" />
+                <text x="277" y="47" text-anchor="middle" font-size="12" font-weight="600" fill="#1d1d20">2. Web Worker + WASM</text>
+                <text x="277" y="65" text-anchor="middle" font-size="11" fill="#6e6e6e">Stroke synthesis off</text>
+                <text x="277" y="79" text-anchor="middle" font-size="11" fill="#6e6e6e">the main UI thread</text>
+
+                <path d="M 366 54 L 390 54 M 385 49 L 390 54 L 385 59" fill="none" stroke="#f25c05" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" />
+
+                <rect x="396" y="18" width="156" height="72" rx="10" fill="#ffffff" stroke="#e5e5e5" />
+                <text x="474" y="47" text-anchor="middle" font-size="12" font-weight="600" fill="#1d1d20">3. SVG / WebGL2</text>
+                <text x="474" y="65" text-anchor="middle" font-size="11" fill="#6e6e6e">Nib width, ink pool,</text>
+                <text x="474" y="79" text-anchor="middle" font-size="11" fill="#6e6e6e">or PDF vector grid</text>
+
+                <path d="M 558 54 L 582 54 M 577 49 L 582 54 L 577 59" fill="none" stroke="#f25c05" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" />
+
+                <rect x="588" y="18" width="124" height="72" rx="10" fill="#111111" />
+                <text x="650" y="48" text-anchor="middle" font-size="12" font-weight="600" fill="#ffffff">4. Local Export</text>
+                <text x="650" y="66" text-anchor="middle" font-size="11" fill="#d9d9d9">SVG · PNG · PDF</text>
+                <text x="650" y="80" text-anchor="middle" font-size="11" fill="#f25c05">0 uploads</text>
+              </g>
+            </svg>
+          </div>
+
+          <h2 id="credits">6. Open models, libraries &amp; licenses</h2>
+          <p>
+            tackii stands on open-source weights, stroke simulations, and icon sets. Thank you to the authors who made
+            these tools possible:
+          </p>
+          <!--site-credits-->
+        </article>
+      </div>
+    </main>
+    <!--site-footer-->
+    <script type="module" src="/src/pages/howItWorksMain.tsx"></script>
+  </body>
+</html>
