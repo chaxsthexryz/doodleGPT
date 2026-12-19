@@ -19,6 +19,12 @@
     />
     <meta property="og:type" content="website" />
     <meta property="og:url" content="https://tackii.com/" />
+    <meta property="og:site_name" content="tackii" />
+    <meta property="og:image" content="https://tackii.com/og-image.png" />
+    <meta property="og:image:width" content="1200" />
+    <meta property="og:image:height" content="630" />
+    <meta property="og:image:alt" content="tackii: free text to handwriting in your browser" />
+    <meta name="twitter:card" content="summary_large_image" />
     <script>
       if (location.hash.startsWith('#letter=')) location.replace('/text-to-handwriting/' + location.hash);
     </script>
@@ -26,8 +32,10 @@
       {
         "@context": "https://schema.org",
         "@type": "WebSite",
+        "@id": "https://tackii.com/#website",
         "name": "tackii",
         "url": "https://tackii.com/",
+        "publisher": { "@id": "https://tackii.com/#organization" },
         "description": "Free in-browser text to handwriting, pen doodle, and stationery tools.",
         "hasPart": {
           "@type": "ItemList",
@@ -40,6 +48,18 @@
             }
           ]
         }
+      }
+    </script>
+    <script type="application/ld+json">
+      {
+        "@context": "https://schema.org",
+        "@type": "Organization",
+        "@id": "https://tackii.com/#organization",
+        "name": "tackii",
+        "url": "https://tackii.com/",
+        "logo": "https://tackii.com/apple-touch-icon.png",
+        "email": "contact@tackii.com",
+        "description": "tackii makes free browser tools that turn typed text into pen-drawn handwriting and doodles."
       }
     </script>
     <link rel="preconnect" href="https://fonts.googleapis.com" />
@@ -174,8 +194,13 @@
         <div class="guide-about-grid">
           <div class="guide-about-copy">
             <p>
+              <strong>tackii</strong> is a free, browser-based text to handwriting converter and pen doodle tool. It
+              draws every letter stroke by stroke with a handwriting model that runs on your device, so there is no
+              sign-up and nothing you type is uploaded.
+            </p>
+            <p>
               Most text to handwrite tools stamp a flat font where every character repeats identically.
-              <strong>tackii</strong> is built around real pen-stroke generation — so notes, worksheets, cards, and
+              tackii is built around real pen-stroke generation — so notes, worksheets, cards, and
               letters look genuinely handwritten on lined paper or your own uploaded PDF templates.
             </p>
             <p>
