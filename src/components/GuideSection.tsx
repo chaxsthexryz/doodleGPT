@@ -54,14 +54,6 @@ const FAQ: { q: string; a: string; link?: { text: string; href: string } }[] = [
   { q: 'How do I share a letter?', a: 'Choose Share and copy the link. Whoever opens it watches your letter being written, then can save it or write one back. The letter travels inside the link.' },
 ]
 
-const FAQ_JSON_LD = {
-  __html: JSON.stringify({
-    '@context': 'https://schema.org',
-    '@type': 'FAQPage',
-    mainEntity: FAQ.map(({ q, a }) => ({ '@type': 'Question', name: q, acceptedAnswer: { '@type': 'Answer', text: a } })),
-  }),
-}
-
 /** Puts a link on the first occurrence of `link.text` inside the answer. */
 function answer({ a, link }: (typeof FAQ)[number]): ReactNode {
   if (!link) return a
@@ -325,7 +317,6 @@ export const GuideSection = memo(function GuideSection() {
           </div>
         </section>
 
-        <script type="application/ld+json" dangerouslySetInnerHTML={FAQ_JSON_LD} />
       </section>
       <SiteFooter />
     </>

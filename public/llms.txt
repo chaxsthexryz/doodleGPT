@@ -1,0 +1,37 @@
+# tackii
+
+> Free browser-based pen and paper creative tools: convert typed text into natural stroke-by-stroke handwriting, write flowing cursive, create transparent PNG signatures, sketch in WebGL2 wet ink, and generate single-line doodles for Cricut and plotters.
+
+Everything on tackii runs locally inside the user's browser tab via WebAssembly and WebGL2. Typed text, imported `.txt`/`.docx` files, and custom PDF sheets never leave the user's device.
+
+## Pricing & Limits
+
+- Price: $0 (100% free)
+- Account required: No sign-up or login required
+- Page limits: Unlimited pages, zero watermarks
+- Commercial rights: Permitted for printed cards, stationery, documents, and plotter/Cricut projects (see `/terms`)
+
+## Core Tools
+
+- [Text to Handwriting Converter](https://tackii.com/text-to-handwriting/): Convert typed text or `.txt`/`.docx` files into multi-page handwritten notes across 12 curated cursive and print hands, 4 pen renderers (Gel, Fountain, Pencil, Crayon), custom PNG/JPG/WEBP/PDF backgrounds, doodles, and PNG, PDF, video, or open single-line SVG export.
+- [Cursive Handwriting Generator](https://tackii.com/cursive-generator/): Preset studio with 5 flowing script hands (Sam, Clara, Sweep, Journal, Pocket) and fountain nib rendering, exporting PNG, PDF, video, or single-line SVG.
+- [Handwritten Signature Generator](https://tackii.com/signature-generator/): Type a name or draw freehand with live WebGL2 ink physics and export an auto-cropped transparent alpha PNG or vector SVG.
+- [Calligraphy & Wet Ink Studio](https://tackii.com/wet-ink/): Real-time WebGL2 liquid ink and paper fiber simulation supporting fountain pens, flex nibs, sheen inks, rollerballs, and markers.
+- [Doodle & Single-Line SVG Generator](https://tackii.com/doodle-generator/): Generate 4 hand-drawn pen sketch variations from short prompts and copy or export transparent PNGs or single-line centerline SVGs.
+
+## Guides & Documentation
+
+- [How tackii Works](https://tackii.com/how-it-works/): Technical overview comparing stroke trajectory synthesis against static fonts, WebGL2 thin-film ink simulation, open centerline SVG paths, and local browser execution.
+- [Guides Index](https://tackii.com/guides/): All step-by-step handwriting, worksheet, and plotter tutorials.
+- [Formatting & Styling Realistic Handwritten Notes](https://tackii.com/guides/text-to-handwriting-guide/): Practical tips on choosing handwriting styles, tuning Neat/Loose looseness, selecting nibs, and placing margin notes.
+- [Write on Custom Lined Paper & PDFs](https://tackii.com/guides/custom-lined-paper-pdf/): Aligning handwriting and floating notes onto uploaded notebook sheets and PDF worksheets.
+- [Single-Line SVG Handwriting for Cricut & Plotters](https://tackii.com/guides/single-line-svg-cricut-plotter/): Exporting true open single-line SVGs for Cricut Pens and AxiDraw without hollow double outlines.
+- [Stroke-by-Stroke Handwriting vs. Fonts](https://tackii.com/guides/handwriting-model-vs-fonts/): Comparison across glyph variation, letter connections, line rhythm, and animated playback.
+- [Printable Handwritten Cards & Print Settings](https://tackii.com/guides/printable-handwritten-cards-letters/): Choosing US Letter, A4, or folded card layouts and printing at 100% scale.
+- [Adding Hand-Drawn Doodles and Images to Notes](https://tackii.com/guides/doodles-and-images-on-notes/): Pairing pen sketches and transparent PNG stickers with multi-page letters.
+
+## Company & Policies
+
+- [About & Contact](https://tackii.com/about): Background, open-source model credits, and support (`contact@tackii.com`).
+- [Privacy Policy](https://tackii.com/privacy): Local on-device processing and consent preferences.
+- [Terms of Use](https://tackii.com/terms): Usage terms and commercial output permissions.

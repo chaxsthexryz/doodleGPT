@@ -3,7 +3,10 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <link rel="icon" href="/favicon.ico" sizes="48x48" />
     <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+    <link rel="icon" type="image/png" sizes="96x96" href="/favicon-96.png" />
+    <link rel="icon" type="image/png" sizes="48x48" href="/favicon-48.png" />
     <link rel="icon" type="image/png" sizes="32x32" href="/favicon-32.png" />
     <link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png" />
     <title>tackii | Free Text to Handwriting, Calligraphy &amp; Doodles</title>
@@ -58,8 +61,10 @@
             "name": "tackii Browser Tools",
             "itemListElement": [
               { "@type": "ListItem", "position": 1, "name": "Text to Handwriting Converter", "url": "https://tackii.com/text-to-handwriting/" },
-              { "@type": "ListItem", "position": 2, "name": "Calligraphy & Wet Ink Studio", "url": "https://tackii.com/wet-ink/" },
-              { "@type": "ListItem", "position": 3, "name": "Hand-Drawn Doodle & Single-Line SVG Generator", "url": "https://tackii.com/doodle-generator/" }
+              { "@type": "ListItem", "position": 2, "name": "Cursive Handwriting Generator", "url": "https://tackii.com/cursive-generator/" },
+              { "@type": "ListItem", "position": 3, "name": "Handwritten Signature Generator", "url": "https://tackii.com/signature-generator/" },
+              { "@type": "ListItem", "position": 4, "name": "Calligraphy & Wet Ink Studio", "url": "https://tackii.com/wet-ink/" },
+              { "@type": "ListItem", "position": 5, "name": "Hand-Drawn Doodle & Single-Line SVG Generator", "url": "https://tackii.com/doodle-generator/" }
             ]
           }
         ]
@@ -82,7 +87,6 @@
     <main id="main">
       <section class="pg-hero hub-hero">
         <div class="pg-hero-in">
-          <p class="pg-eyebrow">Free browser tools</p>
           <h1 class="pg-title">Creative <span class="pg-mark">pen &amp; paper</span> tools in your browser.</h1>
           <p class="pg-lede">
             Turn typed text into realistic stroke-by-stroke handwritten pages, add hand-drawn doodles and images, write
@@ -94,7 +98,6 @@
             <a class="ui-btn" data-tone="ghost" data-size="md" href="/wet-ink/">Calligraphy &amp; Wet Ink</a>
             <a class="ui-btn" data-tone="ghost" data-size="md" href="/how-it-works/">How it works</a>
           </div>
-          <div id="hero-demo"></div>
         </div>
       </section>
 
@@ -103,9 +106,10 @@
         <p class="pg-section-lede">Pick a workflow to launch straight in your browser. Nothing is uploaded to a server.</p>
 
         <div class="hub-grid hub-grid-3">
-          <a class="hub-card hub-card-featured" href="/text-to-handwriting/">
+          <a class="hub-card hub-card-featured" data-tone="orange" href="/text-to-handwriting/">
+            <img class="hub-card-art" src="/art/tool-handwriting.png" alt="" aria-hidden="true" loading="lazy" decoding="async" />
             <div class="hub-card-top">
-              <span class="hub-card-icon" aria-hidden="true">
+              <span class="hub-card-icon" data-tone="orange" aria-hidden="true">
                 <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20h9" /><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z" /></svg>
               </span>
               <span class="hub-card-badge">Flagship</span>
@@ -118,12 +122,13 @@
             <span class="hub-card-cta">Open converter →</span>
           </a>
 
-          <a class="hub-card" href="/cursive-generator/">
+          <a class="hub-card" data-tone="indigo" href="/cursive-generator/">
+            <img class="hub-card-art" src="/art/tool-cursive.png" alt="" aria-hidden="true" loading="lazy" decoding="async" />
             <div class="hub-card-top">
-              <span class="hub-card-icon" aria-hidden="true">
+              <span class="hub-card-icon" data-tone="indigo" aria-hidden="true">
                 <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 17c3.5-5 6.5-10 9.5-10 2.5 0 1.5 9 4 9 2 0 3.5-3.5 4.5-6" /></svg>
               </span>
-              <span class="hub-card-badge" style="background: var(--color-accent)">New</span>
+              <span class="hub-card-badge hub-card-badge-new">New</span>
             </div>
             <h3>Cursive Handwriting Generator</h3>
             <p>
@@ -133,12 +138,13 @@
             <span class="hub-card-cta">Open Cursive Generator →</span>
           </a>
 
-          <a class="hub-card" href="/signature-generator/">
+          <a class="hub-card" data-tone="emerald" href="/signature-generator/">
+            <img class="hub-card-art" src="/art/tool-signature.png" alt="" aria-hidden="true" loading="lazy" decoding="async" />
             <div class="hub-card-top">
-              <span class="hub-card-icon" aria-hidden="true">
+              <span class="hub-card-icon" data-tone="emerald" aria-hidden="true">
                 <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M20 20H7" /><path d="M4 17c2.5-3 4.5-8 6.5-8 1.5 0 1 6 3 6s3-4 4.5-4c1 0 1.5 2 2 2" /></svg>
               </span>
-              <span class="hub-card-badge" style="background: var(--color-accent)">New</span>
+              <span class="hub-card-badge hub-card-badge-new">New</span>
             </div>
             <h3>Handwritten Signature Generator</h3>
             <p>
@@ -148,9 +154,10 @@
             <span class="hub-card-cta">Create Signature PNG →</span>
           </a>
 
-          <a class="hub-card" href="/wet-ink/">
+          <a class="hub-card" data-tone="violet" href="/wet-ink/">
+            <img class="hub-card-art" src="/art/tool-wet-ink.png" alt="" aria-hidden="true" loading="lazy" decoding="async" />
             <div class="hub-card-top">
-              <span class="hub-card-icon" aria-hidden="true">
+              <span class="hub-card-icon" data-tone="violet" aria-hidden="true">
                 <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 19 19 12 22 15 15 22z" /><path d="m18 13-1.5-7.5L2 2l3.5 14.5L13 18z" /><path d="m2 2 7.586 7.586" /><circle cx="11" cy="11" r="2" /></svg>
               </span>
             </div>
@@ -162,9 +169,10 @@
             <span class="hub-card-cta">Open Calligraphy Studio →</span>
           </a>
 
-          <a class="hub-card" href="/doodle-generator/">
+          <a class="hub-card" data-tone="amber" href="/doodle-generator/">
+            <img class="hub-card-art" src="/art/tool-doodle.png" alt="" aria-hidden="true" loading="lazy" decoding="async" />
             <div class="hub-card-top">
-              <span class="hub-card-icon" aria-hidden="true">
+              <span class="hub-card-icon" data-tone="amber" aria-hidden="true">
                 <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l1.8 4.7L18.5 9.5l-4.7 1.8L12 16l-1.8-4.7L5.5 9.5l4.7-1.8Z" /><path d="M19 15l.8 2.2L22 18l-2.2.8L19 21l-.8-2.2L16 18l2.2-.8Z" /></svg>
               </span>
             </div>
@@ -179,39 +187,42 @@
       </section>
 
       <section id="guides" class="pg-section" aria-labelledby="hub-guides-title">
-        <p class="pg-eyebrow">Guides &amp; tutorials</p>
-        <h2 id="hub-guides-title" class="pg-section-title">Practical handwriting &amp; paper guides</h2>
-        <p class="pg-section-lede">
-          Step-by-step walkthroughs for realistic handwritten notes, custom PDF worksheets, and Cricut single-line SVG
-          exports.
-        </p>
+        <div class="hub-section-head">
+          <div>
+            <p class="pg-eyebrow">Guides &amp; tutorials</p>
+            <h2 id="hub-guides-title" class="pg-section-title">Practical handwriting &amp; paper guides</h2>
+            <p class="pg-section-lede">
+              Step-by-step walkthroughs for realistic handwritten notes, custom PDF worksheets, and Cricut single-line SVG
+              exports.
+            </p>
+          </div>
+          <a class="hub-section-more" href="/guides/">View all 6 guides →</a>
+        </div>
         <div class="hub-grid hub-grid-3">
           <a class="hub-card" href="/guides/text-to-handwriting-guide/">
-            <h3>How to Convert Typed Text into Realistic Handwritten Pages</h3>
+            <img class="hub-card-art" src="/art/guide-book.png" alt="" aria-hidden="true" loading="lazy" decoding="async" />
+            <h3>Formatting &amp; Styling Realistic Handwritten Notes</h3>
             <p>Choose a handwriting style, tune letter spacing and natural variation, pick nib physics, and export crisp pages.</p>
             <span class="hub-card-cta">Read guide →</span>
           </a>
           <a class="hub-card" href="/guides/custom-lined-paper-pdf/">
+            <img class="hub-card-art" src="/art/guide-clipboard.png" alt="" aria-hidden="true" loading="lazy" decoding="async" />
             <h3>How to Write on Uploaded Lined Paper &amp; PDF Worksheets</h3>
             <p>Upload any scanned notebook sheet or PDF form, match the line height, and align floating notes cleanly.</p>
             <span class="hub-card-cta">Read guide →</span>
           </a>
           <a class="hub-card" href="/guides/single-line-svg-cricut-plotter/">
+            <img class="hub-card-art" src="/art/guide-plotter.png" alt="" aria-hidden="true" loading="lazy" decoding="async" />
             <h3>Exporting Single-Line SVG Handwriting for Cricut &amp; Plotters</h3>
             <p>Avoid double-traced outline letters with true single-line stroke paths ready for Cricut Pens and AxiDraw.</p>
             <span class="hub-card-cta">Read guide →</span>
-          </a>
-          <a class="hub-card" href="/guides/">
-            <h3>Browse All 6 tackii Guides</h3>
-            <p>Compare stroke synthesis vs. fonts, pick print-safe paper sizes, and add matching doodles or PNG stickers.</p>
-            <span class="hub-card-cta">All guides →</span>
           </a>
         </div>
       </section>
 
       <section id="about" class="pg-section guide-block-last" aria-labelledby="about-us-title">
         <p class="pg-eyebrow">About us</p>
-        <h2 id="about-us-title" class="pg-section-title">About tackii</h2>
+        <h2 id="about-us-title" class="pg-section-title">About <span class="pg-mark">tackii</span></h2>
         <div class="guide-about-grid">
           <div class="guide-about-copy">
             <p>
@@ -231,6 +242,7 @@
             </p>
           </div>
           <div class="guide-about-card">
+            <img class="hub-card-art hub-about-art" src="/art/about-plane.png" alt="" aria-hidden="true" loading="lazy" decoding="async" />
             <ul class="guide-about-list">
               <li>
                 <strong>Real pen strokes</strong>

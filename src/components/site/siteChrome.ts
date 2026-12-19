@@ -195,7 +195,8 @@ const GOOGLE_TAG_HEAD = `<script>
       });
       gtag('js', new Date());
     </script>
-    <script async src="https://www.googletagmanager.com/gtm.js?id=GTM-PF469NNG"></script>`
+    <script async src="https://www.googletagmanager.com/gtm.js?id=GTM-PF469NNG"></script>
+    <link rel="alternate" type="text/plain" title="LLMs Context" href="/llms.txt" />`
 
 /** Replaces <head> (with Google Tag + Consent Mode), <!--site-header:PAGE-->, <!--site-footer--> and <!--site-credits--> markers. */
 export function injectSiteChrome(html: string): string {

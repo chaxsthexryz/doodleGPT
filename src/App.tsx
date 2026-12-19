@@ -32,6 +32,7 @@ import { Popover } from './components/ui/Popover'
 import { ToastStack, toast } from './components/ui/Toast'
 import { ToolButton } from './components/ui/ToolButton'
 import { DRAWING_IDEAS, FEATURED_WRITERS, INK_PRESETS, PAPER_TEMPLATES, SAMPLE_LETTER, createDoodleBlock, nextBlockId } from './data/templates'
+import { DOODLE_SHOWCASE_PATHS } from './data/demoShowcase'
 import { WRITER_PREVIEWS } from './data/writerPreviews'
 import { penEngine, type EngineSnapshot } from './engine/engineClient'
 import type {
@@ -114,6 +115,47 @@ const CURSIVE_INITIAL_STYLE: LetterStyle = {
   penType: 'fountain',
   strokeWidth: DEFAULT_STROKE,
 }
+
+/** Normalizes precomputed SVG doodle showcase paths into [-0.48, 0.48] pen-triplet coordinates (zero model download). */
+function buildStarterDoodlePoints(): Float32Array {
+  const strokes: Array<Array<[number, number]>> = []
+  let minX = Infinity
+  let maxX = -Infinity
+  let minY = Infinity
+  let maxY = -Infinity
+  for (const s of DOODLE_SHOWCASE_PATHS) {
+    const pts: Array<[number, number]> = []
+    const re = /(-?\d+(?:\.\d+)?)\s+(-?\d+(?:\.\d+)?)/g
+    let m: RegExpExecArray | null
+    while ((m = re.exec(s.d)) !== null) {
+      const x = Number(m[1])
+      const y = Number(m[2])
+      if (x < minX) minX = x
+      if (x > maxX) maxX = x
+      if (y < minY) minY = y
+      if (y > maxY) maxY = y
+      pts.push([x, y])
+    }
+    if (pts.length) strokes.push(pts)
+  }
+  const cx = (minX + maxX) / 2
+  const cy = (minY + maxY) / 2
+  const span = Math.max(maxX - minX, maxY - minY, 1)
+  const flat: number[] = []
+  for (const pts of strokes) {
+    let lx = 0
+    let ly = 0
+    for (const [x, y] of pts) {
+      lx = ((x - cx) / span) * 0.96
+      ly = ((y - cy) / span) * 0.96
+      flat.push(lx, ly, 1)
+    }
+    flat.push(lx, ly, 0)
+  }
+  return new Float32Array(flat)
+}
+
+const STARTER_DOODLE_POINTS = buildStarterDoodlePoints()
 const STARTER_DOODLE: DrawingBlock = {
   ...createDoodleBlock(545, 725, 'a coffee cup', INK_PRESETS[0].color, 185),
   id: 'draw-starter-1',
@@ -123,6 +165,10 @@ const STARTER_DOODLE: DrawingBlock = {
   nibStyle: 'monoline',
   strokeWidth: 1.9,
   seed: 42,
+  points: STARTER_DOODLE_POINTS,
+  candidates: [{ seed: 42, points: STARTER_DOODLE_POINTS }],
+  selectedCandidateIndex: 0,
+  status: 'done',
 }
 const INITIAL_BLOCKS: LetterBlock[] = [...syncBlocksFromText(SAMPLE_LETTER, [], INITIAL_STYLE).blocks, STARTER_DOODLE]
 const CURSIVE_INITIAL_BLOCKS: LetterBlock[] = syncBlocksFromText(CURSIVE_SAMPLE, [], CURSIVE_INITIAL_STYLE).blocks
@@ -402,7 +448,9 @@ function App({ preset = 'default' }: { preset?: 'default' | 'cursive' } = {}) {
         window.history.replaceState(null, '', window.location.pathname)
       }
 
-      blocksRef.current.forEach(runBlock)
+      blocksRef.current.forEach((b) => {
+        if (b.kind === 'handwriting' || (b.kind === 'drawing' && b.status !== 'done')) runBlock(b)
+      })
     }
 
     void init()
@@ -413,12 +461,22 @@ function App({ preset = 'default' }: { preset?: 'default' | 'cursive' } = {}) {
     }
   }, [runBlock, loadLetter])
 
-  // Silently preload the sketch + word encoder in the background once handwriting is ready.
+  // Defer background preload of sketch + word encoder until 4s after handwriting is ready so initial LCP/crawls stay fast.
   useEffect(() => {
     if (engine.hand.status !== 'ready') return
     if (engine.draw.status !== 'idle') return
-    void penEngine.ensureDrawReady().catch(() => {})
+    const timer = window.setTimeout(() => {
+      void penEngine.ensureDrawReady().catch(() => {})
+    }, 4000)
+    return () => window.clearTimeout(timer)
   }, [engine.hand.status, engine.draw.status])
+
+  useEffect(() => {
+    document.body.classList.toggle('is-shared-view', isSharedView)
+    return () => {
+      document.body.classList.remove('is-shared-view')
+    }
+  }, [isSharedView])
 
   const pushHistory = useCallback(() => {
     const snap: HistorySnapshot = {
@@ -1440,6 +1498,7 @@ function App({ preset = 'default' }: { preset?: 'default' | 'cursive' } = {}) {
     )
   }
 
+  const hasStaticGuide = typeof document !== 'undefined' && Boolean(document.getElementById('guide-static'))
   const EditorWrap = isCursive ? 'div' : 'main'
   return (
     <div className="app-shell">
@@ -2113,7 +2172,7 @@ function App({ preset = 'default' }: { preset?: 'default' | 'cursive' } = {}) {
         </section>
       </EditorWrap>
 
-      {!isCursive && <GuideSection />}
+      {!isCursive && !hasStaticGuide && <GuideSection />}
       {!isCursive && <CookieBanner />}
 
       <DownloadDialog
