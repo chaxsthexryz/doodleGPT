@@ -134,20 +134,20 @@ export function LoadingCard({ hand, draw, showDrawLoading = true, onRetry }: Loa
     if (loading) {
       sawLoading.current = true
       setPhase('loading')
-      return
-    }
-    if (failed) {
+    } else if (failed) {
       setPhase('hidden')
-      return
+    } else if (allReady && sawLoading.current) {
+      setPhase((prev) => (prev === 'loading' ? 'done' : prev))
     }
-    if (allReady && sawLoading.current && phase === 'loading') {
-      setPhase('done')
-      const holdTimer = window.setTimeout(() => {
-        setPhase('leaving')
-      }, DONE_HOLD_MS)
-      return () => window.clearTimeout(holdTimer)
-    }
-  }, [loading, failed, allReady, phase])
+  }, [loading, failed, allReady])
+
+  useEffect(() => {
+    if (phase !== 'done') return
+    const holdTimer = window.setTimeout(() => {
+      setPhase('leaving')
+    }, DONE_HOLD_MS)
+    return () => window.clearTimeout(holdTimer)
+  }, [phase])
 
   useEffect(() => {
     if (phase !== 'leaving') return
