@@ -1,5 +1,52 @@
+export type CanvasTextFont = 'hand' | 'serif' | 'sans'
+
+export interface CanvasTextData {
+  text: string
+  color: string
+  font: CanvasTextFont
+}
+
+export const TEXT_FONT_OPTIONS: Array<{ id: CanvasTextFont; label: string; cssFont: string; family: string }> = [
+  { id: 'hand', label: 'Hand', cssFont: '700 84px Caveat, cursive', family: 'Caveat, cursive' },
+  { id: 'serif', label: 'Serif', cssFont: '500 66px Georgia, "Times New Roman", serif', family: 'Georgia, "Times New Roman", serif' },
+  { id: 'sans', label: 'Clean', cssFont: '600 60px Inter, system-ui, sans-serif', family: 'Inter, system-ui, sans-serif' },
+]
+
+export function renderTextLayerDataUrl(data: CanvasTextData): { src: string; width: number; height: number } {
+  const opt = TEXT_FONT_OPTIONS.find((f) => f.id === data.font) ?? TEXT_FONT_OPTIONS[0]
+  const fontSize = data.font === 'hand' ? 84 : data.font === 'serif' ? 66 : 60
+  const lineHeight = Math.round(fontSize * 1.25)
+  const padX = 28
+  const padY = 20
+  const lines = (data.text || 'Text').replace(/\r\n/g, '\n').split('\n')
+
+  const canvas = document.createElement('canvas')
+  const ctx = canvas.getContext('2d')!
+  ctx.font = opt.cssFont
+  let maxW = 0
+  for (const line of lines) {
+    const w = ctx.measureText(line || ' ').width
+    if (w > maxW) maxW = w
+  }
+  canvas.width = Math.max(100, Math.ceil(maxW + padX * 2))
+  canvas.height = Math.max(76, Math.ceil(lines.length * lineHeight + padY * 2))
+
+  ctx.font = opt.cssFont
+  ctx.fillStyle = data.color || '#1d1d20'
+  ctx.textAlign = 'center'
+  ctx.textBaseline = 'middle'
+  const cx = canvas.width / 2
+  const firstY = padY + lineHeight / 2
+  lines.forEach((line, idx) => {
+    ctx.fillText(line, cx, firstY + idx * lineHeight)
+  })
+  return { src: canvas.toDataURL('image/png'), width: canvas.width, height: canvas.height }
+}
+
 export interface CanvasImageItem {
   id: string
+  kind?: 'image' | 'text'
+  textData?: CanvasTextData
   name: string
   src: string
   naturalWidth: number
@@ -42,11 +89,18 @@ export function buildImageInkLayers(opts: {
 
   for (let i = front.length - 1; i >= 0; i--) {
     const im = front[i]
+    const isText = im.kind === 'text'
+    const firstLine = isText ? (im.textData?.text ?? '').trim().split('\n')[0] || '' : ''
+    const label = isText
+      ? firstLine.length > 24
+        ? `${firstLine.slice(0, 23)}…`
+        : firstLine || im.name || 'Text'
+      : im.name || 'Image'
     rows.push({
       id: im.id,
-      label: im.name || 'Image',
-      kind: 'image',
-      thumbSrc: im.src,
+      label,
+      kind: isText ? 'note' : 'image',
+      thumbSrc: isText ? undefined : im.src,
       selected: selectedId === im.id,
       hidden: Boolean(im.hidden),
       canMoveUp: pos > 0,
@@ -74,11 +128,18 @@ export function buildImageInkLayers(opts: {
 
   for (let i = behind.length - 1; i >= 0; i--) {
     const im = behind[i]
+    const isText = im.kind === 'text'
+    const firstLine = isText ? (im.textData?.text ?? '').trim().split('\n')[0] || '' : ''
+    const label = isText
+      ? firstLine.length > 24
+        ? `${firstLine.slice(0, 23)}…`
+        : firstLine || im.name || 'Text'
+      : im.name || 'Image'
     rows.push({
       id: im.id,
-      label: im.name || 'Image',
-      kind: 'image',
-      thumbSrc: im.src,
+      label,
+      kind: isText ? 'note' : 'image',
+      thumbSrc: isText ? undefined : im.src,
       selected: selectedId === im.id,
       hidden: Boolean(im.hidden),
       canMoveUp: pos > 0,

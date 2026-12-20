@@ -1,14 +1,17 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react'
-import { ChevronDown, Copy, Dices, Download, Droplets, Eraser, FastForward, FileCode2, FileText, ImagePlus, MoreHorizontal, PenTool, RotateCcw, RotateCw, Trash2, Undo2 } from 'lucide-react'
+import { ChevronDown, Copy, Dices, Download, Droplets, Eraser, FastForward, FileCode2, FileText, ImagePlus, MoreHorizontal, PenTool, RotateCcw, RotateCw, Trash2, Type, Undo2 } from 'lucide-react'
 import {
   DEFAULT_INK_TRANSFORM,
+  TEXT_FONT_OPTIONS,
   buildImageInkLayers,
   extractInkLayerWithBox,
   moveImageInkLayer,
   readImageFileAsDataUrl,
+  renderTextLayerDataUrl,
   snapAngle,
   snapCenterPct,
   type CanvasImageItem,
+  type CanvasTextData,
   type FrozenInkLayer,
   type InkTransform,
 } from '../utils/canvasOverlays'
@@ -287,6 +290,7 @@ export function WetInkStudio({
   const overlayFileRef = useRef<HTMLInputElement>(null)
   const bgFileRef = useRef<HTMLInputElement>(null)
   const textareaRef = useRef<HTMLTextAreaElement>(null)
+  const inlineTextRef = useRef<HTMLTextAreaElement>(null)
   const controllerRef = useRef<WetController | null>(null)
   const moreRef = useRef<HTMLDivElement>(null)
   const pageRef = useRef<{ width: number; height: number }>({ width: 210, height: 118 })
@@ -318,6 +322,7 @@ export function WetInkStudio({
   const [speedId, setSpeedId] = useState<'0.5' | '1' | '2'>('2')
   const [diceSpin, setDiceSpin] = useState(0)
   const [selectedId, setSelectedId] = useState<'ink' | string | null>(null)
+  const [editingTextId, setEditingTextId] = useState<string | null>(null)
   const [frozenInk, setFrozenInk] = useState<FrozenInkLayer | null>(null)
   const [inkTransform, setInkTransform] = useState<InkTransform>(DEFAULT_INK_TRANSFORM)
   const [inkHidden, setInkHidden] = useState(false)
@@ -1322,7 +1327,10 @@ export function WetInkStudio({
   const captureCanvasSnapshot = (): WetCanvasSnapshot => {
     const cur = canvasStateRef.current
     return {
-      images: cur.images.map((im) => ({ ...im })),
+      images: cur.images.map((im) => ({
+        ...im,
+        textData: im.textData ? { ...im.textData } : undefined,
+      })),
       inkTransform: { ...cur.inkTransform },
       inkHidden: cur.inkHidden,
       selectedId: cur.selectedId,
@@ -1344,10 +1352,83 @@ export function WetInkStudio({
     if (snap.inkHidden || tDiff) {
       ensureInkFrozen()
     }
-    setImages(snap.images.map((im) => ({ ...im })))
+    setEditingTextId(null)
+    setImages(
+      snap.images.map((im) => ({
+        ...im,
+        textData: im.textData ? { ...im.textData } : undefined,
+      }))
+    )
     setInkTransform({ ...snap.inkTransform })
     setInkHidden(snap.inkHidden)
     setSelectedId(snap.selectedId)
+  }
+
+  useEffect(() => {
+    if (!editingTextId) return
+    requestAnimationFrame(() => {
+      inlineTextRef.current?.focus()
+      inlineTextRef.current?.select()
+    })
+  }, [editingTextId])
+
+  useEffect(() => {
+    if (editingTextId && selectedId !== editingTextId) {
+      setEditingTextId(null)
+    }
+  }, [selectedId, editingTextId])
+
+  const handleAddTextLayer = () => {
+    ensureInkFrozen()
+    pushHistory()
+    const textData: CanvasTextData = { text: 'New text', color: inkColor, font: 'hand' }
+    const rendered = renderTextLayerDataUrl(textData)
+    const widthPct = Math.max(14, Math.min(42, Math.round((rendered.width / 1200) * 100)))
+    const item: CanvasImageItem = {
+      id: `txt-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`,
+      kind: 'text',
+      textData,
+      name: 'New text',
+      src: rendered.src,
+      naturalWidth: rendered.width,
+      naturalHeight: rendered.height,
+      xPct: 50,
+      yPct: isSignature ? 76 : 50,
+      widthPct,
+      rotation: 0,
+      opacity: 1,
+      zOrder: 'front',
+      hidden: false,
+    }
+    if (freehandOn) {
+      setFreehandOn(false)
+      controllerRef.current?.setFreehand(false)
+    }
+    setImages((prev) => [...prev, item])
+    setSelectedId(item.id)
+    setEditingTextId(item.id)
+  }
+
+  const updateTextLayer = (id: string, patch: Partial<CanvasTextData>, recordHistory = false) => {
+    if (recordHistory) pushHistory()
+    setImages((prev) =>
+      prev.map((im) => {
+        if (im.id !== id || im.kind !== 'text' || !im.textData) return im
+        const nextData: CanvasTextData = { ...im.textData, ...patch }
+        const rendered = renderTextLayerDataUrl(nextData)
+        const nextWPct = Math.max(8, Math.min(90, im.widthPct * (rendered.width / Math.max(1, im.naturalWidth))))
+        const firstLine = nextData.text.trim().split('\n')[0] || 'Text'
+        return {
+          ...im,
+          name: firstLine,
+          textData: nextData,
+          src: rendered.src,
+          naturalWidth: rendered.width,
+          naturalHeight: rendered.height,
+          widthPct: nextWPct,
+        }
+      })
+    )
   }
 
   const handleUndo = () => {
@@ -1382,14 +1463,15 @@ export function WetInkStudio({
       pushHistory()
       const copy: CanvasImageItem = {
         ...imgItem,
-        id: `img-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`,
+        textData: imgItem.textData ? { ...imgItem.textData } : undefined,
+        id: `${imgItem.kind === 'text' ? 'txt' : 'img'}-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`,
         xPct: Math.min(88, imgItem.xPct + 4),
         yPct: Math.min(88, imgItem.yPct + 4),
         hidden: false,
       }
       setImages((prev) => [...prev, copy])
       setSelectedId(copy.id)
-      toast('Duplicated image')
+      toast(imgItem.kind === 'text' ? 'Duplicated text' : 'Duplicated image')
       return
     }
     if (cur.selectedId === 'ink' || (!cur.selectedId && cur.hasInk)) {
@@ -1550,11 +1632,6 @@ export function WetInkStudio({
               <Button tone="ghost" className="ed-top-secondary" onClick={() => controllerRef.current?.dryNow()}>
                 Dry now
               </Button>
-              {!isSignature && (
-                <Button tone="ghost" className="ed-top-secondary" onClick={() => void handleCopyPng()}>
-                  Copy PNG
-                </Button>
-              )}
               <Button
                 tone="ghost"
                 className="ed-top-secondary"
@@ -1737,6 +1814,16 @@ export function WetInkStudio({
                 <Button
                   tone="ghost"
                   size="sm"
+                  onClick={handleAddTextLayer}
+                >
+                  <span className="ui-btn-icon" aria-hidden="true">
+                    <Type size={13} />
+                  </span>
+                  Text
+                </Button>
+                <Button
+                  tone="ghost"
+                  size="sm"
                   onClick={() => overlayFileRef.current?.click()}
                 >
                   <span className="ui-btn-icon" aria-hidden="true">
@@ -1770,12 +1857,6 @@ export function WetInkStudio({
                       <Droplets size={14} />
                     </span>
                     Save Transparent PNG
-                  </Button>
-                  <Button tone="ghost" size="md" onClick={() => void handleCopyPng()}>
-                    <span className="ui-btn-icon" aria-hidden="true">
-                      <Copy size={14} />
-                    </span>
-                    Copy PNG
                   </Button>
                 </div>
               )}
@@ -2176,7 +2257,13 @@ export function WetInkStudio({
                 </div>
               </div>
 
-              <div className="tool-ed-stage" onClick={() => setSelectedId(null)}>
+              <div
+                className="tool-ed-stage"
+                onClick={() => {
+                  setSelectedId(null)
+                  setEditingTextId(null)
+                }}
+              >
                 <div ref={stageScrollRef} className="tool-stage-scroll">
                   <div
                     ref={frameRef}
@@ -2288,13 +2375,20 @@ export function WetInkStudio({
                             top: `${im.yPct}%`,
                             width: `${im.widthPct}%`,
                             transform: `translate(-50%, -50%) rotate(${im.rotation}deg)`,
-                            opacity: im.opacity,
+                            opacity: editingTextId === im.id ? 0 : im.opacity,
                             cursor: freehandOn ? undefined : 'grab',
                             pointerEvents: freehandOn ? 'none' : 'auto',
                           }}
                           onClick={(e) => {
                             e.stopPropagation()
                             if (!freehandOn) setSelectedId(im.id)
+                          }}
+                          onDoubleClick={(e) => {
+                            e.stopPropagation()
+                            if (!freehandOn && im.kind === 'text') {
+                              setSelectedId(im.id)
+                              setEditingTextId(im.id)
+                            }
                           }}
                         />
                       ))}
@@ -2370,13 +2464,20 @@ export function WetInkStudio({
                             top: `${im.yPct}%`,
                             width: `${im.widthPct}%`,
                             transform: `translate(-50%, -50%) rotate(${im.rotation}deg)`,
-                            opacity: im.opacity,
+                            opacity: editingTextId === im.id ? 0 : im.opacity,
                             cursor: freehandOn ? undefined : 'grab',
                             pointerEvents: freehandOn ? 'none' : 'auto',
                           }}
                           onClick={(e) => {
                             e.stopPropagation()
                             if (!freehandOn) setSelectedId(im.id)
+                          }}
+                          onDoubleClick={(e) => {
+                            e.stopPropagation()
+                            if (!freehandOn && im.kind === 'text') {
+                              setSelectedId(im.id)
+                              setEditingTextId(im.id)
+                            }
                           }}
                         />
                       ))}
@@ -2670,8 +2771,59 @@ export function WetInkStudio({
                                 transform: `translate(-50%, -50%) rotate(${imgItem.rotation}deg)`,
                               }}
                               onClick={(e) => e.stopPropagation()}
-                              onPointerDown={(e) => startImgDrag(e, 'move')}
+                              onDoubleClick={(e) => {
+                                e.stopPropagation()
+                                if (imgItem.kind === 'text') setEditingTextId(imgItem.id)
+                              }}
+                              onPointerDown={(e) => {
+                                if (imgItem.kind === 'text' && editingTextId === imgItem.id) return
+                                startImgDrag(e, 'move')
+                              }}
                             >
+                              {imgItem.kind === 'text' && editingTextId === imgItem.id && imgItem.textData && (
+                                <textarea
+                                  ref={inlineTextRef}
+                                  className="canva-text-inline-input"
+                                  aria-label="Edit floating text"
+                                  value={imgItem.textData.text}
+                                  style={{
+                                    color: imgItem.textData.color,
+                                    fontFamily:
+                                      (TEXT_FONT_OPTIONS.find((f) => f.id === imgItem.textData?.font) ??
+                                        TEXT_FONT_OPTIONS[0]).family,
+                                    fontSize: `${Math.max(15, Math.min(26, Math.round(imgItem.widthPct * 0.72)))}px`,
+                                    fontWeight: imgItem.textData.font === 'hand' ? 700 : imgItem.textData.font === 'sans' ? 600 : 500,
+                                  }}
+                                  onClick={(e) => e.stopPropagation()}
+                                  onPointerDown={(e) => e.stopPropagation()}
+                                  onFocus={() => {
+                                    sliderSnapRef.current = captureCanvasSnapshot()
+                                  }}
+                                  onChange={(e) => {
+                                    if (sliderSnapRef.current) {
+                                      pushHistory(sliderSnapRef.current)
+                                      sliderSnapRef.current = null
+                                    }
+                                    updateTextLayer(imgItem.id, { text: e.target.value })
+                                  }}
+                                  onKeyDown={(e) => {
+                                    if (e.key === 'Escape' || ((e.ctrlKey || e.metaKey) && e.key === 'Enter')) {
+                                      e.preventDefault()
+                                      e.stopPropagation()
+                                      if (!imgItem.textData?.text.trim()) {
+                                        updateTextLayer(imgItem.id, { text: 'Text' })
+                                      }
+                                      setEditingTextId(null)
+                                    }
+                                  }}
+                                  onBlur={() => {
+                                    if (!imgItem.textData?.text.trim()) {
+                                      updateTextLayer(imgItem.id, { text: 'Text' })
+                                    }
+                                    setEditingTextId(null)
+                                  }}
+                                />
+                              )}
                               {(['nw', 'ne', 'sw', 'se'] as const).map((corner) => (
                                 <button
                                   key={corner}
@@ -2709,20 +2861,68 @@ export function WetInkStudio({
                               onPointerDown={(e) => e.stopPropagation()}
                               onMouseDown={(e) => e.stopPropagation()}
                             >
-                              <button
-                                type="button"
-                                className="canva-float-btn"
-                                onClick={() => {
-                                  ensureInkFrozen()
-                                  pushHistory()
-                                  setBgPhoto({ src: imgItem.src, name: imgItem.name })
-                                  setBgMode('photo')
-                                  setImages((prev) => prev.filter((x) => x.id !== imgItem.id))
-                                  setSelectedId(null)
-                                }}
-                              >
-                                Make background
-                              </button>
+                              {imgItem.kind === 'text' && imgItem.textData ? (
+                                <>
+                                  <button
+                                    type="button"
+                                    className="canva-float-btn"
+                                    onClick={() => setEditingTextId(imgItem.id)}
+                                  >
+                                    Edit
+                                  </button>
+                                  <button
+                                    type="button"
+                                    className="canva-float-btn"
+                                    title="Switch text font"
+                                    onClick={() => {
+                                      const idx = TEXT_FONT_OPTIONS.findIndex((f) => f.id === imgItem.textData?.font)
+                                      const nextFont = TEXT_FONT_OPTIONS[(idx + 1) % TEXT_FONT_OPTIONS.length].id
+                                      updateTextLayer(imgItem.id, { font: nextFont }, true)
+                                    }}
+                                  >
+                                    {(TEXT_FONT_OPTIONS.find((f) => f.id === imgItem.textData?.font) ??
+                                      TEXT_FONT_OPTIONS[0]).label}
+                                  </button>
+                                  <label className="canva-float-btn" title="Text color">
+                                    <span
+                                      className="canva-color-swatch"
+                                      style={{ background: imgItem.textData.color }}
+                                    >
+                                      <input
+                                        type="color"
+                                        value={imgItem.textData.color}
+                                        aria-label="Text color"
+                                        onPointerDown={() => {
+                                          sliderSnapRef.current = captureCanvasSnapshot()
+                                        }}
+                                        onChange={(e) => {
+                                          const rec = Boolean(sliderSnapRef.current)
+                                          if (sliderSnapRef.current) {
+                                            pushHistory(sliderSnapRef.current)
+                                            sliderSnapRef.current = null
+                                          }
+                                          updateTextLayer(imgItem.id, { color: e.target.value }, !rec)
+                                        }}
+                                      />
+                                    </span>
+                                  </label>
+                                </>
+                              ) : (
+                                <button
+                                  type="button"
+                                  className="canva-float-btn"
+                                  onClick={() => {
+                                    ensureInkFrozen()
+                                    pushHistory()
+                                    setBgPhoto({ src: imgItem.src, name: imgItem.name })
+                                    setBgMode('photo')
+                                    setImages((prev) => prev.filter((x) => x.id !== imgItem.id))
+                                    setSelectedId(null)
+                                  }}
+                                >
+                                  Make background
+                                </button>
+                              )}
                               <button
                                 type="button"
                                 className="canva-float-btn"
@@ -2924,6 +3124,17 @@ export function WetInkStudio({
                         <span className="sheet-ctx-kbd">Ctrl+Z</span>
                       </button>
                     )}
+                    <button
+                      type="button"
+                      className="sheet-ctx-item"
+                      role="menuitem"
+                      onClick={() => {
+                        setCtxMenu(null)
+                        handleAddTextLayer()
+                      }}
+                    >
+                      <span>Add text…</span>
+                    </button>
                     <button
                       type="button"
                       className="sheet-ctx-item"
