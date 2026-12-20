@@ -1122,6 +1122,10 @@ body:has(#guide-static) .app-shell {
 .hub-card-featured {
   grid-column: span 2;
 }
+/* A featured card that closes the grid with a full-width row (e.g. the newest tool). */
+.hub-card-wide {
+  grid-column: 1 / -1;
+}
 .hub-card {
   position: relative;
   overflow: hidden;
@@ -1545,7 +1549,8 @@ body:has(#guide-static) .app-shell {
   .hub-grid-3 {
     grid-template-columns: 1fr;
   }
-  .hub-card-featured {
+  .hub-card-featured,
+  .hub-card-wide {
     grid-column: span 1;
   }
 }

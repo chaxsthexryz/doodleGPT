@@ -18,3 +18,15 @@
 - **License:** Creative Commons Attribution-ShareAlike 4.0 International (CC BY-SA 4.0)
 - **Source:** https://openmoji.org/ / https://github.com/hfg-gmuend/openmoji
 - **Usage:** Curated hand-drawn doodle SVG outlines bundled in the app and outline SVGs used during sketch model fine-tuning.
+
+## 4. Informative Drawings (`carolineec/informative-drawings`)
+- **Copyright:** Caroline Chan and contributors (Chan, Durand, Isola, "Learning to generate line drawings that convey geometry and semantics", CVPR 2022)
+- **License:** MIT License
+- **Source:** https://github.com/carolineec/informative-drawings
+- **Usage:** Photo to line drawing model, converted to ONNX (`line-art.onnx`, served from models.tackii.com) and run in the browser for the Detailed mode of Photo to Line Drawing (`/photo-to-line-drawing/`).
+
+## 5. ONNX Runtime Web (`microsoft/onnxruntime`)
+- **Copyright:** Microsoft Corporation
+- **License:** MIT License
+- **Source:** https://github.com/microsoft/onnxruntime
+- **Usage:** WebAssembly runtime (`onnxruntime-web`) that runs the line drawing model inside a Web Worker on the user's device.

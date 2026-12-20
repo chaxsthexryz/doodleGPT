@@ -12,6 +12,7 @@ export type SitePage =
   | 'signature'
   | 'wet_ink'
   | 'doodle'
+  | 'photo_line'
   | 'how'
   | 'guides'
   | 'about'
@@ -75,6 +76,12 @@ const TOOL_GROUPS: Array<{
         desc: 'Single-line SVG sketches for Cricut & Figma',
         page: 'doodle',
       },
+      {
+        href: '/photo-to-line-drawing/',
+        label: 'Photo to Line Drawing',
+        desc: 'Pen sketch & single-line SVG from a photo',
+        page: 'photo_line',
+      },
     ],
   },
 ]
@@ -91,7 +98,8 @@ export function siteHeaderHtml(active: SitePage): string {
     active === 'cursive' ||
     active === 'signature' ||
     active === 'wet_ink' ||
-    active === 'doodle'
+    active === 'doodle' ||
+    active === 'photo_line'
   const groups = TOOL_GROUPS.map(
     (g) =>
       `<div class="site-nav-drop-group"><span class="site-nav-drop-heading">${g.heading}</span>${g.items
@@ -124,7 +132,7 @@ export function siteFooterInnerHtml(): string {
 <a class="site-footer-brand" href="/">${wordmark('site-wordmark site-wordmark-sm')}</a>
 </div>
 <nav class="site-footer-nav" aria-label="Footer">
-<a href="/">Tools</a><a href="/text-to-handwriting/">Text to Handwriting</a><a href="/cursive-generator/">Cursive</a><a href="/signature-generator/">Signature</a><a href="/wet-ink/">Calligraphy</a><a href="/doodle-generator/">Doodles</a><a href="/how-it-works/">How it works</a><a href="/guides/">Guides</a><a href="/about">About &amp; contact</a><a href="/privacy">Privacy</a><a href="/terms">Terms</a>
+<a href="/">Tools</a><a href="/text-to-handwriting/">Text to Handwriting</a><a href="/cursive-generator/">Cursive</a><a href="/signature-generator/">Signature</a><a href="/wet-ink/">Calligraphy</a><a href="/doodle-generator/">Doodles</a><a href="/photo-to-line-drawing/">Photo to Line Drawing</a><a href="/how-it-works/">How it works</a><a href="/guides/">Guides</a><a href="/about">About &amp; contact</a><a href="/privacy">Privacy</a><a href="/terms">Terms</a>
 </nav>
 </div>
 <div class="site-footer-in site-footer-bottom"><span>© 2026 tackii</span><span>Free, runs on open models.</span></div>`
@@ -163,6 +171,18 @@ export const CREDITS = [
     name: 'Tabler Icons',
     href: 'https://github.com/tabler/tabler-icons',
     use: 'Curated line doodles and icons',
+    license: 'MIT',
+  },
+  {
+    name: 'Informative Drawings',
+    href: 'https://github.com/carolineec/informative-drawings',
+    use: 'Photo to line drawing model (Caroline Chan et al.)',
+    license: 'MIT',
+  },
+  {
+    name: 'ONNX Runtime Web',
+    href: 'https://github.com/microsoft/onnxruntime',
+    use: 'Runs the line drawing model in your browser',
     license: 'MIT',
   },
   { name: 'Lucide', href: 'https://lucide.dev', use: 'Interface icons', license: 'ISC' },

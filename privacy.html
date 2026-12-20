@@ -51,7 +51,7 @@
               </span>
               <div>
                 <h2>The short version</h2>
-                <p>The handwriting and doodle models run on your device. What you type and draw stays in your browser; we never upload it. tackii uses Google Analytics (via Google Tag Manager) for aggregate visit counts, and may show ads via Google AdSense.</p>
+                <p>The handwriting, doodle and line drawing models run on your device. What you type, draw or turn into a line drawing stays in your browser; we never upload it. tackii uses Google Analytics (via Google Tag Manager) for aggregate visit counts, and may show ads via Google AdSense.</p>
               </div>
             </div>
           </div>
@@ -76,11 +76,13 @@
         <article class="legal-article">
           <h2 id="what-we-collect">What we collect</h2>
           <p>Nothing you type or draw leaves your browser. tackii downloads its handwriting and doodle models once, then runs them locally with WebAssembly. Your letters, prompts and sketches are generated and kept on your device.</p>
+          <p>Photo to Line Drawing works the same way. The photo you pick is read and turned into a drawing inside your browser tab, and it is never uploaded. To do that, your browser downloads the line drawing model from models.tackii.com and the ONNX Runtime files from tackii.com. Those are one-way downloads: nothing about your photo is sent back.</p>
           <p>We do not ask for an account, a name or an email address. We use Google Analytics (loaded through Google Tag Manager) only to measure aggregate page visits, countries, and tool usage; the words, signatures, and drawings you create never leave your device. Our host also keeps standard server logs (IP address, browser type, pages requested) for up to 30 days to keep the site secure and running.</p>
           <p>The Inter and Caveat fonts are loaded from Google Fonts (fonts.googleapis.com and fonts.gstatic.com), which receives your IP address like any web request.</p>
 
           <h2 id="cookies">Cookies and local storage</h2>
           <p>tackii keeps two small notes in your browser's local storage: whether you have seen the first-visit tips, and your cookie choice. Your letter itself is not saved; download it or share its link to keep it. You can clear local storage at any time from your browser settings; we cannot see it.</p>
+          <p>Model files are kept in your browser's cache storage after the first download so the tools load faster next time. They contain no personal data, and clearing your site data for tackii.com removes them.</p>
           <p>We store your consent choice in your browser's local storage (no cookie of our own). Analytics and advertising cookies are set only by Google and its partners in line with your consent settings below.</p>
 
           <h2 id="advertising">Advertising</h2>
