@@ -110,13 +110,45 @@ const SPEED_OPTIONS: Array<{ value: '0.5' | '1' | '2'; label: string }> = [
   { value: '2', label: '2×' },
 ]
 
+const SIGNATURE_STARTER_NAMES = [
+  'Claire',
+  'Daniel',
+  'Emma',
+  'Grace',
+  'Hannah',
+  'James',
+  'Liam',
+  'Lucas',
+  'Maya',
+  'Noah',
+  'Olivia',
+  'Oliver',
+  'Rachel',
+  'Samuel',
+  'Sophia',
+  'Thomas',
+  'Chloe',
+  'Ethan',
+  'Nora',
+  'David',
+  'Sarah',
+  'Henry',
+  'Elena',
+  'Alex',
+]
+
 export function SignatureStudio() {
+  const starterNameRef = useRef<string | null>(null)
+  if (starterNameRef.current === null) {
+    starterNameRef.current = SIGNATURE_STARTER_NAMES[Math.floor(Math.random() * SIGNATURE_STARTER_NAMES.length)]
+  }
+  const starterName = starterNameRef.current
   const [studioTab, setStudioTab] = useState<'type' | 'draw'>('type')
-  const [name, setName] = useState('Alex')
-  const [debouncedName, setDebouncedName] = useState('Alex')
+  const [name, setName] = useState(starterName)
+  const [debouncedName, setDebouncedName] = useState(starterName)
   const [inkColor, setInkColor] = useState('#17171c')
   const [weightId, setWeightId] = useState<'fine' | 'normal' | 'bold'>('bold')
-  const [speedId, setSpeedId] = useState<'0.5' | '1' | '2'>('1')
+  const [speedId, setSpeedId] = useState<'0.5' | '1' | '2'>('2')
   const [slantOffset, setSlantOffset] = useState(0)
   const [debouncedSlant, setDebouncedSlant] = useState(0)
   const [seeds, setSeeds] = useState<Record<string, number>>(initialSeeds)
@@ -234,8 +266,8 @@ export function SignatureStudio() {
   )
 
   useEffect(() => {
-    enqueueHandsForText('Alex')
-  }, [enqueueHandsForText])
+    enqueueHandsForText(starterName)
+  }, [enqueueHandsForText, starterName])
 
   useEffect(() => {
     if (!ctxMenu) return
@@ -568,7 +600,7 @@ export function SignatureStudio() {
       sessionStorage.setItem(
         WET_INK_HANDOFF_KEY,
         JSON.stringify({
-          text: name.trim() || 'Alex',
+          text: name.trim() || starterName,
           title: 'My Signature',
           hand: style.hand,
           nibId: style.nibId,

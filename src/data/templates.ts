@@ -168,15 +168,13 @@ export function createDoodleBlock(x: number, y: number, prompt: string, inkColor
 }
 
 /** The letter the editor opens with. */
-export const SAMPLE_LETTER = `December 12, 2026
+export const SAMPLE_LETTER = `Hi user,
 
-Dear Clara,
+Welcome to tackii, your text to handwriting converter!
 
-I promised I would write you a real letter before winter settled in, so here it is, page after page, the way Grandma used to.
+Type or paste your text on the left, pick any handwriting style you like, and adjust the pen, ink, size, or paper until it feels just right.
 
-The garden finally gave up its last tomatoes last week. I picked the green ones and lined them up on the windowsill, and every morning one more has turned red.
+Your typed words turn into natural human handwriting right on the page. When you are ready, click Download to save your image or PDF.
 
-Tell me about your first month in Lisbon. Is the bakery on the corner as good as you said?
-
-With love,
-Sam`
+Happy writing,
+tackii`

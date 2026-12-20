@@ -1471,7 +1471,7 @@
   bottom: 0;
   left: 50%;
   width: 1px;
-  background: #ec4899;
+  background: var(--color-select);
   pointer-events: none;
   z-index: 12;
 }
@@ -1482,7 +1482,7 @@
   right: 0;
   top: 50%;
   height: 1px;
-  background: #ec4899;
+  background: var(--color-select);
   pointer-events: none;
   z-index: 12;
 }

@@ -10,6 +10,146 @@ export interface CanvasImageItem {
   rotation: number
   opacity: number
   zOrder: 'behind' | 'front'
+  hidden?: boolean
+}
+
+export interface LayerRowItem {
+  id: string
+  label: string
+  kind: 'ink' | 'image' | 'doodle' | 'note' | 'freehand'
+  thumbSrc?: string
+  selected: boolean
+  hidden: boolean
+  canMoveUp: boolean
+  canMoveDown: boolean
+  canToggleHide?: boolean
+  canDelete: boolean
+}
+
+export function buildImageInkLayers(opts: {
+  images: CanvasImageItem[]
+  selectedId: string | null
+  hasInk: boolean
+  inkLabel: string
+  inkHidden: boolean
+}): LayerRowItem[] {
+  const { images, selectedId, hasInk, inkLabel, inkHidden } = opts
+  const front = images.filter((i) => i.zOrder === 'front')
+  const behind = images.filter((i) => i.zOrder === 'behind')
+  const rows: LayerRowItem[] = []
+  const totalCount = front.length + (hasInk ? 1 : 0) + behind.length
+  let pos = 0
+
+  for (let i = front.length - 1; i >= 0; i--) {
+    const im = front[i]
+    rows.push({
+      id: im.id,
+      label: im.name || 'Image',
+      kind: 'image',
+      thumbSrc: im.src,
+      selected: selectedId === im.id,
+      hidden: Boolean(im.hidden),
+      canMoveUp: pos > 0,
+      canMoveDown: pos < totalCount - 1,
+      canToggleHide: true,
+      canDelete: true,
+    })
+    pos++
+  }
+
+  if (hasInk) {
+    rows.push({
+      id: 'ink',
+      label: inkLabel,
+      kind: 'ink',
+      selected: selectedId === 'ink',
+      hidden: inkHidden,
+      canMoveUp: front.length > 0,
+      canMoveDown: behind.length > 0,
+      canToggleHide: true,
+      canDelete: false,
+    })
+    pos++
+  }
+
+  for (let i = behind.length - 1; i >= 0; i--) {
+    const im = behind[i]
+    rows.push({
+      id: im.id,
+      label: im.name || 'Image',
+      kind: 'image',
+      thumbSrc: im.src,
+      selected: selectedId === im.id,
+      hidden: Boolean(im.hidden),
+      canMoveUp: pos > 0,
+      canMoveDown: pos < totalCount - 1,
+      canToggleHide: true,
+      canDelete: true,
+    })
+    pos++
+  }
+
+  return rows
+}
+
+export function moveImageInkLayer(
+  images: CanvasImageItem[],
+  id: string,
+  dir: 'up' | 'down'
+): CanvasImageItem[] {
+  const behind = images.filter((i) => i.zOrder === 'behind')
+  const front = images.filter((i) => i.zOrder === 'front')
+
+  if (id === 'ink') {
+    if (dir === 'up' && front.length > 0) {
+      const moved: CanvasImageItem = { ...front[0], zOrder: 'behind' }
+      return [...behind, moved, ...front.slice(1)]
+    }
+    if (dir === 'down' && behind.length > 0) {
+      const moved: CanvasImageItem = { ...behind[behind.length - 1], zOrder: 'front' }
+      return [...behind.slice(0, -1), moved, ...front]
+    }
+    return images
+  }
+
+  const fIdx = front.findIndex((i) => i.id === id)
+  if (fIdx >= 0) {
+    if (dir === 'up' && fIdx < front.length - 1) {
+      const next = [...front]
+      ;[next[fIdx], next[fIdx + 1]] = [next[fIdx + 1], next[fIdx]]
+      return [...behind, ...next]
+    }
+    if (dir === 'down') {
+      if (fIdx > 0) {
+        const next = [...front]
+        ;[next[fIdx - 1], next[fIdx]] = [next[fIdx], next[fIdx - 1]]
+        return [...behind, ...next]
+      }
+      const moved: CanvasImageItem = { ...front[0], zOrder: 'behind' }
+      return [...behind, moved, ...front.slice(1)]
+    }
+    return images
+  }
+
+  const bIdx = behind.findIndex((i) => i.id === id)
+  if (bIdx >= 0) {
+    if (dir === 'up') {
+      if (bIdx < behind.length - 1) {
+        const next = [...behind]
+        ;[next[bIdx], next[bIdx + 1]] = [next[bIdx + 1], next[bIdx]]
+        return [...next, ...front]
+      }
+      const moved: CanvasImageItem = { ...behind[bIdx], zOrder: 'front' }
+      return [...behind.slice(0, bIdx), moved, ...front]
+    }
+    if (dir === 'down' && bIdx > 0) {
+      const next = [...behind]
+      ;[next[bIdx - 1], next[bIdx]] = [next[bIdx], next[bIdx - 1]]
+      return [...next, ...front]
+    }
+  }
+
+  return images
 }
 
 export interface InkTransform {

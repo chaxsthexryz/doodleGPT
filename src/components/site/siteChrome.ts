@@ -135,7 +135,7 @@ export function siteFooterInnerHtml(): string {
 <a href="/">Tools</a><a href="/text-to-handwriting/">Text to Handwriting</a><a href="/cursive-generator/">Cursive</a><a href="/signature-generator/">Signature</a><a href="/wet-ink/">Calligraphy</a><a href="/doodle-generator/">Doodles</a><a href="/how-it-works/">How it works</a><a href="/guides/">Guides</a><a href="/about">About &amp; contact</a><a href="/privacy">Privacy</a><a href="/terms">Terms</a>
 </nav>
 </div>
-<div class="site-footer-in site-footer-bottom"><span>© 2026 tackii</span><span>Free, runs on open models.</span></div>`
+<div class="site-footer-in site-footer-bottom"><span>© 2026 tackii</span></div>`
 }
 
 export function siteFooterHtml(): string {

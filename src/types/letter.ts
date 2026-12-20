@@ -35,6 +35,7 @@ export interface HandwritingBlock {
   nibStyle?: 'fountain' | 'monoline'
   penType?: PenType
   hidden?: boolean
+  rotation?: number
   /** Marks a free-placed draggable text note instead of a flowing letter paragraph. */
   floating?: boolean
   /** Paragraph starts on a new page (a `---` line before it in the letter text). */
@@ -71,6 +72,7 @@ export interface DrawingBlock {
   nibStyle?: 'fountain' | 'monoline'
   penType?: PenType
   hidden?: boolean
+  rotation?: number
   seed: number
   points: Float32Array | null
   candidates: DrawingCandidate[]
@@ -103,6 +105,7 @@ export interface ImageBlock {
   dataUrl: string
   opacity?: number
   hidden?: boolean
+  rotation?: number
 }
 
 export type LetterBlock = HandwritingBlock | DrawingBlock | FreehandBlock | ImageBlock

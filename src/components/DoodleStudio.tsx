@@ -38,19 +38,6 @@ const DETAIL_PRESETS: DetailPreset[] = [
   { id: 'detailed', label: 'Detailed (18 strokes)', short: 'Detailed', strokes: 18, defaultSource: 'tuberlin' },
 ]
 
-const QUICK_PICKS = [
-  'a coffee cup',
-  'a cat',
-  'a heart',
-  'a sunflower',
-  'a sailboat',
-  'a crescent moon',
-  'a butterfly',
-  'a teapot',
-  'a bicycle',
-  'an owl',
-]
-
 const BG_MODES = [
   { id: 'checker', label: 'Transparent' },
   { id: 'white', label: 'White' },
@@ -730,37 +717,7 @@ export function DoodleStudio() {
                       )
                     })}
                   </div>
-
-                  <div className="tool-left-section-label" style={{ marginTop: 4 }}>
-                    <span>Quick picks</span>
-                  </div>
-                  <div className="ri-ideas">
-                    {QUICK_PICKS.map((pick) => (
-                      <button
-                        key={pick}
-                        type="button"
-                        className="ri-idea"
-                        aria-pressed={activePrompt === pick}
-                        onClick={() => {
-                          const nextSeed = Math.floor(Math.random() * 10000)
-                          setPrompt(pick)
-                          setSeed(nextSeed)
-                          runGeneration(pick, nextSeed, detailId)
-                        }}
-                      >
-                        {pick}
-                      </button>
-                    ))}
-                  </div>
                 </div>
-              </div>
-
-              <div className="ed-text-foot">
-                <span>
-                  {engine.draw.status === 'loading'
-                    ? 'Preparing doodle model in background…'
-                    : 'Single-line open paths · Cricut & plotters'}
-                </span>
               </div>
             </section>
 

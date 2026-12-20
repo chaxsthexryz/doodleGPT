@@ -1112,19 +1112,55 @@ function App({ preset = 'default' }: { preset?: 'default' | 'cursive' } = {}) {
   )
 
   const handleReorderBlock = useCallback(
-    (id: string, to: 'front' | 'back') => {
+    (id: string, to: 'front' | 'back' | 'up' | 'down') => {
       pushHistory()
       setBlocks((prev) => {
-        const idx = prev.findIndex((b) => b.id === id)
-        if (idx < 0) return prev
-        const item = prev[idx]
-        const rest = prev.filter((_, i) => i !== idx)
-        if (to === 'front') return [...rest, item]
-        let insertAt = 0
-        for (let i = 0; i < rest.length; i++) {
-          if (rest[i].kind === 'handwriting' && !(rest[i] as HandwritingBlock).floating) insertAt = i + 1
+        const isFlowing = (b: LetterBlock) => b.kind === 'handwriting' && !b.floating
+        type StackGroup = { id: string; blocks: LetterBlock[] }
+        const groups: StackGroup[] = []
+        let flowingGroup: StackGroup | null = null
+        for (const b of prev) {
+          if (isFlowing(b)) {
+            if (!flowingGroup) {
+              flowingGroup = { id: '__handwriting__', blocks: [] }
+              groups.push(flowingGroup)
+            }
+            flowingGroup.blocks.push(b)
+          } else {
+            groups.push({ id: b.id, blocks: [b] })
+          }
         }
-        return [...rest.slice(0, insertAt), item, ...rest.slice(insertAt)]
+        const idx = groups.findIndex((g) => g.id === id)
+        if (idx < 0) return prev
+        const next = [...groups]
+        if (to === 'front') {
+          const [g] = next.splice(idx, 1)
+          next.push(g)
+        } else if (to === 'back') {
+          const [g] = next.splice(idx, 1)
+          next.unshift(g)
+        } else if (to === 'up' && idx < next.length - 1) {
+          ;[next[idx], next[idx + 1]] = [next[idx + 1], next[idx]]
+        } else if (to === 'down' && idx > 0) {
+          ;[next[idx - 1], next[idx]] = [next[idx], next[idx - 1]]
+        }
+        return next.flatMap((g) => g.blocks)
+      })
+    },
+    [pushHistory]
+  )
+
+  const handleToggleBlockHidden = useCallback(
+    (id: string) => {
+      pushHistory()
+      setBlocks((prev) => {
+        if (id === '__handwriting__') {
+          const anyVisible = prev.some((b) => b.kind === 'handwriting' && !b.floating && !b.hidden)
+          return prev.map((b) =>
+            b.kind === 'handwriting' && !b.floating ? { ...b, hidden: anyVisible } : b
+          )
+        }
+        return prev.map((b) => (b.id === id ? { ...b, hidden: !b.hidden } : b))
       })
     },
     [pushHistory]
@@ -1217,6 +1253,10 @@ function App({ preset = 'default' }: { preset?: 'default' | 'cursive' } = {}) {
         return b
       })
     )
+  }, [])
+
+  const handleUpdateRotation = useCallback((id: string, rotation: number) => {
+    setBlocks((prev) => prev.map((b) => (b.id === id && b.kind !== 'freehand' ? { ...b, rotation } : b)))
   }, [])
 
   const handleSelectBlock = useCallback((id: string | null) => {
@@ -2054,6 +2094,7 @@ function App({ preset = 'default' }: { preset?: 'default' | 'cursive' } = {}) {
                 onBlockTransformStart={pushHistory}
                 onUpdateBlockPosition={handleUpdatePosition}
                 onUpdateBlockSize={handleUpdateSize}
+                onUpdateBlockRotation={handleUpdateRotation}
                 onDropDoodle={handleDropDoodle}
                 onDropTextNote={handleDropTextNote}
                 onDropImageFile={(file, x, y) => void addImageFromFile(file, { x, y })}
@@ -2079,6 +2120,8 @@ function App({ preset = 'default' }: { preset?: 'default' | 'cursive' } = {}) {
                 onDeleteBlock={handleDeleteBlock}
                 onDuplicateBlock={handleDuplicateBlock}
                 onReorderBlock={handleReorderBlock}
+                onToggleBlockHidden={handleToggleBlockHidden}
+                onUpdateImageOpacity={(id, opacity) => handleUpdateImage(id, { opacity })}
                 onFocusParagraph={handleFocusParagraph}
                 tool={tool}
                 onAddFreehandStroke={handleAddFreehandStroke}

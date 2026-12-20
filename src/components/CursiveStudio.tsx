@@ -19,15 +19,18 @@ import {
 import { SheetZoom } from './ui/SheetZoom'
 import {
   DEFAULT_INK_TRANSFORM,
+  buildImageInkLayers,
+  moveImageInkLayer,
   readImageFileAsDataUrl,
   snapAngle,
   snapCenterPct,
   type CanvasImageItem,
   type InkTransform,
 } from '../utils/canvasOverlays'
+import { LayersPopover } from './ui/LayersPopover'
 import { INK_PRESETS } from '../data/templates'
 import { WRITER_PREVIEWS } from '../data/writerPreviews'
-import { penEngine, type EngineSnapshot } from '../engine/engineClient'
+import { penEngine } from '../engine/engineClient'
 import type { PenType, WordItem } from '../types/letter'
 import { PEN_FILTER_IDS, penGroupAttrs, penLook, slicePenStrokes } from '../utils/penTypes'
 import { LINE_HEIGHT_UNITS, layoutHandwritingBlock, leadingIndentSpaces, type StrokePolyline } from '../utils/strokeLayout'
@@ -55,14 +58,7 @@ const CURSIVE_HANDS: CursiveHandOption[] = [
 
 const CURSIVE_PEN_OPTIONS = PEN_OPTIONS.filter((p) => p.value !== 'crayon')
 
-const CURSIVE_PHRASES: Array<{ label: string; text: string }> = [
-  { label: 'River quote', text: 'Always yours,\nMeet me where the river bends.' },
-  { label: 'Birthday', text: 'Happy Birthday,\nWishing you warmth and joy' },
-  { label: 'Thank you', text: 'Thank you so much' },
-  { label: 'Save the Date', text: 'Save the Date' },
-  { label: 'Breathe', text: 'Breathe & begin again' },
-  { label: 'With love', text: 'With all my love' },
-]
+const DEFAULT_CURSIVE_TEXT = 'Always yours,\nMeet me where the river bends.'
 
 type BgMode = 'cream' | 'white' | 'checker' | 'parchment' | 'ruled' | 'photo'
 type PopId = 'pen' | 'ink' | 'style' | 'paper' | 'download'
@@ -149,6 +145,7 @@ function buildCursiveSvg(
     crop?: boolean
     inkTransform?: InkTransform
     images?: CanvasImageItem[]
+    hideInk?: boolean
   } = {}
 ): { svg: string; width: number; height: number } {
   const effectivePen: PenType = options.singleLine ? 'gel' : penType
@@ -212,8 +209,8 @@ function buildCursiveSvg(
     const cy = (im.yPct / 100) * svgHeight
     return `  <image href="${escapeXml(im.src)}" x="${(-wPx / 2).toFixed(2)}" y="${(-hPx / 2).toFixed(2)}" width="${wPx.toFixed(2)}" height="${hPx.toFixed(2)}" opacity="${im.opacity.toFixed(2)}" transform="translate(${cx.toFixed(2)} ${cy.toFixed(2)}) rotate(${im.rotation.toFixed(2)})" />`
   }
-  const behindXml = !options.crop && options.images ? options.images.filter((i) => i.zOrder === 'behind').map(renderOverlayXml).join('\n') : ''
-  const frontXml = !options.crop && options.images ? options.images.filter((i) => i.zOrder === 'front').map(renderOverlayXml).join('\n') : ''
+  const behindXml = !options.crop && options.images ? options.images.filter((i) => !i.hidden && i.zOrder === 'behind').map(renderOverlayXml).join('\n') : ''
+  const frontXml = !options.crop && options.images ? options.images.filter((i) => !i.hidden && i.zOrder === 'front').map(renderOverlayXml).join('\n') : ''
 
   const fillAttr = attrs.fill === 'none' ? 'none' : escapeXml(attrs.fill)
   const strokeAttr = attrs.stroke === 'none' ? 'none' : escapeXml(attrs.stroke)
@@ -221,16 +218,17 @@ function buildCursiveSvg(
   const combinedOpacity = (attrs.opacity ?? 1) * t.opacity
   const opAttr = combinedOpacity < 0.999 ? ` opacity="${combinedOpacity.toFixed(3)}"` : ''
   const filterAttr = attrs.filter ? ` filter="url(#${PEN_FILTER_IDS.pencil})"` : ''
-  const pathEls = paths.map((d) => `    <path d="${d}" />`).join('\n')
+  const pathEls = options.hideInk ? '' : paths.map((d) => `    <path d="${d}" />`).join('\n')
+  const inkGroupXml = options.hideInk
+    ? ''
+    : [`  <g fill="${fillAttr}" stroke="${strokeAttr}"${swAttr}${opAttr}${filterAttr}${groupTransform}>`, pathEls, '  </g>'].join('\n')
 
   const svg = [
     `<svg xmlns="http://www.w3.org/2000/svg" viewBox="${box.x.toFixed(2)} ${box.y.toFixed(2)} ${box.w.toFixed(2)} ${box.h.toFixed(2)}" width="${Math.round(box.w)}" height="${Math.round(box.h)}">`,
     defs ? `  ${defs}` : '',
     bgXml ? `  ${bgXml}` : '',
     behindXml,
-    `  <g fill="${fillAttr}" stroke="${strokeAttr}"${swAttr}${opAttr}${filterAttr}${groupTransform}>`,
-    pathEls,
-    '  </g>',
+    inkGroupXml,
     frontXml,
     '</svg>',
   ]
@@ -293,8 +291,7 @@ function computeStrokeBounds(strokes: StrokePolyline[], pad = 14) {
 }
 
 export function CursiveStudio() {
-  const [engine, setEngine] = useState<EngineSnapshot>(() => penEngine.getSnapshot())
-  const [text, setText] = useState(CURSIVE_PHRASES[0].text)
+  const [text, setText] = useState(DEFAULT_CURSIVE_TEXT)
   const [writer, setWriter] = useState('sam')
   const [inkColor, setInkColor] = useState(INK_PRESETS[0].color)
   const [penType, setPenType] = useState<PenType>('fountain')
@@ -317,6 +314,7 @@ export function CursiveStudio() {
   const [zoom, setZoom] = useState(1)
   const [selectedId, setSelectedId] = useState<'ink' | string | null>(null)
   const [inkTransform, setInkTransform] = useState<InkTransform>(DEFAULT_INK_TRANSFORM)
+  const [inkHidden, setInkHidden] = useState(false)
   const [images, setImages] = useState<CanvasImageItem[]>([])
   const [bgPhoto, setBgPhoto] = useState<{ src: string; name: string } | null>(null)
   const [snapGuides, setSnapGuides] = useState<{ x: boolean; y: boolean }>({ x: false, y: false })
@@ -372,8 +370,6 @@ export function CursiveStudio() {
       if (clickTimerRef.current !== null) clearTimeout(clickTimerRef.current)
     }
   }, [])
-
-  useEffect(() => penEngine.subscribe(setEngine), [])
 
   useEffect(() => {
     if (!moreOpen) return
@@ -660,6 +656,7 @@ export function CursiveStudio() {
         ruleYs: stageGeometry.ruleYs,
         inkTransform,
         images,
+        hideInk: inkHidden,
       }
     )
     const pngBlob = await svgToPngBlob(svg, width, height, 2000)
@@ -703,7 +700,6 @@ export function CursiveStudio() {
     </>
   )
 
-  const charCount = text.length
   const lineCount = text ? text.split('\n').length : 0
   const canExport = stageGeometry.alignedStrokes.length > 0
 
@@ -987,43 +983,7 @@ export function CursiveStudio() {
                       )
                     })}
                   </div>
-
-                  <div className="tool-left-section-label" style={{ marginTop: 4 }}>
-                    <span>Quick phrases</span>
-                  </div>
-                  <div className="ri-ideas">
-                    {CURSIVE_PHRASES.map((item) => (
-                      <button
-                        key={item.label}
-                        type="button"
-                        className="ri-idea"
-                        aria-pressed={text.trim() === item.text}
-                        onClick={() => {
-                          setText(item.text)
-                          triggerSynthesis(item.text, writer, temperature, seed, true)
-                        }}
-                      >
-                        {item.label}
-                      </button>
-                    ))}
-                  </div>
                 </div>
-              </div>
-
-              <div className="ed-text-foot">
-                <span className="ed-text-foot-left">
-                  {busy && (
-                    <span className="ed-writing-status">
-                      <span className="ed-writing-dot" aria-hidden="true" />
-                      {engine.hand.status === 'loading' ? 'Warming up pen...' : 'Writing cursive...'}
-                    </span>
-                  )}
-                  {!busy && (
-                    <span>
-                      {charCount} chars · {lineCount} {lineCount === 1 ? 'line' : 'lines'} · 5 flowing script hands
-                    </span>
-                  )}
-                </span>
               </div>
             </section>
 
@@ -1296,7 +1256,7 @@ export function CursiveStudio() {
                     )}
 
                     {images
-                      .filter((im) => im.zOrder === 'behind')
+                      .filter((im) => !im.hidden && im.zOrder === 'behind')
                       .map((im) => (
                         <img
                           key={im.id}
@@ -1387,7 +1347,7 @@ export function CursiveStudio() {
                       </g>
                     )}
 
-                    {(() => {
+                    {!inkHidden && (() => {
                       const pivX = svgBox ? svgBox.x + svgBox.w / 2 : SVG_W / 2
                       const pivY = svgBox ? svgBox.y + svgBox.h / 2 : stageGeometry.svgHeight / 2
                       const dxSvg = (inkTransform.dxPct / 100) * SVG_W
@@ -1415,7 +1375,7 @@ export function CursiveStudio() {
                   </svg>
 
                     {images
-                      .filter((im) => im.zOrder === 'front')
+                      .filter((im) => !im.hidden && im.zOrder === 'front')
                       .map((im) => (
                         <img
                           key={im.id}
@@ -1442,6 +1402,7 @@ export function CursiveStudio() {
                     {snapGuides.y && <div className="canva-snap-y" aria-hidden="true" />}
 
                     {selectedId === 'ink' &&
+                      !inkHidden &&
                       svgBox &&
                       (() => {
                         const baseCxPct = ((svgBox.x + svgBox.w / 2) / SVG_W) * 100
@@ -1798,6 +1759,40 @@ export function CursiveStudio() {
                       })()}
                   </div>
                 </div>
+
+                <LayersPopover
+                  stopPropagation
+                  items={buildImageInkLayers({
+                    images,
+                    selectedId,
+                    hasInk: Boolean(text.trim()),
+                    inkLabel: 'Cursive Ink',
+                    inkHidden,
+                  })}
+                  backgroundLabel={bgMode === 'photo' ? 'Photo' : bgObj.label}
+                  onSelect={(id) => setSelectedId(id)}
+                  onMoveUp={(id) => setImages((prev) => moveImageInkLayer(prev, id, 'up'))}
+                  onMoveDown={(id) => setImages((prev) => moveImageInkLayer(prev, id, 'down'))}
+                  onToggleHide={(id) => {
+                    if (id === 'ink') {
+                      setInkHidden((v) => {
+                        if (!v && selectedId === 'ink') setSelectedId(null)
+                        return !v
+                      })
+                    } else {
+                      setImages((prev) =>
+                        prev.map((im) => (im.id === id ? { ...im, hidden: !im.hidden } : im))
+                      )
+                      if (selectedId === id) setSelectedId(null)
+                    }
+                  }}
+                  onDelete={(id) => {
+                    if (id === 'ink') return
+                    setImages((prev) => prev.filter((im) => im.id !== id))
+                    if (selectedId === id) setSelectedId(null)
+                  }}
+                  onAddImage={() => overlayFileRef.current?.click()}
+                />
 
                 <SheetZoom zoom={zoom} onChange={setZoom} stopPropagation />
 
