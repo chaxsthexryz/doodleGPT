@@ -6,7 +6,7 @@ const MODEL_BASE = (
   (import.meta.env.PROD ? 'https://models.tackii.com' : '/models')
 ).replace(/\/+$/, '')
 const HAND_URL = `${MODEL_BASE}/hand.npz`
-const SKETCH_URL = `${MODEL_BASE}/sketch.npz?v=9q5`
+const SKETCH_URL = `${MODEL_BASE}/sketch.npz?v=9q5b`
 const WORDS_URL = `${MODEL_BASE}/words.npz`
 
 export type WriteJob = {

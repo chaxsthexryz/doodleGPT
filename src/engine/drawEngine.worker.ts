@@ -2,7 +2,7 @@
 import { Pen, Words, mulberry, spans, type PenTune } from './drawEngine'
 import { parseScenePrompt, composePointClouds } from '../utils/sceneComposer'
 
-const CACHE_NAME = 'drawgpt-models-v8'
+const CACHE_NAME = 'drawgpt-models-v9'
 caches.delete('drawgpt-models-v1').catch(() => {})
 caches.delete('drawgpt-models-v2').catch(() => {})
 caches.delete('drawgpt-models-v3').catch(() => {})
@@ -10,6 +10,7 @@ caches.delete('drawgpt-models-v4').catch(() => {})
 caches.delete('drawgpt-models-v5').catch(() => {})
 caches.delete('drawgpt-models-v6').catch(() => {})
 caches.delete('drawgpt-models-v7').catch(() => {})
+caches.delete('drawgpt-models-v8').catch(() => {})
 
 export type WorkerInboundMessage =
   | { type: 'init-hand'; url: string }
