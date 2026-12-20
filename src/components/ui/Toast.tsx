@@ -47,7 +47,7 @@ const subscribe = (l: () => void) => {
 }
 const snapshot = () => items
 
-/** Bottom-center stack, newest in front. Click, Enter, or swipe sideways dismisses. */
+/** Bottom-right stack, newest in front. Click, Enter, or swipe sideways dismisses. */
 export function ToastStack() {
   const list = useSyncExternalStore(subscribe, snapshot)
   let depth = 0 // a leaving toast stops pushing the others back
