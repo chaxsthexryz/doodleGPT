@@ -20,7 +20,7 @@ import {
   ZoomOut,
 } from 'lucide-react'
 import type { DrawingBlock, EditorTool, HandwritingBlock, ImageBlock, LetterBlock, PaperTemplate, PenType, PlaybackSpeed } from '../types/letter'
-import { flatToPolyline, layoutDrawingBlock, layoutHandwritingBlock, leadingIndentSpaces, type StrokePolyline } from '../utils/strokeLayout'
+import { LINE_HEIGHT_UNITS, flatToPolyline, layoutDrawingBlock, layoutHandwritingBlock, leadingIndentSpaces, type StrokePolyline } from '../utils/strokeLayout'
 import { FREEHAND_WIDTH, pushIfFar, simplifyStroke } from '../utils/freehand'
 import { PEN_FILTER_IDS, penGroupAttrs, penLook, penStrokePath, resolvePenType } from '../utils/penTypes'
 import { clampToPage, pageAt, pageTop, sheetHeight, type Pagination } from '../utils/paginate'
@@ -1027,17 +1027,31 @@ export const LetterCanvas = React.memo<LetterCanvasProps>(({
                         {`Couldn't write this paragraph: ${b.error || 'failed'}`}
                       </text>
                     )}
-                    {waiting && !readOnly && b.id === activeWritingId && (
-                      <circle
-                        data-ui-only="true"
-                        className="sheet-nib-dot"
-                        cx={boxes[0].x + 5}
-                        cy={boxes[0].y + boxes[0].h * 0.56}
-                        r={4.5}
-                        fill={b.inkColor}
-                        pointerEvents="none"
-                      />
-                    )}
+                    {waiting && !readOnly && b.id === activeWritingId && !activePenTip && (() => {
+                      const lh = LINE_HEIGHT_UNITS * b.scale
+                      const ls = template.lineSpacing
+                      const lineStep = ls ? ls * Math.max(1, Math.round(lh / ls)) : lh
+                      const barCount = Math.max(1, Math.min(3, Math.round(boxes[0].h / lineStep)))
+                      const singleRatio = Math.min(0.86, Math.max(0.22, (b.text.trim().length * 11) / Math.max(1, boxes[0].w)))
+                      const ratios = barCount === 1 ? [singleRatio] : barCount === 2 ? [0.88, 0.56] : [0.92, 0.82, 0.52]
+                      return (
+                        <g data-ui-only="true" className="sheet-ink-shimmer" pointerEvents="none">
+                          {ratios.map((ratio, idx) => (
+                            <rect
+                              key={idx}
+                              className="sheet-shimmer-bar"
+                              x={boxes[0].x}
+                              y={boxes[0].y + idx * lineStep + Math.max(6, lineStep * 0.42)}
+                              width={Math.max(52, boxes[0].w * ratio)}
+                              height={8.5}
+                              rx={4.25}
+                              fill={b.inkColor}
+                              style={{ animationDelay: `${idx * 150}ms` }}
+                            />
+                          ))}
+                        </g>
+                      )
+                    })()}
                     <g {...penGroupAttrs(look)} pointerEvents="none">
                       {sliced.paths.map((d, i) => (
                         <path key={i} d={d} />
@@ -1091,7 +1105,27 @@ export const LetterCanvas = React.memo<LetterCanvasProps>(({
                     <g data-ui-only="true" pointerEvents="none">
                       <rect className="sheet-doodle-wait" x={0} y={0} width={bw} height={bh} rx={8} />
                       {isNote && b.status !== 'error' && b.text.trim() ? (
-                        <circle className="sheet-nib-dot" cx={bw / 2} cy={bh / 2} r={4.5} fill={b.inkColor} />
+                        <g className="sheet-ink-shimmer">
+                          <rect
+                            className="sheet-shimmer-bar"
+                            x={16}
+                            y={bh / 2 - 10}
+                            width={Math.max(40, (bw - 32) * 0.72)}
+                            height={7.5}
+                            rx={3.75}
+                            fill={b.inkColor}
+                          />
+                          <rect
+                            className="sheet-shimmer-bar"
+                            x={16}
+                            y={bh / 2 + 4}
+                            width={Math.max(32, (bw - 32) * 0.46)}
+                            height={7.5}
+                            rx={3.75}
+                            fill={b.inkColor}
+                            style={{ animationDelay: '150ms' }}
+                          />
+                        </g>
                       ) : (
                         <text className="sheet-wait" x={bw / 2} y={bh / 2} textAnchor="middle">
                           {isNote

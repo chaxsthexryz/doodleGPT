@@ -1,7 +1,6 @@
 import { forwardRef, useEffect, useImperativeHandle, useRef, useState } from 'react'
 import { DEFAULT_PARAMETERS } from '../vendor/wet-ink/presets/default-parameters.js'
 import { PAPER_PRESETS, PAPER_PRESET_KEYS } from '../vendor/wet-ink/presets/paper-presets.js'
-import { PEN_PRESETS, PEN_PRESET_KEYS } from '../vendor/wet-ink/presets/pen-presets.js'
 import { QUALITY_LEVELS } from '../vendor/wet-ink/presets/quality-levels.js'
 import { describeScene } from '../vendor/wet-ink/renderer/scene-description.js'
 import { SceneRenderer } from '../vendor/wet-ink/renderer/scene-renderer.js'
@@ -12,13 +11,15 @@ import { findFootprint, putPenDown } from '../vendor/wet-ink/simulation/pen-cont
 import { PENS } from '../vendor/wet-ink/simulation/pens.js'
 import { createPenPath } from '../vendor/wet-ink/hand/pen-path.js'
 import { SAMPLES_PER_SECOND, createTremor, performPaths } from '../vendor/wet-ink/hand/pen-motion.js'
-import { downloadBlob, extractTransparentInk, snapshotCanvas2D, type WetQuality } from '../utils/wetInkExport'
+import { copyCanvasPngToClipboard, downloadBlob, extractTransparentInk, snapshotCanvas2D, type WetQuality } from '../utils/wetInkExport'
+import { WET_NIB_KEYS, applyWetInkToSettings, applyWetNibToSettings, mapLegacyPenPreset } from '../utils/wetInkPresets'
 import { toast } from './ui/Toast'
 
 export interface WetInkDoodleHandle {
   replay: () => void
   dryNow: () => void
   exportPng: (transparent: boolean, slug: string) => void
+  copyPng: (transparent: boolean, slug: string) => void
 }
 
 interface WetInkDoodleProps {
@@ -28,6 +29,7 @@ interface WetInkDoodleProps {
   penPreset: string
   paperPreset: string
   inkColor: string
+  specialInkId?: string | null
   qualityLevel: WetQuality
   onBackendChange?: (mode: 'webgl' | 'svg') => void
 }
@@ -79,7 +81,7 @@ function buildDoodlePaths(strokes: Array<Array<[number, number]>>, canvasSize: n
 }
 
 const WetInkDoodleCanvas = forwardRef<WetInkDoodleHandle, WetInkDoodleProps>(function WetInkDoodleCanvas(
-  { strokes, canvasSize, seed, penPreset, paperPreset, inkColor, qualityLevel, onBackendChange },
+  { strokes, canvasSize, seed, penPreset, paperPreset, inkColor, specialInkId = null, qualityLevel, onBackendChange },
   ref
 ) {
   const webglRef = useRef<HTMLCanvasElement>(null)
@@ -90,14 +92,15 @@ const WetInkDoodleCanvas = forwardRef<WetInkDoodleHandle, WetInkDoodleProps>(fun
     replay: () => void
     dryNow: () => void
     exportPng: (transparent: boolean, slug: string) => void
+    copyPng: (transparent: boolean, slug: string) => void
     syncStrokes: (nextStrokes: Array<Array<[number, number]>>, nextSize: number, nextSeed: number) => void
-    syncPen: (nextPen: string, nextInk: string) => void
+    syncPen: (nextPen: string, nextInk: string, nextSpecial?: string | null) => void
     syncPaper: (nextPaper: string) => void
     syncQuality: (nextQuality: WetQuality) => void
   } | null>(null)
 
-  const latestRef = useRef({ strokes, canvasSize, seed, penPreset, paperPreset, inkColor, qualityLevel })
-  latestRef.current = { strokes, canvasSize, seed, penPreset, paperPreset, inkColor, qualityLevel }
+  const latestRef = useRef({ strokes, canvasSize, seed, penPreset, paperPreset, inkColor, specialInkId, qualityLevel })
+  latestRef.current = { strokes, canvasSize, seed, penPreset, paperPreset, inkColor, specialInkId, qualityLevel }
 
   useImperativeHandle(
     ref,
@@ -105,6 +108,7 @@ const WetInkDoodleCanvas = forwardRef<WetInkDoodleHandle, WetInkDoodleProps>(fun
       replay: () => apiRef.current?.replay(),
       dryNow: () => apiRef.current?.dryNow(),
       exportPng: (transparent, slug) => apiRef.current?.exportPng(transparent, slug),
+      copyPng: (transparent, slug) => apiRef.current?.copyPng(transparent, slug),
     }),
     []
   )
@@ -136,14 +140,14 @@ const WetInkDoodleCanvas = forwardRef<WetInkDoodleHandle, WetInkDoodleProps>(fun
     onBackendChange?.(activeMode)
 
     const init = latestRef.current
-    const initialPen = PEN_PRESETS.find((p: { name: string }) => p.name === init.penPreset)?.values ?? {}
+    const initialNibId = WET_NIB_KEYS.includes(init.penPreset)
+      ? init.penPreset
+      : mapLegacyPenPreset(init.penPreset).nibId
     const initialPaper = PAPER_PRESETS.find((p: { name: string }) => p.name === init.paperPreset)?.values ?? {}
 
     const settings: Record<string, any> = {
       ...DEFAULT_PARAMETERS,
       ...initialPaper,
-      ...initialPen,
-      inkColor: init.inkColor,
       ruling: 'none',
       room: 'window',
       speed: 2.2,
@@ -152,6 +156,8 @@ const WetInkDoodleCanvas = forwardRef<WetInkDoodleHandle, WetInkDoodleProps>(fun
       zoom: 1,
       quality: init.qualityLevel,
     }
+    applyWetNibToSettings(settings, initialNibId, init.specialInkId ?? null)
+    applyWetInkToSettings(settings, init.inkColor, init.specialInkId)
 
     const page = DOODLE_PAGE
     const simulation = activeMode === 'webgl' && gl ? new InkSimulation(gl) : null
@@ -167,9 +173,9 @@ const WetInkDoodleCanvas = forwardRef<WetInkDoodleHandle, WetInkDoodleProps>(fun
     let curSeed = init.seed
     let curStrokes = init.strokes
     let curCanvasSize = init.canvasSize
-    let curPenPreset = init.penPreset
+    let curPenPreset = initialNibId
     let time = 0
-    let currentMedium = PENS[settings.pen]
+    let currentMedium = PENS[settings.pen] ?? PENS['fountain-pen']
     let lastMedium = currentMedium
     let performancePlan: any = {
       x: new Float32Array(0),
@@ -250,7 +256,7 @@ const WetInkDoodleCanvas = forwardRef<WetInkDoodleHandle, WetInkDoodleProps>(fun
       svgScene?.reset()
       planDoodle()
       time = 0
-      currentMedium = PENS[settings.pen]
+      currentMedium = PENS[settings.pen] ?? PENS['fountain-pen']
       lastMedium = currentMedium
       simulation?.clear()
       redrawAll = true
@@ -267,7 +273,7 @@ const WetInkDoodleCanvas = forwardRef<WetInkDoodleHandle, WetInkDoodleProps>(fun
     const movePerformedPen = (dt: number) => {
       const end = Math.min(performancePlan.highlightFrom || performancePlan.duration, time + dt)
       if (!performancePlan.x?.length || time >= end) return
-      currentMedium = PENS[settings.pen]
+      currentMedium = PENS[settings.pen] ?? PENS['fountain-pen']
       const step = 1 / SAMPLES_PER_SECOND
       const readAt = (t: number) => {
         const pos = Math.min(performancePlan.x.length - 1.001, Math.max(0, t * SAMPLES_PER_SECOND))
@@ -425,27 +431,31 @@ const WetInkDoodleCanvas = forwardRef<WetInkDoodleHandle, WetInkDoodleProps>(fun
           toast('Downloaded transparent wet-ink PNG')
         }, 'image/png')
       },
+      copyPng(transparent, slug) {
+        drawFrame()
+        const snap = snapshotCanvas2D(canvas)
+        const targetCanvas = transparent ? extractTransparentInk(snap) : snap
+        void copyCanvasPngToClipboard(targetCanvas, `${slug}-wet-ink-transparent.png`).then((res) => {
+          toast(res === 'clipboard' ? 'Copied wet-ink PNG to clipboard' : 'Downloaded wet-ink PNG')
+        })
+      },
       syncStrokes(nextStrokes, nextSize, nextSeed) {
         curStrokes = nextStrokes
         curCanvasSize = nextSize
         curSeed = nextSeed
         restart(false)
       },
-      syncPen(nextPen, nextInk) {
-        const presetChanged = nextPen !== curPenPreset
-        curPenPreset = nextPen
-        const preset = PEN_PRESETS.find((p: { name: string }) => p.name === nextPen)
-        if (preset) {
-          for (const k of PEN_PRESET_KEYS) {
-            settings[k] = preset.values[k] ?? DEFAULT_PARAMETERS[k]
-          }
-        }
-        settings.inkColor = nextInk
+      syncPen(nextPen, nextInk, nextSpecial) {
+        const nibId = WET_NIB_KEYS.includes(nextPen) ? nextPen : mapLegacyPenPreset(nextPen).nibId
+        const presetChanged = nibId !== curPenPreset
+        curPenPreset = nibId
+        applyWetNibToSettings(settings, nibId, nextSpecial ?? null)
+        applyWetInkToSettings(settings, nextInk, nextSpecial ?? null)
         settings.drawingLooseness = 0.12
         settings.pace = 1.45
-        currentMedium = PENS[settings.pen]
+        currentMedium = PENS[settings.pen] ?? PENS['fountain-pen']
         lastMedium = currentMedium
-        if (presetChanged) {
+        if (presetChanged || settings.pen === 'highlighter' || settings.pen === 'gel') {
           restart(false)
         } else {
           redrawAll = true
@@ -495,8 +505,8 @@ const WetInkDoodleCanvas = forwardRef<WetInkDoodleHandle, WetInkDoodleProps>(fun
   }, [strokes, canvasSize, seed])
 
   useEffect(() => {
-    apiRef.current?.syncPen(penPreset, inkColor)
-  }, [penPreset, inkColor])
+    apiRef.current?.syncPen(penPreset, inkColor, specialInkId)
+  }, [penPreset, inkColor, specialInkId])
 
   useEffect(() => {
     apiRef.current?.syncPaper(paperPreset)

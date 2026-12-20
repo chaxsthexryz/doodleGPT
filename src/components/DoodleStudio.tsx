@@ -1,12 +1,15 @@
 import { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
-import { ArrowRight, Check, ChevronDown, Copy, Dices, Download, Droplets, FastForward, FileCode2, MoreHorizontal, RotateCw, Sparkles } from 'lucide-react'
+import { ArrowRight, Check, ChevronDown, Copy, Dices, Download, Droplets, FastForward, FileCode2, MoreHorizontal, RotateCw, Sparkles, Wand2 } from 'lucide-react'
+import { SheetZoom } from './ui/SheetZoom'
 import { DRAWING_IDEAS, INK_PRESETS } from '../data/templates'
 import { penEngine, type EngineSnapshot } from '../engine/engineClient'
 import type { PenType } from '../types/letter'
 import { penGroupAttrs, penLook, penStrokePath, slicePenStrokes } from '../utils/penTypes'
 import { layoutDrawingBlock } from '../utils/strokeLayout'
-import { WET_QUALITY_OPTIONS, detectDefaultWetQuality, type WetQuality } from '../utils/wetInkExport'
+import { WET_QUALITY_OPTIONS, copyCanvasPngToClipboard, detectDefaultWetQuality, type WetQuality } from '../utils/wetInkExport'
+import { WET_NIB_PRESETS, WET_SPECIAL_INKS } from '../utils/wetInkPresets'
 import type { WetInkDoodleHandle } from './WetInkDoodleCanvas'
+import { WetNibPreview } from './WetNibPreview'
 import { PEN_OPTIONS, inkName } from './EditorPanels'
 import { Button } from './ui/Button'
 import { ChipTrack } from './ui/Chip'
@@ -25,23 +28,14 @@ interface CandidateTake {
 type DetailPreset = { id: string; label: string; short: string; strokes: number | null; defaultSource: string }
 type PopId = 'detail' | 'ink' | 'pen' | 'bg' | 'paper' | 'download'
 
-const WET_DOODLE_PENS = [
-  { name: 'Teal, red sheen', color: '#00aabf' },
-  { name: 'Flex nib, iron gall', color: '#2b2a33' },
-  { name: 'Broad stub, burgundy', color: '#7c1233' },
-  { name: 'Royal blue', color: '#1d429c' },
-  { name: 'Blue-black', color: '#1c2536' },
-  { name: 'Violet, gold shimmer', color: '#4b2a86' },
-  { name: 'Gel, white', color: '#f6f5f0' },
-] as const
-
 const WET_DOODLE_PAPERS = ['Cream office', 'Smooth notebook', 'Antique laid', 'Washi', 'Navy'] as const
 
 const DETAIL_PRESETS: DetailPreset[] = [
   { id: 'icons', label: 'Clean Icon (12 strokes)', short: 'Clean Icon', strokes: 12, defaultSource: 'icons' },
+  { id: 'sketch', label: 'Hand Sketch (16 strokes)', short: 'Sketch', strokes: 16, defaultSource: 'tuberlin' },
   { id: 'auto', label: 'Balanced (Auto)', short: 'Auto', strokes: null, defaultSource: '' },
   { id: 'simple', label: 'Minimal (8 strokes)', short: 'Minimal', strokes: 8, defaultSource: 'seva' },
-  { id: 'detailed', label: 'Detailed (24 strokes)', short: 'Detailed', strokes: 24, defaultSource: 'tuberlin' },
+  { id: 'detailed', label: 'Detailed (18 strokes)', short: 'Detailed', strokes: 18, defaultSource: 'tuberlin' },
 ]
 
 const QUICK_PICKS = [
@@ -116,8 +110,10 @@ export function DoodleStudio() {
   const [penType, setPenType] = useState<PenType>('gel')
   const [strokeWidth, setStrokeWidth] = useState(2.2)
   const [bgMode, setBgMode] = useState<'checker' | 'white' | 'cream'>('checker')
+  const [polishLines, setPolishLines] = useState(true)
   const [wetInkMode, setWetInkMode] = useState(false)
-  const [wetPenPreset, setWetPenPreset] = useState<string>('Teal, red sheen')
+  const [wetNibId, setWetNibId] = useState<string>('fountain-medium')
+  const [wetSpecialInkId, setWetSpecialInkId] = useState<string | null>('red-sheen')
   const [wetPaperPreset, setWetPaperPreset] = useState<string>('Cream office')
   const [wetInkColor, setWetInkColor] = useState('#00aabf')
   const [wetQuality, setWetQuality] = useState<WetQuality>(() => detectDefaultWetQuality())
@@ -125,13 +121,37 @@ export function DoodleStudio() {
   const [selectedIdx, setSelectedIdx] = useState(0)
   const [busy, setBusy] = useState(false)
   const [copiedSvg, setCopiedSvg] = useState(false)
+  const [zoom, setZoom] = useState(1)
+  const [ctxMenu, setCtxMenu] = useState<{ x: number; y: number; tileIdx: number | null } | null>(null)
   const [revealFrac, setRevealFrac] = useState(1)
   const animRafRef = useRef<number>(0)
+  const promptInputRef = useRef<HTMLInputElement>(null)
+  const clickTimerRef = useRef<number | null>(null)
   const colorInputRef = useRef<HTMLInputElement>(null)
   const moreRef = useRef<HTMLDivElement>(null)
   const wetRef = useRef<WetInkDoodleHandle | null>(null)
 
   useEffect(() => penEngine.subscribe(setEngine), [])
+
+  useEffect(() => {
+    if (!ctxMenu) return
+    const close = () => setCtxMenu(null)
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setCtxMenu(null)
+    }
+    window.addEventListener('mousedown', close)
+    window.addEventListener('keydown', onKey)
+    return () => {
+      window.removeEventListener('mousedown', close)
+      window.removeEventListener('keydown', onKey)
+    }
+  }, [ctxMenu])
+
+  useEffect(() => {
+    return () => {
+      if (clickTimerRef.current !== null) clearTimeout(clickTimerRef.current)
+    }
+  }, [])
 
   useEffect(() => {
     if (!moreOpen) return
@@ -147,22 +167,21 @@ export function DoodleStudio() {
     if (!clean) return
     const preset = DETAIL_PRESETS.find((d) => d.id === nextDetailId) ?? DETAIL_PRESETS[0]
     setActivePrompt(clean)
+    setSelectedIdx(0)
     setBusy(true)
     setCandidates([
       { seed: nextSeed, points: null },
       { seed: nextSeed + 1, points: null },
-      { seed: nextSeed + 2, points: null },
-      { seed: nextSeed + 3, points: null },
     ])
     penEngine.enqueueDraw({
       blockId: 'doodle-studio-main',
       prompt: clean,
       source: preset.defaultSource,
-      guidance: 2.2,
+      guidance: 2.0,
       ink: 0.72,
       strokes: preset.strokes,
       seed: nextSeed,
-      count: 4,
+      count: 2,
       onFrame: (k, frameSeed, points) => {
         setCandidates((prev) => {
           const next = [...prev]
@@ -178,13 +197,51 @@ export function DoodleStudio() {
     })
   }, [])
 
+  const handleAddMoreTakes = useCallback(() => {
+    if (busy || !activePrompt.trim() || candidates.length >= 4) return
+    const offset = candidates.length
+    const preset = DETAIL_PRESETS.find((d) => d.id === detailId) ?? DETAIL_PRESETS[0]
+    const extraSeed = seed + offset * 17 + 11
+    setBusy(true)
+    setCandidates((prev) => [
+      ...prev,
+      { seed: extraSeed, points: null },
+      { seed: extraSeed + 1, points: null },
+    ])
+    penEngine.enqueueDraw({
+      blockId: 'doodle-studio-main',
+      prompt: activePrompt.trim(),
+      source: preset.defaultSource,
+      guidance: 2.0,
+      ink: 0.72,
+      strokes: preset.strokes,
+      seed: extraSeed,
+      count: 2,
+      onFrame: (k, frameSeed, points) => {
+        setCandidates((prev) => {
+          const next = [...prev]
+          next[offset + k] = { seed: frameSeed, points }
+          return next
+        })
+      },
+      onDone: () => setBusy(false),
+      onError: (msg) => {
+        setBusy(false)
+        toast(msg || 'Could not generate more takes', 'error')
+      },
+    })
+  }, [activePrompt, busy, candidates.length, detailId, seed])
+
   useEffect(() => {
     runGeneration('a coffee cup', 42, 'icons')
     return () => penEngine.cancelBlockJobs('doodle-studio-main')
   }, [runGeneration])
 
   const selected = candidates[selectedIdx] ?? null
-  const layout = useMemo(() => layoutDrawingBlock(selected?.points ?? null, CANVAS_SIZE, CANVAS_SIZE), [selected?.points])
+  const layout = useMemo(
+    () => layoutDrawingBlock(selected?.points ?? null, CANVAS_SIZE, CANVAS_SIZE, polishLines),
+    [selected?.points, polishLines]
+  )
 
   const replayPreview = useCallback(() => {
     cancelAnimationFrame(animRafRef.current)
@@ -220,9 +277,15 @@ export function DoodleStudio() {
     [activePrompt]
   )
 
-  const handleCopySvg = async () => {
-    if (!layout.strokes.length) return
-    const svgText = buildStandaloneSvg(layout.strokes, inkColor, penType, strokeWidth, true)
+  const getStrokesForTake = (idx?: number | null) => {
+    if (idx == null) return layout.strokes
+    return layoutDrawingBlock(candidates[idx]?.points ?? null, CANVAS_SIZE, CANVAS_SIZE, polishLines).strokes
+  }
+
+  const handleCopySvg = async (takeIdx?: number | null) => {
+    const targetStrokes = getStrokesForTake(takeIdx)
+    if (!targetStrokes.length) return
+    const svgText = buildStandaloneSvg(targetStrokes, inkColor, penType, strokeWidth, true)
     try {
       await navigator.clipboard.writeText(svgText)
       setCopiedSvg(true)
@@ -233,16 +296,16 @@ export function DoodleStudio() {
     }
   }
 
-  const handleDownloadSvg = () => {
-    if (!layout.strokes.length) return
-    const svgText = buildStandaloneSvg(layout.strokes, inkColor, penType, strokeWidth, true)
+  const handleDownloadSvg = (takeIdx?: number | null) => {
+    const targetStrokes = getStrokesForTake(takeIdx)
+    if (!targetStrokes.length) return
+    const svgText = buildStandaloneSvg(targetStrokes, inkColor, penType, strokeWidth, true)
     downloadBlob(new Blob([svgText], { type: 'image/svg+xml;charset=utf-8' }), `${slug}-single-line.svg`)
     toast('Downloaded single-line SVG')
   }
 
-  const handleDownloadPng = async () => {
-    if (!layout.strokes.length) return
-    const svgText = buildStandaloneSvg(layout.strokes, inkColor, penType, strokeWidth * 2.2, false)
+  const rasterizeSvgCanvas = async (targetStrokes: Array<Array<[number, number]>>) => {
+    const svgText = buildStandaloneSvg(targetStrokes, inkColor, penType, strokeWidth * 2.2, false)
     const blob = new Blob([svgText], { type: 'image/svg+xml;charset=utf-8' })
     const url = URL.createObjectURL(blob)
     try {
@@ -257,14 +320,33 @@ export function DoodleStudio() {
       out.height = 1600
       const ctx = out.getContext('2d')!
       ctx.drawImage(img, 0, 0, 1600, 1600)
-      const pngBlob = await new Promise<Blob>((resolve, reject) =>
-        out.toBlob((b) => (b ? resolve(b) : reject(new Error('PNG encode failed'))), 'image/png')
-      )
-      downloadBlob(pngBlob, `${slug}.png`)
-      toast('Downloaded transparent PNG (1600×1600)')
+      return out
     } finally {
       URL.revokeObjectURL(url)
     }
+  }
+
+  const handleDownloadPng = async (takeIdx?: number | null) => {
+    const targetStrokes = getStrokesForTake(takeIdx)
+    if (!targetStrokes.length) return
+    const out = await rasterizeSvgCanvas(targetStrokes)
+    const pngBlob = await new Promise<Blob>((resolve, reject) =>
+      out.toBlob((b) => (b ? resolve(b) : reject(new Error('PNG encode failed'))), 'image/png')
+    )
+    downloadBlob(pngBlob, `${slug}.png`)
+    toast('Downloaded transparent PNG (1600×1600)')
+  }
+
+  const handleCopyPng = async (takeIdx?: number | null) => {
+    if (wetInkMode && takeIdx == null) {
+      wetRef.current?.copyPng(true, slug)
+      return
+    }
+    const targetStrokes = getStrokesForTake(takeIdx)
+    if (!targetStrokes.length) return
+    const out = await rasterizeSvgCanvas(targetStrokes)
+    const res = await copyCanvasPngToClipboard(out, `${slug}.png`)
+    toast(res === 'clipboard' ? 'Copied transparent PNG to clipboard' : 'Downloaded transparent PNG (1600×1600)')
   }
 
   const sendToNotebookHref = useMemo(() => {
@@ -303,6 +385,8 @@ export function DoodleStudio() {
     else setInkColor(color)
   }
 
+  const wetNibObj = WET_NIB_PRESETS.find((n) => n.id === wetNibId) ?? WET_NIB_PRESETS[0]
+  const wetSpecialObj = wetSpecialInkId ? WET_SPECIAL_INKS.find((s) => s.id === wetSpecialInkId) ?? null : null
   const detailObj = DETAIL_PRESETS.find((d) => d.id === detailId) ?? DETAIL_PRESETS[0]
   const bgObj = BG_MODES.find((b) => b.id === bgMode) ?? BG_MODES[0]
   const strokeFill = `${((strokeWidth - 1.0) / 3.5) * 100}%`
@@ -315,8 +399,8 @@ export function DoodleStudio() {
             Turn short prompts into <span className="ed-hero-hand">hand-drawn</span> doodles
           </h1>
           <p className="ed-hero-lede">
-            Sketch 4 clean single-line options from any idea. Copy SVG straight into Figma, export Cricut-ready paths,
-            or add directly to a handwritten letter.
+            Turn short prompts into clean single-line doodles. Copy SVGs into Figma, export Cricut-ready paths, or
+            drop sketches straight into a handwritten page.
           </p>
         </section>
 
@@ -336,7 +420,9 @@ export function DoodleStudio() {
                   size={Math.max(10, Math.min(30, activePrompt.length + 1))}
                 />
               </div>
-              <span className="ed-doc-meta">4 takes · {layout.strokes.length} strokes</span>
+              <span className="ed-doc-meta">
+                {candidates.length} {candidates.length === 1 ? 'take' : 'takes'} · {layout.strokes.length} strokes
+              </span>
             </div>
 
             <div className="ed-top-actions" role="group" aria-label="Doodle actions">
@@ -348,7 +434,7 @@ export function DoodleStudio() {
                   Dry now
                 </Button>
               )}
-              <Button tone="ghost" className="ed-top-secondary" disabled={!layout.strokes.length} onClick={handleCopySvg}>
+              <Button tone="ghost" className="ed-top-secondary" disabled={!layout.strokes.length} onClick={() => void handleCopySvg()}>
                 {copiedSvg ? 'Copied' : 'Copy SVG'}
               </Button>
               <a className="ui-btn ed-top-secondary" data-tone="ghost" data-size="md" href={sendToNotebookHref} style={{ textDecoration: 'none' }}>
@@ -428,6 +514,19 @@ export function DoodleStudio() {
                       <span className="tool-dl-sub">Clean sticker for slides &amp; notes</span>
                     </button>
                   )}
+                  <button
+                    type="button"
+                    className="tool-dl-item"
+                    onClick={() => {
+                      setOpenPop(null)
+                      void handleCopyPng()
+                    }}
+                  >
+                    <span className="tool-dl-title">
+                      <Copy size={14} /> Copy Transparent PNG
+                    </span>
+                    <span className="tool-dl-sub">Paste directly into Figma, Docs, or slides</span>
+                  </button>
                   <button
                     type="button"
                     className="tool-dl-item"
@@ -533,6 +632,7 @@ export function DoodleStudio() {
                   }}
                 >
                   <input
+                    ref={promptInputRef}
                     type="text"
                     aria-label="What to draw"
                     value={prompt}
@@ -564,24 +664,35 @@ export function DoodleStudio() {
               <div className="ed-elem-panel">
                 <div className="tool-left-stack">
                   <div className="tool-left-section-label">
-                    <span>Pick 1 of 4 takes</span>
-                    <button
-                      type="button"
-                      className="ri-text-btn"
-                      onClick={() => {
-                        const nextSeed = Math.floor(Math.random() * 10000)
-                        setSeed(nextSeed)
-                        runGeneration(activePrompt, nextSeed, detailId)
-                      }}
-                    >
-                      <RotateCw size={12} /> Redraw
-                    </button>
+                    <span>Pick 1 of {Math.max(2, candidates.length)} takes</span>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+                      {candidates.length < 4 && (
+                        <button
+                          type="button"
+                          className="ri-text-btn"
+                          disabled={busy}
+                          onClick={handleAddMoreTakes}
+                        >
+                          + 2 more
+                        </button>
+                      )}
+                      <button
+                        type="button"
+                        className="ri-text-btn"
+                        onClick={() => {
+                          const nextSeed = Math.floor(Math.random() * 10000)
+                          setSeed(nextSeed)
+                          runGeneration(activePrompt, nextSeed, detailId)
+                        }}
+                      >
+                        <RotateCw size={12} /> Redraw
+                      </button>
+                    </div>
                   </div>
 
-                  <div className="ri-tiles" role="radiogroup" aria-label="Pick one of 4 drawings">
-                    {[0, 1, 2, 3].map((idx) => {
-                      const take = candidates[idx]
-                      const thumbLayout = layoutDrawingBlock(take?.points ?? null, 120, 120)
+                  <div className="ri-tiles" role="radiogroup" aria-label={`Pick one of ${Math.max(2, candidates.length)} drawings`}>
+                    {candidates.map((take, idx) => {
+                      const thumbLayout = layoutDrawingBlock(take?.points ?? null, 120, 120, polishLines)
                       const isSel = selectedIdx === idx
                       return (
                         <button
@@ -592,6 +703,16 @@ export function DoodleStudio() {
                           aria-pressed={isSel}
                           aria-label={`Variation ${idx + 1}`}
                           onClick={() => setSelectedIdx(idx)}
+                          onContextMenu={(e) => {
+                            e.preventDefault()
+                            e.stopPropagation()
+                            setSelectedIdx(idx)
+                            setCtxMenu({
+                              tileIdx: idx,
+                              x: Math.min(e.clientX, window.innerWidth - 230),
+                              y: Math.min(e.clientY, window.innerHeight - 280),
+                            })
+                          }}
                         >
                           <span className="ri-tile-num">{idx + 1}</span>
                           {thumbLayout.strokes.length ? (
@@ -648,6 +769,21 @@ export function DoodleStudio() {
                 <button
                   type="button"
                   className="ed-pill wet-toggle-pill"
+                  aria-pressed={polishLines}
+                  title="Trim tiny hooks, smooth jitter, and close circular loops cleanly"
+                  onClick={() => {
+                    setOpenPop(null)
+                    setPolishLines((v) => !v)
+                  }}
+                >
+                  <Wand2 size={13} aria-hidden="true" />
+                  <span>Polish</span>
+                  <span className="wet-toggle-state">{polishLines ? 'On' : 'Off'}</span>
+                </button>
+
+                <button
+                  type="button"
+                  className="ed-pill wet-toggle-pill"
                   aria-pressed={wetInkMode}
                   title="Toggle live liquid fountain-pen ink and paper grain"
                   onClick={() => {
@@ -693,8 +829,12 @@ export function DoodleStudio() {
                   trigger={pill(
                     'Ink',
                     <>
-                      <span className="ed-pill-dot" style={{ background: displayedInkColor }} aria-hidden="true" />
-                      {inkName(displayedInkColor)}
+                      <span
+                        className="ed-pill-dot"
+                        style={{ background: wetInkMode && wetSpecialObj ? wetSpecialObj.swatch : displayedInkColor }}
+                        aria-hidden="true"
+                      />
+                      {wetInkMode && wetSpecialObj ? wetSpecialObj.label : inkName(displayedInkColor)}
                     </>
                   )}
                   className="ed-popover"
@@ -708,8 +848,11 @@ export function DoodleStudio() {
                           label={p.name}
                           ink={p.id}
                           color={p.color}
-                          selected={displayedInkColor.toLowerCase() === p.color.toLowerCase()}
-                          onClick={() => setDisplayedInkColor(p.color)}
+                          selected={(!wetInkMode || wetSpecialInkId === null) && displayedInkColor.toLowerCase() === p.color.toLowerCase()}
+                          onClick={() => {
+                            setDisplayedInkColor(p.color)
+                            if (wetInkMode) setWetSpecialInkId(null)
+                          }}
                         />
                       ))}
                       <Swatch custom label="Custom color" onClick={() => colorInputRef.current?.click()} />
@@ -723,20 +866,42 @@ export function DoodleStudio() {
                         onChange={(e) => setDisplayedInkColor(e.target.value)}
                       />
                     </div>
+                    {wetInkMode && (
+                      <>
+                        <div className="tool-ink-section-label">Special wet finishes</div>
+                        <div className="tool-pop-list">
+                          {WET_SPECIAL_INKS.map((sp) => {
+                            const active = wetSpecialInkId === sp.id
+                            return (
+                              <button
+                                key={sp.id}
+                                type="button"
+                                className="tool-pop-item"
+                                aria-pressed={active}
+                                onClick={() => setWetSpecialInkId(active ? null : sp.id)}
+                              >
+                                <span className="tool-pop-dot" style={{ background: sp.swatch }} aria-hidden="true" />
+                                <span>{sp.label}</span>
+                              </button>
+                            )
+                          })}
+                        </div>
+                      </>
+                    )}
                   </Panel.Section>
                 </Popover>
 
                 {wetInkMode ? (
                   <>
                     <Popover
-                      label="Wet ink pen"
+                      label="Wet ink nib"
                       triggerClassName="ed-pill"
                       trigger={
                         <>
                           <span className="ed-pill-label">Pen</span>
                           <span className="ed-pill-value" style={{ minWidth: 0 }}>
                             <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', maxWidth: 132, display: 'inline-block' }}>
-                              {wetPenPreset}
+                              {wetNibObj.label}
                             </span>
                           </span>
                           <ChevronDown size={14} className="ed-pill-chevron" aria-hidden="true" style={{ flexShrink: 0 }} />
@@ -745,24 +910,18 @@ export function DoodleStudio() {
                       className="ed-popover"
                       {...pillProps('pen')}
                     >
-                      <Panel.Section title="Liquid pen preset">
+                      <Panel.Section title="Nib hardware">
                         <div className="tool-pop-list">
-                          {WET_DOODLE_PENS.map((p) => (
+                          {WET_NIB_PRESETS.map((n) => (
                             <button
-                              key={p.name}
+                              key={n.id}
                               type="button"
                               className="tool-pop-item"
-                              aria-pressed={wetPenPreset === p.name}
-                              onClick={() => {
-                                setWetPenPreset(p.name)
-                                setWetInkColor(p.color)
-                                if (p.name === 'Gel, white' && wetPaperPreset !== 'Navy') {
-                                  setWetPaperPreset('Navy')
-                                }
-                              }}
+                              aria-pressed={wetNibId === n.id}
+                              onClick={() => setWetNibId(n.id)}
                             >
-                              <span className="tool-pop-dot" style={{ background: p.color }} aria-hidden="true" />
-                              <span>{p.name}</span>
+                              <WetNibPreview nibId={n.id} color={wetInkColor} />
+                              <span>{n.label}</span>
                             </button>
                           ))}
                         </div>
@@ -866,36 +1025,234 @@ export function DoodleStudio() {
               </div>
 
               <div className="tool-ed-stage">
-                {wetInkMode && layout.strokes.length ? (
-                  <div className="doodle-main-card doodle-wet-card">
-                    <Suspense fallback={<p className="tool-left-note">Loading wet-ink physics…</p>}>
-                      <WetInkDoodleCanvas
-                        ref={wetRef}
-                        strokes={layout.strokes}
-                        canvasSize={CANVAS_SIZE}
-                        seed={selected?.seed ?? seed}
-                        penPreset={wetPenPreset}
-                        paperPreset={wetPaperPreset}
-                        inkColor={wetInkColor}
-                        qualityLevel={wetQuality}
-                      />
-                    </Suspense>
-                  </div>
-                ) : (
-                  <div className={`doodle-main-card bg-${bgMode}`}>
-                    {layout.strokes.length ? (
-                      <svg viewBox={`0 0 ${CANVAS_SIZE} ${CANVAS_SIZE}`} width="100%" height="100%" aria-label={`Sketch of ${activePrompt}`}>
-                        <g {...groupAttrs}>
-                          {shown.paths.map((d, idx) => (
-                            <path key={idx} d={d} />
-                          ))}
-                        </g>
-                        {shown.penTip && <circle cx={shown.penTip[0]} cy={shown.penTip[1]} r={4.5} fill="#F25C05" />}
-                      </svg>
+                <div className="tool-stage-scroll">
+                  {wetInkMode && layout.strokes.length ? (
+                    <div
+                      className="doodle-main-card doodle-wet-card"
+                      style={{
+                        cursor: 'pointer',
+                        ...(zoom === 1
+                          ? {}
+                          : { width: `${Math.round(520 * zoom)}px`, maxWidth: 'none', flexShrink: 0 }),
+                      }}
+                      onClick={() => {
+                        if (clickTimerRef.current !== null) clearTimeout(clickTimerRef.current)
+                        clickTimerRef.current = window.setTimeout(() => {
+                          clickTimerRef.current = null
+                          replayCurrent()
+                        }, 200)
+                      }}
+                      onDoubleClick={() => {
+                        if (clickTimerRef.current !== null) {
+                          clearTimeout(clickTimerRef.current)
+                          clickTimerRef.current = null
+                        }
+                        setTab('text')
+                        requestAnimationFrame(() => promptInputRef.current?.focus())
+                      }}
+                      onContextMenu={(e) => {
+                        e.preventDefault()
+                        setCtxMenu({
+                          tileIdx: null,
+                          x: Math.min(e.clientX, window.innerWidth - 230),
+                          y: Math.min(e.clientY, window.innerHeight - 290),
+                        })
+                      }}
+                    >
+                      <Suspense fallback={<p className="tool-left-note">Loading wet-ink physics…</p>}>
+                        <WetInkDoodleCanvas
+                          ref={wetRef}
+                          strokes={layout.strokes}
+                          canvasSize={CANVAS_SIZE}
+                          seed={selected?.seed ?? seed}
+                          penPreset={wetNibId}
+                          paperPreset={wetPaperPreset}
+                          inkColor={wetInkColor}
+                          specialInkId={wetSpecialInkId}
+                          qualityLevel={wetQuality}
+                        />
+                      </Suspense>
+                    </div>
+                  ) : (
+                    <div
+                      className={`doodle-main-card bg-${bgMode}`}
+                      style={{
+                        cursor: layout.strokes.length ? 'pointer' : undefined,
+                        ...(zoom === 1
+                          ? {}
+                          : { width: `${Math.round(520 * zoom)}px`, maxWidth: 'none', flexShrink: 0 }),
+                      }}
+                      onClick={() => {
+                        if (!layout.strokes.length) return
+                        if (clickTimerRef.current !== null) clearTimeout(clickTimerRef.current)
+                        clickTimerRef.current = window.setTimeout(() => {
+                          clickTimerRef.current = null
+                          replayCurrent()
+                        }, 200)
+                      }}
+                      onDoubleClick={() => {
+                        if (clickTimerRef.current !== null) {
+                          clearTimeout(clickTimerRef.current)
+                          clickTimerRef.current = null
+                        }
+                        setTab('text')
+                        requestAnimationFrame(() => promptInputRef.current?.focus())
+                      }}
+                      onContextMenu={(e) => {
+                        e.preventDefault()
+                        setCtxMenu({
+                          tileIdx: null,
+                          x: Math.min(e.clientX, window.innerWidth - 230),
+                          y: Math.min(e.clientY, window.innerHeight - 290),
+                        })
+                      }}
+                    >
+                      {layout.strokes.length ? (
+                        <svg viewBox={`0 0 ${CANVAS_SIZE} ${CANVAS_SIZE}`} width="100%" height="100%" aria-label={`Sketch of ${activePrompt}`}>
+                          <g {...groupAttrs}>
+                            {shown.paths.map((d, idx) => (
+                              <path key={idx} d={d} />
+                            ))}
+                          </g>
+                          {shown.penTip && <circle cx={shown.penTip[0]} cy={shown.penTip[1]} r={4.5} fill="#F25C05" />}
+                        </svg>
+                      ) : (
+                        <p className="tool-left-note">
+                          {engine.draw.status === 'loading' || busy ? 'Drawing 4 sketch takes…' : 'Enter a prompt on the left.'}
+                        </p>
+                      )}
+                    </div>
+                  )}
+                </div>
+
+                <SheetZoom zoom={zoom} onChange={setZoom} />
+
+                {ctxMenu && (
+                  <div
+                    className="sheet-ctx-menu"
+                    style={{ left: ctxMenu.x, top: ctxMenu.y }}
+                    onMouseDown={(e) => e.stopPropagation()}
+                    role="menu"
+                  >
+                    <button
+                      type="button"
+                      className="sheet-ctx-item"
+                      role="menuitem"
+                      disabled={!getStrokesForTake(ctxMenu.tileIdx).length}
+                      onClick={() => {
+                        const target = ctxMenu.tileIdx
+                        setCtxMenu(null)
+                        if (target != null) setSelectedIdx(target)
+                        requestAnimationFrame(() => replayCurrent())
+                      }}
+                    >
+                      <span>{ctxMenu.tileIdx != null ? `Preview take #${ctxMenu.tileIdx + 1}` : 'Replay strokes'}</span>
+                    </button>
+                    {wetInkMode && ctxMenu.tileIdx == null && (
+                      <button
+                        type="button"
+                        className="sheet-ctx-item"
+                        role="menuitem"
+                        onClick={() => {
+                          setCtxMenu(null)
+                          wetRef.current?.dryNow()
+                        }}
+                      >
+                        <span>Dry ink instantly</span>
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      className="sheet-ctx-item"
+                      role="menuitem"
+                      onClick={() => {
+                        setCtxMenu(null)
+                        const nextSeed = Math.floor(Math.random() * 10000)
+                        setSeed(nextSeed)
+                        runGeneration(activePrompt, nextSeed, detailId)
+                      }}
+                    >
+                      <span>Redraw takes</span>
+                    </button>
+                    <button
+                      type="button"
+                      className="sheet-ctx-item"
+                      role="menuitem"
+                      onClick={() => {
+                        setCtxMenu(null)
+                        setTab('text')
+                        requestAnimationFrame(() => promptInputRef.current?.focus())
+                      }}
+                    >
+                      <span>Edit prompt</span>
+                    </button>
+                    <div className="sheet-ctx-sep" />
+                    <button
+                      type="button"
+                      className="sheet-ctx-item"
+                      role="menuitem"
+                      disabled={!getStrokesForTake(ctxMenu.tileIdx).length}
+                      onClick={() => {
+                        const target = ctxMenu.tileIdx
+                        setCtxMenu(null)
+                        void handleCopySvg(target)
+                      }}
+                    >
+                      <span>Copy Single-Line SVG</span>
+                    </button>
+                    <button
+                      type="button"
+                      className="sheet-ctx-item"
+                      role="menuitem"
+                      disabled={!getStrokesForTake(ctxMenu.tileIdx).length}
+                      onClick={() => {
+                        const target = ctxMenu.tileIdx
+                        setCtxMenu(null)
+                        void handleCopyPng(target)
+                      }}
+                    >
+                      <span>Copy Transparent PNG</span>
+                    </button>
+                    <button
+                      type="button"
+                      className="sheet-ctx-item"
+                      role="menuitem"
+                      disabled={!getStrokesForTake(ctxMenu.tileIdx).length}
+                      onClick={() => {
+                        const target = ctxMenu.tileIdx
+                        setCtxMenu(null)
+                        handleDownloadSvg(target)
+                      }}
+                    >
+                      <span>Download Single-Line SVG</span>
+                    </button>
+                    {wetInkMode && ctxMenu.tileIdx == null ? (
+                      <button
+                        type="button"
+                        className="sheet-ctx-item"
+                        role="menuitem"
+                        disabled={!layout.strokes.length}
+                        onClick={() => {
+                          setCtxMenu(null)
+                          wetRef.current?.exportPng(true, slug)
+                        }}
+                      >
+                        <span>Download Wet-Ink PNG</span>
+                      </button>
                     ) : (
-                      <p className="tool-left-note">
-                        {engine.draw.status === 'loading' || busy ? 'Drawing 4 sketch takes…' : 'Enter a prompt on the left.'}
-                      </p>
+                      <button
+                        type="button"
+                        className="sheet-ctx-item"
+                        role="menuitem"
+                        disabled={!getStrokesForTake(ctxMenu.tileIdx).length}
+                        onClick={() => {
+                          const target = ctxMenu.tileIdx
+                          setCtxMenu(null)
+                          void handleDownloadPng(target)
+                        }}
+                      >
+                        <span>Download Transparent PNG</span>
+                      </button>
                     )}
                   </div>
                 )}

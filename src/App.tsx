@@ -89,7 +89,7 @@ const newSeed = () => Math.floor(Math.random() * 10000)
 const isPhone = () => window.matchMedia('(max-width: 767px)').matches
 const DEFAULT_SEO_TITLE = 'Text to Handwriting Converter | Free Online | tackii'
 const CURSIVE_SEO_TITLE = 'Cursive Handwriting Generator | Free Online | tackii'
-const DEFAULT_HAND: HandStyle = { writer: 'sam', scale: 62, temperature: 0.15 }
+const DEFAULT_HAND: HandStyle = { writer: 'y1i73', scale: 62, temperature: 0.15 }
 const CURSIVE_HAND: HandStyle = { writer: 'sam', scale: 64, temperature: 0.2 }
 const CURSIVE_WRITER_IDS = ['sam', '1xbo4', 's864n', 'gvrbu', '54psw']
 const DEFAULT_STROKE = 1.55
@@ -180,11 +180,7 @@ interface HistorySnapshot {
   customTitle: string | null
 }
 
-/** "Letter to Clara" from a "Dear Clara," greeting. */
-function letterTitle(text: string): string {
-  const m = /^(?:dear(?:est)?|my dear(?:est)?|hi|hello|hey|to)\s+([^,\n]{1,30}),?\s*$/im.exec(text.split(/\n\s*\n/).slice(0, 2).join('\n'))
-  return m ? `Letter to ${m[1].trim()}` : text.trim() ? 'Your letter' : 'New letter'
-}
+const DEFAULT_DOC_TITLE = 'Untitled'
 
 function slugTitle(title: string): string {
   const clean = title.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '')
@@ -1316,18 +1312,16 @@ function App({ preset = 'default' }: { preset?: 'default' | 'cursive' } = {}) {
   }
 
   const wordCount = countWords(text)
-  const docTitle = customTitle !== null ? customTitle : letterTitle(text)
+  const docTitle = customTitle !== null ? customTitle : DEFAULT_DOC_TITLE
   const base = slugTitle(docTitle)
   const pageSuffix = (k: number) => (pageCount > 1 ? `-p${k + 1}` : '')
   const allPages = Array.from({ length: pageCount }, (_, k) => k)
   const scope = (opts?: DownloadOptions) => (opts?.pages === 'current' ? [page] : allPages)
 
   useEffect(() => {
-    const sample = isCursive ? CURSIVE_SAMPLE : SAMPLE_LETTER
-    const isDefaultSample = customTitle === null && text === sample
     const seoTitle = isCursive ? CURSIVE_SEO_TITLE : DEFAULT_SEO_TITLE
-    document.title = isDefaultSample || !docTitle ? seoTitle : `${docTitle} | tackii`
-  }, [customTitle, docTitle, text, isCursive])
+    document.title = customTitle === null || !docTitle ? seoTitle : `${docTitle} | tackii`
+  }, [customTitle, docTitle, isCursive])
 
   const handleExportPng = (opts?: DownloadOptions) => {
     const list = scope(opts)
@@ -1509,7 +1503,7 @@ function App({ preset = 'default' }: { preset?: 'default' | 'cursive' } = {}) {
           <h1 id="ed-hero-title" className="ed-hero-title">
             {isCursive ? (
               <>
-                Cursive generator: turn typed text into <span className="ed-hero-hand">flowing cursive</span>
+                Cursive generator: turn typed text into <span className="ed-hero-hand">cursive</span>
               </>
             ) : (
               <>
@@ -1519,8 +1513,8 @@ function App({ preset = 'default' }: { preset?: 'default' | 'cursive' } = {}) {
           </h1>
           <p className="ed-hero-lede">
             {isCursive
-              ? 'Write connected cursive letters, cards, and notes stroke by stroke. Choose flowing script hands, fountain or gel nibs, and export PNG, PDF, or single-line SVG free in your browser.'
-              : 'Write notes, cards, or letters on the left, and add pen doodles or images on the same page. Free, no account, runs in your browser.'}
+              ? 'Write connected cursive letters, cards, and notes stroke by stroke. Choose flowing script hands, fountain or gel nibs, and export PNG, PDF, or single-line SVG.'
+              : 'Write notes, cards, or letters on the left, and add pen doodles or images on the same page.'}
           </p>
         </section>
 

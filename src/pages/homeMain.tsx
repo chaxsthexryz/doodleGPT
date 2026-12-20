@@ -3,6 +3,7 @@
  */
 import { createRoot } from 'react-dom/client'
 import { CookieBanner, initConsent } from '../components/CookieBanner'
+import { HeroMacShowcase } from '../components/HeroMacShowcase'
 import { enableMotion, observeReveal, splitWords } from '../components/site/motion'
 import '../styles/tokens.css'
 import '../styles/ui.css'
@@ -15,6 +16,11 @@ if (enableMotion()) {
   document.querySelectorAll<HTMLElement>('.pg-hero .pg-title').forEach(splitWords)
   document.querySelectorAll<HTMLElement>('.pg-hero :is(.pg-lede, .pg-updated)').forEach((el) => (el.dataset.reveal = 'line'))
   observeReveal(document)
+}
+
+const macHost = document.getElementById('hero-mac-window')
+if (macHost) {
+  createRoot(macHost).render(<HeroMacShowcase />)
 }
 
 const cookieHost = document.createElement('div')

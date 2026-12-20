@@ -6,29 +6,6 @@ import { SiteFooter } from './site/SiteFooter'
 
 /* Below-the-editor Guide & FAQ (Doop P-06), followed by the site footer. */
 
-const STEP_ICONS = {
-  type: <path d="M4 7V5h16v2M9 19h6M12 5v14" />,
-  spark: (
-    <>
-      <path d="M12 3l1.8 4.7L18.5 9.5l-4.7 1.8L12 16l-1.8-4.7L5.5 9.5l4.7-1.8Z" />
-      <path d="M19 15l.8 2.2L22 18l-2.2.8L19 21l-.8-2.2L16 18l2.2-.8Z" />
-    </>
-  ),
-  download: (
-    <>
-      <path d="M12 4v11" />
-      <path d="m7 10 5 5 5-5" />
-      <path d="M5 20h14" />
-    </>
-  ),
-}
-
-const STEPS = [
-  { icon: STEP_ICONS.type, title: 'Type or import your text', text: 'Write or upload a .txt/.docx document, then pick a handwriting style, ink, pen, and paper.' },
-  { icon: STEP_ICONS.spark, title: 'Add doodles or images', text: 'Generate pen doodles or upload images and drag them anywhere on your handwritten page.' },
-  { icon: STEP_ICONS.download, title: 'Download, print or share', text: 'Export print-ready PNG, PDF, or single-line SVG, or send a link that replays your letter.' },
-]
-
 const FAQ: { q: string; a: string; link?: { text: string; href: string } }[] = [
   {
     q: 'How do I convert text to handwritten pages?',
@@ -118,28 +95,21 @@ function onFaqSummaryClick(e: MouseEvent<HTMLElement>) {
   }
 }
 
-const doodle = (stroke: string, children: ReactNode) => (
-  <svg width="44" height="44" viewBox="0 0 40 40" fill="none" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round" style={{ stroke }} aria-hidden="true">
-    {children}
-  </svg>
-)
-
 const USE_CASES: { title: string; text: string; formats: string; preview: ReactNode }[] = [
   {
     title: 'Birthday cards',
     text: 'A handwritten wish and a cake doodle, printed on card stock or sent as a link.',
     formats: 'PNG · PDF',
     preview: (
-      <div className="use-card-note" style={{ transform: 'rotate(-2deg)' }}>
-        <span style={{ fontSize: 24, color: 'var(--color-ink-red)' }}>Happy birthday!</span>
-        {doodle(
-          'var(--color-ink-orange)',
-          <>
-            <path d="M9 22h22v11H9Z" />
-            <path d="M9 26c3 2 5-2 7 0s5 2 7 0 5-2 8 0" />
-            <path d="M14 22v-4M20 22v-5M26 22v-4" />
-          </>
-        )}
+      <div className="use-card-art">
+        <img
+          src="/demo/showcase/tth-birthday.webp"
+          alt="Handwritten birthday wish with an ink birthday cake sketch on cream cotton stationery"
+          width={640}
+          height={400}
+          loading="lazy"
+          decoding="async"
+        />
       </div>
     ),
   },
@@ -148,16 +118,15 @@ const USE_CASES: { title: string; text: string; formats: string; preview: ReactN
     text: 'Thank a teacher, a host or a whole team without the hand cramp.',
     formats: 'PNG · Share link',
     preview: (
-      <div className="use-card-note" style={{ transform: 'rotate(1.5deg)' }}>
-        <span style={{ fontSize: 23, color: 'var(--color-ink-navy)' }}>Thank you, Ms. Lee</span>
-        {doodle(
-          'var(--color-ink-green)',
-          <>
-            <circle cx="20" cy="15" r="4" />
-            <path d="M20 11c0-4 6-4 4 0M24 15c4 0 4 6 0 4M20 19c0 4-6 4-4 0M16 15c-4 0-4-6 0-4" />
-            <path d="M20 19v14M20 27c-3-3-7-2-8 0 3 2 6 2 8 0Z" />
-          </>
-        )}
+      <div className="use-card-art">
+        <img
+          src="/demo/showcase/tth-thankyou.webp"
+          alt="Thank-you letter written in Clara cursive with a green flower sketch on warm parchment"
+          width={640}
+          height={400}
+          loading="lazy"
+          decoding="async"
+        />
       </div>
     ),
   },
@@ -166,9 +135,15 @@ const USE_CASES: { title: string; text: string; formats: string; preview: ReactN
     text: 'Export single-line SVG so your machine draws the letter with a real pen.',
     formats: 'Single-line SVG',
     preview: (
-      <div className="use-card-note use-card-note-plot">
-        <span style={{ fontSize: 26 }}>Welcome home</span>
-        <small>1 path · 0.4 mm pen</small>
+      <div className="use-card-art">
+        <img
+          src="/demo/showcase/tth-plotter.webp"
+          alt="Single-line cursive SVG layout with registration marks for Cricut and AxiDraw plotters"
+          width={640}
+          height={400}
+          loading="lazy"
+          decoding="async"
+        />
       </div>
     ),
   },
@@ -177,15 +152,15 @@ const USE_CASES: { title: string; text: string; formats: string; preview: ReactN
     text: 'Make tracing sheets and labeled drawings in neat, friendly handwriting.',
     formats: 'PDF · A4 / Letter',
     preview: (
-      <div className="use-card-note use-card-note-lined">
-        {doodle(
-          'var(--color-ink-red)',
-          <>
-            <path d="M20 14c-4-3-11-1-11 7 0 7 5 13 8 13 2 0 2-1 3-1s1 1 3 1c3 0 8-6 8-13 0-8-7-10-11-7Z" />
-            <path d="M20 14c0-3 1-5 3-6" />
-          </>
-        )}
-        <span>apple</span>
+      <div className="use-card-art">
+        <img
+          src="/demo/showcase/tth-notes.webp"
+          alt="Handwritten study notes and a red apple sketch on ruled notebook paper"
+          width={640}
+          height={400}
+          loading="lazy"
+          decoding="async"
+        />
       </div>
     ),
   },
@@ -199,7 +174,7 @@ export const GuideSection = memo(function GuideSection() {
 
   return (
     <>
-      <section ref={ref} id="guide" className="guide" aria-labelledby="guide-title">
+      <section ref={ref} id="guide" className="guide" aria-labelledby="guide-use-cases">
         <div className="guide-strip" aria-hidden="true">
           <span className="guide-strip-pill">
             Guide &amp; FAQ
@@ -207,33 +182,8 @@ export const GuideSection = memo(function GuideSection() {
           </span>
         </div>
 
-        <div className="guide-block">
-          <p className="pg-eyebrow">Guide</p>
-          <RevealTitle id="guide-title" text="Convert text to handwriting in about a minute" mark="handwriting" />
-          <p className="pg-section-lede" data-reveal="line">
-            tackii is a free text to handwritten converter that writes your words stroke by stroke with a real pen model,
-            plus matching doodles and uploaded images. Everything runs privately in your browser tab.
-          </p>
-          <ol className="step-grid">
-            {STEPS.map((s, i) => (
-              <li key={s.title} className="step-card">
-                <div className="step-card-top">
-                  <span className="step-card-icon">
-                    <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-                      {s.icon}
-                    </svg>
-                  </span>
-                  <span className="step-card-n">Step {i + 1}</span>
-                </div>
-                <h3>{s.title}</h3>
-                <p>{s.text}</p>
-              </li>
-            ))}
-          </ol>
-        </div>
-
         <div className="guide-block guide-block-wide">
-          <RevealTitle text="What people make with it" mark="make" />
+          <RevealTitle id="guide-use-cases" text="What people make with it" mark="make" />
           <ul className="use-grid">
             {USE_CASES.map((u) => (
               <li key={u.title} className="use-card">

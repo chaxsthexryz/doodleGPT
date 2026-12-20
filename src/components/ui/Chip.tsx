@@ -26,14 +26,22 @@ export interface ChipTrackProps<T extends string> {
   value: T
   options: ReadonlyArray<{ value: T; label: ReactNode }>
   onChange: (value: T) => void
+  variant?: 'pill' | 'dark' | 'segment'
   className?: string
 }
 
 /**
- * Gray pill track of Chips; a radiogroup with arrow-key navigation (roving tabindex).
- * One white pill slides under the active chip; its leading edge moves first so it stretches in transit.
+ * Pill track of Chips; a radiogroup with arrow-key navigation (roving tabindex).
+ * One raised pill slides under the active chip; its leading edge moves first so it stretches in transit.
  */
-export function ChipTrack<T extends string>({ label, value, options, onChange, className }: ChipTrackProps<T>) {
+export function ChipTrack<T extends string>({
+  label,
+  value,
+  options,
+  onChange,
+  variant = 'pill',
+  className,
+}: ChipTrackProps<T>) {
   const ref = useRef<HTMLDivElement>(null)
   const pillRef = useRef<HTMLSpanElement>(null)
   const lastLeft = useRef<number | null>(null)
@@ -91,6 +99,7 @@ export function ChipTrack<T extends string>({ label, value, options, onChange, c
       ref={ref}
       role="radiogroup"
       aria-label={label}
+      data-variant={variant}
       className={className ? `ui-chip-track ${className}` : 'ui-chip-track'}
       onKeyDown={onKeyDown}
     >

@@ -204,7 +204,11 @@
   font: 600 var(--text-sm) / 1 var(--font-sans);
   white-space: nowrap;
   cursor: pointer;
-  transition: background-color 120ms ease-out, color 120ms ease-out;
+  touch-action: manipulation;
+  transition: background-color 120ms ease-out, color 120ms ease-out, transform 120ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+.ed-doodle-btn:active {
+  transform: scale(0.965);
 }
 
 .ed-doodle-btn:hover,
@@ -543,7 +547,11 @@
   font: 400 var(--text-sm) / 1 var(--font-sans);
   white-space: nowrap;
   cursor: pointer;
-  transition: background-color 120ms ease-out, border-color 120ms ease-out;
+  touch-action: manipulation;
+  transition: background-color 120ms ease-out, border-color 120ms ease-out, transform 120ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+.ed-pill:active {
+  transform: scale(0.975);
 }
 
 .ed-pill:hover {
@@ -791,6 +799,10 @@
   .ed-pill-chevron,
   .ed-doodle-btn {
     transition: none;
+  }
+  .ed-pill:active,
+  .ed-doodle-btn:active {
+    transform: none;
   }
   .ed-hero-caret[data-idle='true'] {
     animation: none;

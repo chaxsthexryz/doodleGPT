@@ -118,23 +118,24 @@
   fill: var(--color-muted);
 }
 
-.sheet-nib-dot {
-  animation: sheet-nib-pulse 1.1s ease-in-out infinite;
+.sheet-shimmer-bar {
+  opacity: 0.08;
+  animation: sheet-ink-shimmer 1.35s ease-in-out infinite;
 }
 
-@keyframes sheet-nib-pulse {
+@keyframes sheet-ink-shimmer {
   0%, 100% {
-    opacity: 0.25;
+    opacity: 0.06;
   }
   50% {
-    opacity: 0.9;
+    opacity: 0.16;
   }
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .sheet-nib-dot {
+  .sheet-shimmer-bar {
     animation: none;
-    opacity: 0.65;
+    opacity: 0.11;
   }
 }
 
@@ -394,7 +395,9 @@
   align-items: center;
   gap: 2px;
   padding: 3px;
-  background: var(--color-bg);
+  background: rgba(255, 255, 255, 0.92);
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
   border: 1px solid var(--color-border);
   border-radius: var(--radius-md);
   box-shadow: var(--shadow-float);
@@ -413,7 +416,13 @@
   font: 500 var(--text-xs) / 1 var(--font-sans);
   font-variant-numeric: tabular-nums;
   cursor: pointer;
-  transition: background-color 120ms ease-out, color 120ms ease-out;
+  touch-action: manipulation;
+  transition: background-color 120ms ease-out, color 120ms ease-out, transform 120ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.sheet-zoom-btn:active:not(:disabled),
+.sheet-zoom-pct:active {
+  transform: scale(0.94);
 }
 
 .sheet-zoom-btn {
@@ -455,7 +464,21 @@
   border-radius: var(--radius-md);
   box-shadow: var(--shadow-float);
   font-family: var(--font-sans);
-  animation: sel-rise 120ms cubic-bezier(0.22, 1, 0.36, 1);
+  transform-origin: top left;
+  animation: ctx-pop 150ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+@keyframes ctx-pop {
+  from {
+    opacity: 0;
+    transform: scale(0.96) translateY(-4px);
+    filter: blur(2px);
+  }
+  to {
+    opacity: 1;
+    transform: scale(1) translateY(0);
+    filter: blur(0);
+  }
 }
 
 .sheet-ctx-item {
@@ -513,8 +536,13 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .selection-bar {
+  .selection-bar,
+  .sheet-ctx-menu {
     animation: none;
+  }
+  .sheet-zoom-btn,
+  .sheet-zoom-pct {
+    transition: none;
   }
 
   .sheet-thumb svg,

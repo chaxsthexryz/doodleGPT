@@ -12,10 +12,14 @@ export interface WetInkHandoff {
   title?: string
   text: string
   hand?: string
+  nibId?: string
   penPreset?: string
   inkColor?: string
   paperPreset?: string
   ruling?: string
+  slant?: number
+  seed?: number
+  letterSize?: number
 }
 
 export function detectDefaultWetQuality(): WetQuality {
@@ -93,6 +97,11 @@ export function extractTransparentInk(sourceCanvas: HTMLCanvasElement): HTMLCanv
         data[i + 3] = 0
       } else {
         const t = Math.min(1, (dist - 16) / 34)
+        if (t < 1 && t >= 0.08) {
+          data[i] = Math.max(0, Math.min(255, Math.round((data[i] - (1 - t) * bgR) / t)))
+          data[i + 1] = Math.max(0, Math.min(255, Math.round((data[i + 1] - (1 - t) * bgG) / t)))
+          data[i + 2] = Math.max(0, Math.min(255, Math.round((data[i + 2] - (1 - t) * bgB) / t)))
+        }
         data[i + 3] = Math.round(t * 255)
         if (x < minX) minX = x
         if (y < minY) minY = y
@@ -114,4 +123,28 @@ export function extractTransparentInk(sourceCanvas: HTMLCanvasElement): HTMLCanv
   cropped.height = ch
   cropped.getContext('2d')!.drawImage(copy, cx, cy, cw, ch, 0, 0, cw, ch)
   return cropped
+}
+
+export async function copyCanvasPngToClipboard(
+  canvas: HTMLCanvasElement,
+  fallbackFilename?: string
+): Promise<'clipboard' | 'downloaded'> {
+  const blob = await new Promise<Blob>((resolve, reject) => {
+    canvas.toBlob(
+      (b) => (b ? resolve(b) : reject(new Error('Could not encode PNG'))),
+      'image/png'
+    )
+  })
+
+  if (typeof ClipboardItem !== 'undefined' && navigator.clipboard?.write) {
+    try {
+      await navigator.clipboard.write([new ClipboardItem({ 'image/png': blob })])
+      return 'clipboard'
+    } catch {
+      // Fall through to download when clipboard permissions are restricted
+    }
+  }
+
+  downloadBlob(blob, fallbackFilename || `tackii-${Date.now()}.png`)
+  return 'downloaded'
 }

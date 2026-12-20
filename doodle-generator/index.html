@@ -67,7 +67,7 @@
                 "name": "Are exported doodles free for commercial projects?",
                 "acceptedAnswer": {
                   "@type": "Answer",
-                  "text": "Yes. Generated doodles are output cleanly as standard SVGs and transparent PNGs on your device without watermarks or sign-up."
+                  "text": "Yes. Every doodle exports as a clean SVG or transparent PNG on your device, with no watermark and no sign-up."
                 }
               },
               {
@@ -75,7 +75,7 @@
                 "name": "Can I combine doodles with handwritten letters?",
                 "acceptedAnswer": {
                   "@type": "Answer",
-                  "text": "Yes. Click Open in Text to Handwriting to drop your selected doodle straight onto lined notebook paper or cotton stationery inside the multi-page studio."
+                  "text": "Yes. Click Open in Text to Handwriting to place your sketch right onto lined paper or stationery inside the letter editor."
                 }
               },
               {
@@ -83,7 +83,7 @@
                 "name": "How do single-line doodle SVGs work with Cricut Design Space?",
                 "acceptedAnswer": {
                   "@type": "Answer",
-                  "text": "Because tackii outputs open centerline paths instead of filled outlines, Cricut Pens and pen plotters trace every line in one smooth pass rather than drawing hollow double borders."
+                  "text": "tackii draws single-line paths instead of hollow shapes, so Cricut pens and plotters draw every line once cleanly instead of tracing double outlines. Read our Single-Line SVG Plotter Guide for setup tips."
                 }
               },
               {
@@ -91,7 +91,7 @@
                 "name": "Do my prompts or generated sketches get uploaded to a server?",
                 "acceptedAnswer": {
                   "@type": "Answer",
-                  "text": "No. The sketch synthesis model executes locally inside your browser tab via WebAssembly, so prompts and exported files remain completely on your device."
+                  "text": "No. The sketch model runs right inside your browser tab, so your ideas and downloads stay on your device."
                 }
               }
             ]
@@ -120,63 +120,133 @@
             <p class="pg-eyebrow">Doodle &amp; Single-Line SVG Generator</p>
             <h1 class="pg-title">Turn short prompts into hand-drawn doodles</h1>
             <p class="pg-lede">
-              Turn short everyday prompts into 4 unique pen-drawn doodles. Copy SVG code directly for slides and
-              Figma, export true single-line paths for Cricut pens, or send directly into a handwritten page.
+              Type a short idea to get four hand-drawn pen sketches. Copy clean single-line SVGs for slides, design
+              tools, or Cricut, save a transparent PNG, or drop one onto a handwritten page.
             </p>
           </div>
         </section>
       </div>
 
-      <article class="pg-section" style="padding-bottom: 64px">
-        <div class="legal-body" style="padding: 0; max-width: 780px">
-          <h2>Why single-line SVGs matter for Cricut, AxiDraw &amp; Figma</h2>
-          <p>
-            Most vector converters trace the outer silhouette of black lines into closed shapes, which forces cutting
-            machines and Cricut pens to draw every stroke twice. Because tackii synthesizes drawings natively as pen
-            trajectories (pen down, move, pen up), every exported SVG path is already a true open centerline.
-          </p>
-
-          <h2>Great prompts to try</h2>
-          <ul>
-            <li><strong>Simple objects:</strong> <em>a coffee cup</em>, <em>a sailboat</em>, <em>a vintage camera</em>, <em>a lighthouse</em></li>
-            <li><strong>Botanicals &amp; animals:</strong> <em>a sunflower</em>, <em>a bonsai tree</em>, <em>a butterfly</em>, <em>a sleepy cat</em></li>
-            <li><strong>Creative combos:</strong> <em>a penguin wearing a top hat</em>, <em>a teapot with a face</em>, <em>a mushroom house</em></li>
-          </ul>
-
-          <h2>Frequently asked questions</h2>
-          <div class="faq-list">
-            <details class="faq-item">
-              <summary>Are exported doodles free for commercial projects?</summary>
-              <p>
-                Yes. Generated doodles are output cleanly as standard SVGs and transparent PNGs on your device without
-                watermarks or sign-up.
-              </p>
-            </details>
-            <details class="faq-item">
-              <summary>Can I combine doodles with handwritten letters?</summary>
-              <p>
-                Yes. Click <strong>Open in Text to Handwriting</strong> to drop your selected doodle straight onto lined
-                notebook paper or cotton stationery inside the multi-page studio.
-              </p>
-            </details>
-            <details class="faq-item">
-              <summary>How do single-line doodle SVGs work with Cricut Design Space?</summary>
-              <p>
-                Because tackii outputs open centerline paths instead of filled outlines, Cricut Pens and pen plotters
-                trace every line in one smooth pass rather than drawing hollow double borders. Read our
-                <a href="/guides/single-line-svg-cricut-plotter/">Single-Line SVG Plotter Guide</a> for setup tips.
-              </p>
-            </details>
-            <details class="faq-item">
-              <summary>Do my prompts or generated sketches get uploaded to a server?</summary>
-              <p>
-                No. The sketch synthesis model executes locally inside your browser tab via WebAssembly, so prompts and
-                exported files remain completely on your device.
-              </p>
-            </details>
-          </div>
+      <section class="guide" aria-labelledby="doodle-showcase-title">
+        <div class="guide-strip" aria-hidden="true">
+          <span class="guide-strip-pill">
+            Guide &amp; FAQ
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 5v14"/><path d="m19 12-7 7-7-7"/></svg>
+          </span>
         </div>
-      </article>
+
+        <div class="guide-block guide-block-wide">
+          <h2 id="doodle-showcase-title" class="pg-section-title">What people <span class="pg-mark">make</span> with it</h2>
+          <p class="pg-section-lede">
+            Single-line doodles for handwritten cards, slide decks, transparent PNG stickers, and Cricut pens.
+          </p>
+          <ul class="use-grid">
+            <li class="use-card">
+              <div class="use-card-preview" aria-hidden="true">
+                <div class="use-card-art">
+                  <img src="/demo/showcase/doo-stickers.webp" alt="Hand-drawn coffee cup, botanical flower, and cat pen doodles on cream stationery" width="640" height="400" loading="lazy" decoding="async" />
+                </div>
+              </div>
+              <div class="use-card-body">
+                <h3>Letter &amp; journal stickers</h3>
+                <p>Get four takes of coffee cups, flowers, or cats and save clean transparent PNGs.</p>
+                <span class="use-card-formats">Transparent PNG</span>
+              </div>
+            </li>
+            <li class="use-card">
+              <div class="use-card-preview" aria-hidden="true">
+                <div class="use-card-art">
+                  <img src="/demo/showcase/doo-plotter.webp" alt="Single-line sailboat SVG paths set on a crisp plotter mat with corner crop marks" width="640" height="400" loading="lazy" decoding="async" />
+                </div>
+              </div>
+              <div class="use-card-body">
+                <h3>Cricut &amp; plotter art</h3>
+                <p>Clean single-line strokes with no double borders, ready for Cricut Pens, Silhouette, and AxiDraw.</p>
+                <span class="use-card-formats">Single-line SVG</span>
+              </div>
+            </li>
+            <li class="use-card">
+              <div class="use-card-preview" aria-hidden="true">
+                <div class="use-card-art">
+                  <img src="/demo/showcase/doo-icons.webp" alt="Transparent hand-drawn camera, crescent moon, and owl vector icons" width="640" height="400" loading="lazy" decoding="async" />
+                </div>
+              </div>
+              <div class="use-card-body">
+                <h3>Slide &amp; Figma icons</h3>
+                <p>Click Copy SVG and paste lightweight hand-drawn sketches straight into slides and wireframes.</p>
+                <span class="use-card-formats">Copy SVG · Vector</span>
+              </div>
+            </li>
+            <li class="use-card">
+              <div class="use-card-preview" aria-hidden="true">
+                <div class="use-card-art">
+                  <img src="/demo/showcase/doo-letter.webp" alt="Steaming coffee cup doodle paired with matching handwritten note on lined notebook paper" width="640" height="400" loading="lazy" decoding="async" />
+                </div>
+              </div>
+              <div class="use-card-body">
+                <h3>Illustrated handwritten notes</h3>
+                <p>Send any sketch straight into <a href="/text-to-handwriting/">Text to Handwriting</a> on lined notebook paper.</p>
+                <span class="use-card-formats">In Handwriting</span>
+              </div>
+            </li>
+          </ul>
+        </div>
+
+        <div class="guide-block guide-block-wide guide-faq guide-block-last">
+          <div>
+            <h2 class="pg-section-title">Questions people <span class="pg-mark">ask</span></h2>
+            <div class="faq-list">
+              <details class="faq-item" open>
+                <summary>
+                  Are exported doodles free for commercial projects?
+                  <svg class="faq-chevron" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg>
+                </summary>
+                <p>
+                  Yes. Every doodle exports as a clean SVG or transparent PNG on your device, with no watermark and no
+                  sign-up.
+                </p>
+              </details>
+              <details class="faq-item">
+                <summary>
+                  Can I combine doodles with handwritten letters?
+                  <svg class="faq-chevron" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg>
+                </summary>
+                <p>
+                  Yes. Click <strong>Open in Text to Handwriting</strong> to place your sketch right onto lined paper
+                  or stationery inside the letter editor.
+                </p>
+              </details>
+              <details class="faq-item">
+                <summary>
+                  How do single-line doodle SVGs work with Cricut Design Space?
+                  <svg class="faq-chevron" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg>
+                </summary>
+                <p>
+                  tackii draws single-line paths instead of hollow shapes, so Cricut pens and plotters draw every line
+                  once cleanly instead of tracing double outlines. Read our
+                  <a href="/guides/single-line-svg-cricut-plotter/">Single-Line SVG Plotter Guide</a> for setup tips.
+                </p>
+              </details>
+              <details class="faq-item">
+                <summary>
+                  Do my prompts or generated sketches get uploaded to a server?
+                  <svg class="faq-chevron" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg>
+                </summary>
+                <p>
+                  No. The sketch model runs right inside your browser tab, so your ideas and downloads stay on your
+                  device.
+                </p>
+              </details>
+            </div>
+          </div>
+          <aside class="guide-aside" aria-label="Help">
+            <div class="guide-help">
+              <p class="guide-help-title">Still stuck?</p>
+              <p>Email us at <a href="mailto:contact@tackii.com">contact@tackii.com</a> and we will help.</p>
+            </div>
+          </aside>
+        </div>
+      </section>
     </main>
     <!--site-footer-->
     <script type="module" src="/src/pages/doodleMain.tsx"></script>

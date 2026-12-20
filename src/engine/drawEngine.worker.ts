@@ -1,13 +1,15 @@
 /// <reference lib="webworker" />
 import { Pen, Words, mulberry, spans, type PenTune } from './drawEngine'
+import { parseScenePrompt, composePointClouds } from '../utils/sceneComposer'
 
-const CACHE_NAME = 'drawgpt-models-v7'
+const CACHE_NAME = 'drawgpt-models-v8'
 caches.delete('drawgpt-models-v1').catch(() => {})
 caches.delete('drawgpt-models-v2').catch(() => {})
 caches.delete('drawgpt-models-v3').catch(() => {})
 caches.delete('drawgpt-models-v4').catch(() => {})
 caches.delete('drawgpt-models-v5').catch(() => {})
 caches.delete('drawgpt-models-v6').catch(() => {})
+caches.delete('drawgpt-models-v7').catch(() => {})
 
 export type WorkerInboundMessage =
   | { type: 'init-hand'; url: string }
@@ -72,6 +74,10 @@ interface SketchMetrics {
   repeatedRatio: number
   maxSpan: number
   aspectRatio: number
+  totalArcNorm: number
+  largestClusterFrac: number
+  islandCount: number
+  fragmented: boolean
   score: number
 }
 
@@ -79,7 +85,8 @@ function analyzeSketch(
   points: Float32Array,
   targetStrokes: number | null,
   aborted: boolean,
-  hitMaxTokens: boolean
+  hitMaxTokens: boolean,
+  allowMultiIsland = false
 ): SketchMetrics {
   const strokeSpans = spans(points)
   const strokeCount = strokeSpans.length
@@ -90,6 +97,10 @@ function analyzeSketch(
       repeatedRatio: 0,
       maxSpan: 0,
       aspectRatio: 0,
+      totalArcNorm: 0,
+      largestClusterFrac: 0,
+      islandCount: 0,
+      fragmented: true,
       score: aborted || hitMaxTokens ? -3.0 : -2.5,
     }
   }
@@ -98,7 +109,14 @@ function analyzeSketch(
   let minY = Infinity
   let maxX = -Infinity
   let maxY = -Infinity
+  const sBoxes: Array<[number, number, number, number]> = []
+  const sArcs: number[] = []
   for (const [a, b] of strokeSpans) {
+    let sx0 = Infinity
+    let sy0 = Infinity
+    let sx1 = -Infinity
+    let sy1 = -Infinity
+    let arc = 0
     for (let i = a; i < b; i++) {
       const x = points[3 * i]
       const y = points[3 * i + 1]
@@ -106,7 +124,16 @@ function analyzeSketch(
       if (y < minY) minY = y
       if (x > maxX) maxX = x
       if (y > maxY) maxY = y
+      if (x < sx0) sx0 = x
+      if (y < sy0) sy0 = y
+      if (x > sx1) sx1 = x
+      if (y > sy1) sy1 = y
+      if (i > a) {
+        arc += Math.hypot(x - points[3 * (i - 1)], y - points[3 * (i - 1) + 1])
+      }
     }
+    sBoxes.push([sx0, sy0, sx1, sy1])
+    sArcs.push(arc)
   }
 
   const dx = maxX - minX
@@ -116,14 +143,12 @@ function analyzeSketch(
 
   let shortCount = 0
   let repeatedCount = 0
+  let totalArc = 0
   const seenKeys = new Set<string>()
-  for (const [a, b] of strokeSpans) {
-    let arc = 0
-    for (let i = a + 1; i < b; i++) {
-      const sx = points[3 * i] - points[3 * (i - 1)]
-      const sy = points[3 * i + 1] - points[3 * (i - 1) + 1]
-      arc += Math.hypot(sx, sy)
-    }
+  for (let idx = 0; idx < strokeCount; idx++) {
+    const [a, b] = strokeSpans[idx]
+    const arc = sArcs[idx]
+    totalArc += arc
     if (arc / maxSpan < 0.05) shortCount++
     const k0 = `${((points[3 * a] - minX) / maxSpan).toFixed(1)},${((points[3 * a + 1] - minY) / maxSpan).toFixed(1)}`
     const k1 = `${((points[3 * (b - 1)] - minX) / maxSpan).toFixed(1)},${((points[3 * (b - 1) + 1] - minY) / maxSpan).toFixed(1)}`
@@ -132,6 +157,35 @@ function analyzeSketch(
     else seenKeys.add(key)
   }
 
+  const pad = 0.07 * maxSpan
+  const visited = new Uint8Array(strokeCount)
+  let islandCount = 0
+  let maxClusterArc = 0
+  for (let i = 0; i < strokeCount; i++) {
+    if (visited[i]) continue
+    islandCount++
+    visited[i] = 1
+    let clusterArc = 0
+    const queue = [i]
+    while (queue.length > 0) {
+      const u = queue.pop()!
+      clusterArc += sArcs[u]
+      const [ax0, ay0, ax1, ay1] = sBoxes[u]
+      for (let v = 0; v < strokeCount; v++) {
+        if (visited[v]) continue
+        const [bx0, by0, bx1, by1] = sBoxes[v]
+        if (ax0 - pad <= bx1 && ax1 + pad >= bx0 && ay0 - pad <= by1 && ay1 + pad >= by0) {
+          visited[v] = 1
+          queue.push(v)
+        }
+      }
+    }
+    if (clusterArc > maxClusterArc) maxClusterArc = clusterArc
+  }
+
+  const totalArcNorm = totalArc / maxSpan
+  const largestClusterFrac = totalArc > 1e-6 ? maxClusterArc / totalArc : 1
+  const fragmented = !allowMultiIsland && islandCount >= 2 && largestClusterFrac < 0.55 && totalArcNorm < 3.6
   const shortFrac = shortCount / strokeCount
   const repeatedRatio = repeatedCount / strokeCount
 
@@ -142,14 +196,36 @@ function analyzeSketch(
   const target = targetStrokes ?? 16
   const cap = targetStrokes != null ? Math.max(28, Math.round(targetStrokes * 1.85)) : 35
   if (strokeCount >= 2) {
-    score += 0.45 * Math.max(0, 1 - Math.abs(target - strokeCount) / Math.max(target, 8))
+    score += 0.22 * Math.max(0, 1 - Math.abs(target - strokeCount) / Math.max(target, 8))
   }
   if (strokeCount > cap) score -= 0.04 * (strokeCount - cap)
-  if (shortFrac > 0.35) score -= 1.2 * (shortFrac - 0.35)
+  if (shortFrac > 0.25) score -= 1.2 * (shortFrac - 0.25)
   if (aspectRatio < 0.16) score -= 0.8
-  if (repeatedRatio > 0.25) score -= 1.2
+  if (repeatedRatio > 0.20) score -= 1.2
 
-  return { strokeCount, shortFrac, repeatedRatio, maxSpan, aspectRatio, score }
+  if (allowMultiIsland) {
+    score += 0.25
+  } else {
+    score += 0.30 * largestClusterFrac
+    if (strokeCount >= 2 && largestClusterFrac < 0.62) {
+      score -= (0.9 * (0.62 - largestClusterFrac)) / 0.62
+    }
+    if (fragmented) score -= 0.85
+  }
+  if (totalArcNorm >= 2.2 && totalArcNorm <= 10.5) score += 0.18
+
+  return {
+    strokeCount,
+    shortFrac,
+    repeatedRatio,
+    maxSpan,
+    aspectRatio,
+    totalArcNorm,
+    largestClusterFrac,
+    islandCount,
+    fragmented,
+    score,
+  }
 }
 
 function normalizeDrawPrompt(raw: string): string {
@@ -263,7 +339,7 @@ async function ensureDraw(sketchUrl: string, wordsUrl: string): Promise<{ sketch
   if (!drawLoadPromise) {
     drawLoadPromise = (async () => {
       const progress = {
-        sketch: { got: 0, total: 34599013 },
+        sketch: { got: 0, total: 34575120 },
         words: { got: 0, total: 25875536 },
       }
       const report = () => {
@@ -437,36 +513,65 @@ self.onmessage = async (event: MessageEvent<WorkerInboundMessage>) => {
       const maxSeq = Math.min(sketchPen.max_seq_length, sketchPen.block_size) - 2
 
       const normalizedPrompt = normalizeDrawPrompt(msg.prompt)
-      const useSmartMix = count === 4 && msg.strokes === 12 && (msg.source === 'icons' || msg.source === '')
-      const mixProfiles: Array<{ source: string; strokes: number | null }> = useSmartMix
-        ? [
-            { source: msg.source || '', strokes: 12 },
-            { source: '', strokes: 12 },
-            { source: msg.source || '', strokes: 22 },
+      const scene = count >= 2 ? parseScenePrompt(normalizedPrompt) : null
+
+      let mixProfiles: Array<{ source: string; strokes: number | null }> = []
+      if (count === 2) {
+        if (msg.source === 'icons') {
+          mixProfiles = [
+            { source: 'icons', strokes: msg.strokes ?? 12 },
             { source: 'tuberlin', strokes: 16 },
           ]
-        : []
+        } else if (msg.source === 'tuberlin') {
+          mixProfiles = [
+            { source: 'tuberlin', strokes: msg.strokes ?? 16 },
+            { source: 'icons', strokes: 12 },
+          ]
+        } else if (msg.source === 'seva') {
+          mixProfiles = [
+            { source: 'seva', strokes: msg.strokes ?? 8 },
+            { source: 'icons', strokes: 10 },
+          ]
+        } else {
+          mixProfiles = [
+            { source: '', strokes: msg.strokes ?? 12 },
+            { source: 'icons', strokes: 12 },
+          ]
+        }
+      } else if (count === 4) {
+        mixProfiles = [
+          { source: msg.source || 'icons', strokes: msg.strokes ?? 12 },
+          { source: 'tuberlin', strokes: 16 },
+          { source: '', strokes: 12 },
+          { source: 'icons', strokes: 16 },
+        ]
+      }
 
-      const results: Array<{ origK: number; seed: number; points: Float32Array; score: number }> = []
-      let swappedByRescue = false
+      const activeSketchPen = sketchPen
+      const drawSingleClean = async (
+        targetPrompt: string,
+        source: string,
+        targetStrokes: number | null,
+        slotSeed: number,
+        maxAttempts: number,
+        streamK: number | null
+      ): Promise<{ cancelled: boolean; seed: number; points: Float32Array; metrics: SketchMetrics }> => {
+        let bestSeed = slotSeed
+        let bestPts: Float32Array = new Float32Array(0)
+        let bestMetrics = analyzeSketch(bestPts, targetStrokes, false, false)
 
-      for (let k = 0; k < count; k++) {
-        const slot = mixProfiles[k] ?? { source: msg.source || '', strokes: msg.strokes ?? null }
-        let bestForSlot: { origK: number; seed: number; points: Float32Array; score: number } | null = null
-
-        // Early-abort runaway/dot-spam strokes and smart retry
-        for (let attempt = 0; attempt < 2; attempt++) {
-          const seedK = baseSeed + k + attempt * 1000
+        for (let attempt = 0; attempt < maxAttempts; attempt++) {
+          const seedK = slotSeed + attempt * 1000
           const rng = mulberry(seedK)
           const attemptStrokes =
             attempt === 1
-              ? Math.min(slot.strokes ?? AUTO_RETRY_STROKES, 14)
-              : slot.strokes
+              ? Math.min(targetStrokes ?? AUTO_RETRY_STROKES, 14)
+              : targetStrokes
           liveTune.strokes = attemptStrokes
           const abortStrokeCap =
             attemptStrokes != null
               ? Math.max(24, Math.round(attemptStrokes * 1.85))
-              : slot.source === 'differsketching' || slot.source === 'photosketch'
+              : source === 'differsketching' || source === 'photosketch'
                 ? 42
                 : 36
 
@@ -474,9 +579,9 @@ self.onmessage = async (event: MessageEvent<WorkerInboundMessage>) => {
           let lastPoints: Float32Array | null = null
           let aborted = false
 
-          for await (const points of sketchPen.draw(
-            normalizedPrompt,
-            slot.source,
+          for await (const points of activeSketchPen.draw(
+            targetPrompt,
+            source,
             0.6,
             null,
             rng,
@@ -489,21 +594,23 @@ self.onmessage = async (event: MessageEvent<WorkerInboundMessage>) => {
             await waitIfPaused()
             if (cancelledJobs.has(msg.jobId)) {
               cancelledJobs.delete(msg.jobId)
-              return
+              return { cancelled: true, seed: seedK, points: new Float32Array(0), metrics: bestMetrics }
             }
             frameCount++
             lastPoints = new Float32Array(points)
-            self.postMessage(
-              {
-                type: 'sketch-frame',
-                jobId: msg.jobId,
-                blockId: msg.blockId,
-                k,
-                seed: seedK,
-                points,
-              } satisfies WorkerOutboundMessage,
-              [points.buffer]
-            )
+            if (streamK != null) {
+              self.postMessage(
+                {
+                  type: 'sketch-frame',
+                  jobId: msg.jobId,
+                  blockId: msg.blockId,
+                  k: streamK,
+                  seed: seedK,
+                  points,
+                } satisfies WorkerOutboundMessage,
+                [points.buffer]
+              )
+            }
             if (frameCount >= 4 && frameCount % 3 === 0) {
               const liveMetrics = analyzeSketch(lastPoints, attemptStrokes, false, false)
               if (
@@ -521,62 +628,79 @@ self.onmessage = async (event: MessageEvent<WorkerInboundMessage>) => {
           const hitMax = approxTokens >= maxSeq
           const pts = lastPoints ?? new Float32Array(0)
           const metrics = analyzeSketch(pts, attemptStrokes, aborted, hitMax)
-          const cand = { origK: k, seed: seedK, points: pts, score: metrics.score }
-          if (!bestForSlot || cand.score > bestForSlot.score) {
-            bestForSlot = cand
+          if (attempt === 0 || metrics.score > bestMetrics.score) {
+            bestSeed = seedK
+            bestPts = pts
+            bestMetrics = metrics
           }
-          const isBad = aborted || !lastPoints || lastPoints.length < 9 || hitMax || metrics.strokeCount < 2
-          if (!isBad || attempt === 1) break
+          const isBad =
+            aborted ||
+            !lastPoints ||
+            lastPoints.length < 9 ||
+            hitMax ||
+            metrics.strokeCount < 2 ||
+            metrics.fragmented
+          if (!isBad || attempt + 1 >= maxAttempts) break
         }
 
-        if (bestForSlot) results.push(bestForSlot)
+        return { cancelled: false, seed: bestSeed, points: bestPts, metrics: bestMetrics }
+      }
+
+      const results: Array<{ origK: number; seed: number; points: Float32Array; score: number }> = []
+      let swappedByRescue = false
+
+      for (let k = 0; k < count; k++) {
+        if (scene && k === 1) {
+          const subjRes = await drawSingleClean(scene.subject, 'icons', 10, baseSeed + 101, 2, null)
+          if (subjRes.cancelled) return
+          const propRes = await drawSingleClean(scene.prop, 'icons', 10, baseSeed + 202, 2, null)
+          if (propRes.cancelled) return
+          const composedPts = composePointClouds(subjRes.points, propRes.points, scene.relation)
+          const composedMetrics = analyzeSketch(composedPts, 18, false, false, true)
+          const streamCopy = new Float32Array(composedPts)
+          self.postMessage(
+            {
+              type: 'sketch-frame',
+              jobId: msg.jobId,
+              blockId: msg.blockId,
+              k,
+              seed: baseSeed + 101,
+              points: streamCopy,
+            } satisfies WorkerOutboundMessage,
+            [streamCopy.buffer]
+          )
+          results.push({
+            origK: k,
+            seed: baseSeed + 101,
+            points: composedPts,
+            score: composedMetrics.score,
+          })
+          continue
+        }
+
+        const slot = mixProfiles[k] ?? { source: msg.source || '', strokes: msg.strokes ?? null }
+        const res = await drawSingleClean(normalizedPrompt, slot.source, slot.strokes, baseSeed + k, 2, k)
+        if (res.cancelled) return
+        results.push({ origK: k, seed: res.seed, points: res.points, score: res.metrics.score })
       }
 
       if (count > 1 && results.length === count) {
         const bestScore = Math.max(...results.map((r) => r.score))
         if (bestScore < 0.45) {
           const rescueSeed = baseSeed + 4000
-          const rescueRng = mulberry(rescueSeed)
-          liveTune.strokes = 12
-          let rescueFrames = 0
-          let rescuePoints: Float32Array | null = null
-          let rescueAborted = false
-
-          for await (const points of sketchPen.draw(
-            normalizedPrompt,
-            'icons',
-            0.6,
-            null,
-            rescueRng,
-            null,
-            null,
-            null,
-            liveTune,
-            8
-          )) {
-            await waitIfPaused()
-            if (cancelledJobs.has(msg.jobId)) {
-              cancelledJobs.delete(msg.jobId)
-              return
-            }
-            rescueFrames++
-            rescuePoints = new Float32Array(points)
-            if (rescueFrames >= 4 && rescueFrames % 3 === 0) {
-              const rm = analyzeSketch(rescuePoints, 12, false, false)
-              if (rm.strokeCount > 24 || (rm.strokeCount >= 14 && rm.shortFrac > 0.58) || (rm.strokeCount >= 10 && rm.repeatedRatio >= 0.45)) {
-                rescueAborted = true
-                break
-              }
-            }
-          }
-          const rescuePts = rescuePoints ?? new Float32Array(0)
-          const rescueScore = analyzeSketch(rescuePts, 12, rescueAborted, rescueFrames * 8 >= maxSeq).score
+          const rescueRes = await drawSingleClean(normalizedPrompt, 'icons', 12, rescueSeed, 1, null)
+          if (rescueRes.cancelled) return
           let worstIdx = 0
           for (let i = 1; i < results.length; i++) {
             if (results[i].score < results[worstIdx].score) worstIdx = i
           }
-          if (rescueScore > results[worstIdx].score) {
-            results[worstIdx] = { origK: worstIdx, seed: rescueSeed, points: rescuePts, score: rescueScore }
+          if (rescueRes.metrics.score > results[worstIdx].score) {
+            results[worstIdx] = {
+              origK: worstIdx,
+              seed: rescueSeed,
+              points: rescueRes.points,
+              score: rescueRes.metrics.score,
+            }
             swappedByRescue = true
           }
         }

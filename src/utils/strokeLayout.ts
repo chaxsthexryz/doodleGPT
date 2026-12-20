@@ -1,5 +1,6 @@
 import { spans } from '../engine/drawEngine'
 import type { WordItem } from '../types/letter'
+import { polishDrawingStrokes } from './strokeCleanup'
 
 export const LINE_HEIGHT_UNITS = 0.55
 export const SPACE_UNITS = 0.16
@@ -100,7 +101,8 @@ export function layoutHandwritingBlock(
 export function layoutDrawingBlock(
   points: Float32Array | null,
   widthPx: number,
-  heightPx: number
+  heightPx: number,
+  polish = true
 ): LayoutResult {
   if (!points || !points.length) {
     return { strokes: [], height: heightPx, totalPoints: 0 }
@@ -109,7 +111,7 @@ export function layoutDrawingBlock(
   const size = Math.min(widthPx, heightPx)
   const offsetX = (widthPx - size) / 2
   const offsetY = (heightPx - size) / 2
-  const strokes: StrokePolyline[] = []
+  let strokes: StrokePolyline[] = []
   let totalPoints = 0
 
   for (const [a, b] of spans(points)) {
@@ -123,6 +125,10 @@ export function layoutDrawingBlock(
       strokes.push(poly)
       totalPoints += poly.length
     }
+  }
+  if (polish && strokes.length > 0) {
+    strokes = polishDrawingStrokes(strokes)
+    totalPoints = strokes.reduce((acc, poly) => acc + poly.length, 0)
   }
   return { strokes, height: heightPx, totalPoints }
 }

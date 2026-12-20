@@ -67,7 +67,7 @@
                 "name": "How do I make a transparent PNG signature?",
                 "acceptedAnswer": {
                   "@type": "Answer",
-                  "text": "Type your name or switch to Freehand Draw, pick a pen preset such as Flex nib, iron gall or Blue-black, and click Save Transparent Signature PNG. tackii strips the paper background and crops the image tightly around your strokes."
+                  "text": "Type your name or switch to Freehand Draw, pick a pen preset like Flex nib, iron gall or Blue-black, and click Save Transparent Signature PNG. tackii removes the paper background and crops tightly around your ink."
                 }
               },
               {
@@ -75,7 +75,7 @@
                 "name": "Are my typed or drawn signatures sent to a server?",
                 "acceptedAnswer": {
                   "@type": "Answer",
-                  "text": "No. Both the stroke synthesis and WebGL2 ink rendering execute locally inside your browser tab. Your name, freehand strokes, and exported files stay on your device."
+                  "text": "No. Everything runs right in your browser tab, so your name, strokes, and downloaded files stay on your device."
                 }
               },
               {
@@ -83,7 +83,7 @@
                 "name": "Can I export my signature as a vector SVG?",
                 "acceptedAnswer": {
                   "@type": "Answer",
-                  "text": "Yes. Click Download and choose Vector SVG to export scalable paths suitable for Figma, Illustrator, and high-DPI layouts."
+                  "text": "Yes. Click Download and choose Vector SVG to save a clean vector file that scales sharply for design tools and print."
                 }
               },
               {
@@ -91,7 +91,7 @@
                 "name": "Can I type my signature or draw it by hand?",
                 "acceptedAnswer": {
                   "@type": "Answer",
-                  "text": "Both options are included in the left panel. Start with Type / Sign to test four curated styles on your own name, or switch to Freehand Draw to sign with your cursor, trackpad, or pen display."
+                  "text": "Yes, both are in the left panel. Use Type / Sign to try four styles on your name, or switch to Freehand Draw to sign with your mouse, trackpad, or stylus."
                 }
               }
             ]
@@ -120,105 +120,133 @@
             <p class="pg-eyebrow">Transparent PNG &amp; Vector SVG</p>
             <h1 class="pg-title">Create a handwritten signature PNG</h1>
             <p class="pg-lede">
-              Type your name or sign freehand with realistic fountain pen ink, then export a clean transparent PNG for
-              PDFs, email footers, and docs. Free, no account, runs in your browser.
+              Type your name or sign by hand with fountain pen ink, then save a clean transparent PNG for PDFs, emails,
+              and docs. Free, no account, and private in your browser.
             </p>
           </div>
         </section>
       </div>
 
-      <article class="pg-section" style="padding-bottom: 64px">
-        <div class="legal-body" style="padding: 0; max-width: 780px">
-          <h2>How to create a transparent handwritten signature PNG</h2>
-          <ol>
-            <li>
-              <strong>Type your name or draw freehand:</strong> Enter your full name or initials in
-              <strong>Type / Sign</strong>, or switch to <strong>Freehand Draw</strong> to sign directly on the sheet
-              with your mouse, trackpad, or stylus.
-            </li>
-            <li>
-              <strong>Switch signature presets in one click:</strong> Try <em>Executive Flex</em>,
-              <em>Classic Blue</em>, <em>Slanted Script</em>, or <em>Clean Print</em> without losing the name you
-              typed, or open <strong>Hand</strong> and <strong>Ink</strong> to fine-tune size and nib thickness.
-            </li>
-            <li>
-              <strong>Save a cropped transparent PNG:</strong> Click <strong>Save Transparent Signature PNG</strong>
-              to strip the paper texture cleanly and crop directly around the ink strokes, or pick
-              <strong>Vector SVG</strong> from <strong>Download</strong>.
-            </li>
-          </ol>
+      <section class="guide" aria-labelledby="signature-showcase-title">
+        <div class="guide-strip" aria-hidden="true">
+          <span class="guide-strip-pill">
+            Guide &amp; FAQ
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 5v14"/><path d="m19 12-7 7-7-7"/></svg>
+          </span>
+        </div>
 
-          <h2>Picking the right ink and nib for your signature</h2>
-          <ul>
-            <li>
-              <strong>Executive Flex (iron gall):</strong> Expressive thick-and-thin downstrokes on smooth paper for
-              letters, certificates, and formal PDFs.
+        <div class="guide-block guide-block-wide">
+          <h2 id="signature-showcase-title" class="pg-section-title">What people <span class="pg-mark">make</span> with it</h2>
+          <p class="pg-section-lede">
+            Clean transparent signatures ready for PDF contracts, email footers, certificates, and design mockups.
+          </p>
+          <ul class="use-grid">
+            <li class="use-card">
+              <div class="use-card-preview" aria-hidden="true">
+                <div class="use-card-art">
+                  <img src="/demo/showcase/sig-contract.webp" alt="Transparent fountain pen signature placed on a document signature line" width="640" height="400" loading="lazy" decoding="async" />
+                </div>
+              </div>
+              <div class="use-card-body">
+                <h3>PDF forms &amp; contracts</h3>
+                <p>Drop a natural ink signature onto Preview, Acrobat, or Word signature lines.</p>
+                <span class="use-card-formats">Transparent PNG</span>
+              </div>
             </li>
-            <li>
-              <strong>Classic Blue (blue-black fountain):</strong> Traditional dark navy ink that looks natural when
-              pasted next to printed body text.
+            <li class="use-card">
+              <div class="use-card-preview" aria-hidden="true">
+                <div class="use-card-art">
+                  <img src="/demo/showcase/sig-email.webp" alt="Transparent cobalt blue flex nib signature with clean edges and no background box" width="640" height="400" loading="lazy" decoding="async" />
+                </div>
+              </div>
+              <div class="use-card-body">
+                <h3>Email footers &amp; docs</h3>
+                <p>Auto-cropped transparent PNGs sit cleanly on Gmail sign-offs, invoices, and Google Docs with no white box.</p>
+                <span class="use-card-formats">Transparent PNG</span>
+              </div>
             </li>
-            <li>
-              <strong>Slanted Script (wet dark blue):</strong> Forward-leaning cursive momentum with rich ink edges and
-              subtle pooling.
+            <li class="use-card">
+              <div class="use-card-preview" aria-hidden="true">
+                <div class="use-card-art">
+                  <img src="/demo/showcase/sig-cert.webp" alt="Burgundy broad calligraphy signature above Managing Director certificate line" width="640" height="400" loading="lazy" decoding="async" />
+                </div>
+              </div>
+              <div class="use-card-body">
+                <h3>Letters &amp; certificates</h3>
+                <p>Save a realistic wet-ink sign-off for printed certificates, art prints, and cover letters.</p>
+                <span class="use-card-formats">Flex Nib · PNG</span>
+              </div>
             </li>
-            <li>
-              <strong>Rollerball Black &amp; Freehand Draw:</strong> Even monoline weight when you want crisp contrast or
-              prefer drawing your own personal mark.
+            <li class="use-card">
+              <div class="use-card-preview" aria-hidden="true">
+                <div class="use-card-art">
+                  <img src="/demo/showcase/sig-vector.webp" alt="Outlined vector SVG signature inside a crisp bounding box on plotter artboard" width="640" height="400" loading="lazy" decoding="async" />
+                </div>
+              </div>
+              <div class="use-card-body">
+                <h3>Vector marks &amp; mockups</h3>
+                <p>Export clean SVG paths that stay sharp at any size for mockups, logos, and pen plotters.</p>
+                <span class="use-card-formats">Vector SVG</span>
+              </div>
             </li>
           </ul>
-
-          <h2>Where transparent PNG signatures work best</h2>
-          <p>
-            Because tackii crops out whitespace and saves a true alpha-channel PNG, you can drop your signature cleanly
-            onto PDF forms in Preview or Acrobat, Microsoft Word and Google Docs letters, Gmail footers, invoices, or
-            design mockups without an awkward white rectangle covering underlying lines. Need full multi-page letters or
-            flowing notes instead? Open <a href="/text-to-handwriting/">Text to Handwriting</a>,
-            <a href="/cursive-generator/">Cursive Generator</a>, or the full
-            <a href="/wet-ink/">Calligraphy &amp; Wet Ink Studio</a>.
-          </p>
-
-          <p style="margin-top: 16px; color: var(--color-muted); font-size: 13px">
-            <strong>Responsible use note:</strong> Signatures generated in tackii are intended for personal signing
-            workflows, documents, design mockups, and artwork. Do not use generated signatures to impersonate someone else
-            or forge official or legal records.
-          </p>
-
-          <h2>Frequently asked questions</h2>
-          <div class="faq-list">
-            <details class="faq-item">
-              <summary>How do I make a transparent PNG signature?</summary>
-              <p>
-                Type your name or switch to Freehand Draw, pick a pen preset such as <em>Flex nib, iron gall</em> or
-                <em>Blue-black</em>, and click <strong>Save Transparent Signature PNG</strong>. tackii strips the
-                paper background and crops the image tightly around your strokes.
-              </p>
-            </details>
-            <details class="faq-item">
-              <summary>Are my typed or drawn signatures sent to a server?</summary>
-              <p>
-                No. Both the stroke synthesis and WebGL2 ink rendering execute locally inside your browser tab. Your
-                name, freehand strokes, and exported files stay on your device.
-              </p>
-            </details>
-            <details class="faq-item">
-              <summary>Can I export my signature as a vector SVG?</summary>
-              <p>
-                Yes. Click <strong>Download</strong> and choose <strong>Vector SVG</strong> to export scalable paths
-                suitable for Figma, Illustrator, and high-DPI layouts.
-              </p>
-            </details>
-            <details class="faq-item">
-              <summary>Can I type my signature or draw it by hand?</summary>
-              <p>
-                Both options are included in the left panel. Start with <strong>Type / Sign</strong> to test four
-                curated styles on your own name, or switch to <strong>Freehand Draw</strong> to sign with your cursor,
-                trackpad, or pen display.
-              </p>
-            </details>
-          </div>
         </div>
-      </article>
+
+        <div class="guide-block guide-block-wide guide-faq guide-block-last">
+          <div>
+            <h2 class="pg-section-title">Questions people <span class="pg-mark">ask</span></h2>
+            <div class="faq-list">
+              <details class="faq-item" open>
+                <summary>
+                  How do I make a transparent PNG signature?
+                  <svg class="faq-chevron" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg>
+                </summary>
+                <p>
+                  Type your name or switch to Freehand Draw, pick a pen preset like <em>Flex nib, iron gall</em> or
+                  <em>Blue-black</em>, and click <strong>Save Transparent Signature PNG</strong>. tackii removes the
+                  paper background and crops tightly around your ink.
+                </p>
+              </details>
+              <details class="faq-item">
+                <summary>
+                  Are my typed or drawn signatures sent to a server?
+                  <svg class="faq-chevron" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg>
+                </summary>
+                <p>
+                  No. Everything runs right in your browser tab, so your name, strokes, and downloaded files stay on your
+                  device.
+                </p>
+              </details>
+              <details class="faq-item">
+                <summary>
+                  Can I export my signature as a vector SVG?
+                  <svg class="faq-chevron" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg>
+                </summary>
+                <p>
+                  Yes. Click <strong>Download</strong> and choose <strong>Vector SVG</strong> to save a clean vector
+                  file that scales sharply for design tools and print.
+                </p>
+              </details>
+              <details class="faq-item">
+                <summary>
+                  Can I type my signature or draw it by hand?
+                  <svg class="faq-chevron" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg>
+                </summary>
+                <p>
+                  Yes, both are in the left panel. Use <strong>Type / Sign</strong> to try four styles on your name, or
+                  switch to <strong>Freehand Draw</strong> to sign with your mouse, trackpad, or stylus.
+                </p>
+              </details>
+            </div>
+          </div>
+          <aside class="guide-aside" aria-label="Help">
+            <div class="guide-help">
+              <p class="guide-help-title">Still stuck?</p>
+              <p>Email us at <a href="mailto:contact@tackii.com">contact@tackii.com</a> and we will help.</p>
+            </div>
+          </aside>
+        </div>
+      </section>
     </main>
     <!--site-footer-->
     <script type="module" src="/src/pages/signatureMain.tsx"></script>

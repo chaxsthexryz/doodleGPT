@@ -325,13 +325,47 @@ function capPoints(outline, centre, normal, tangent, forward) {
 }
 
 function tangentAt(points, index) {
-  const before = points[Math.max(0, index - 1)];
-  const after = points[Math.min(points.length - 1, index + 1)];
-  const dx = after.x - before.x;
-  const dy = after.y - before.y;
-  const length = Math.hypot(dx, dy);
+  const radius = 3;
+  const before = points[Math.max(0, index - radius)];
+  const after = points[Math.min(points.length - 1, index + radius)];
+  let dx = after.x - before.x;
+  let dy = after.y - before.y;
+  let length = Math.hypot(dx, dy);
+
+  if (length <= 1e-9) {
+    const prev = points[Math.max(0, index - 1)];
+    const next = points[Math.min(points.length - 1, index + 1)];
+    dx = next.x - prev.x;
+    dy = next.y - prev.y;
+    length = Math.hypot(dx, dy);
+  }
 
   return length > 1e-9 ? { x: dx / length, y: dy / length } : { x: 1, y: 0 };
+}
+
+function smoothRail(points, passes = 2) {
+  if (points.length < 3) return points;
+  let current = points;
+
+  for (let pass = 0; pass < passes; pass += 1) {
+    const next = [current[0]];
+
+    for (let index = 1; index < current.length - 1; index += 1) {
+      const prevPt = current[index - 1];
+      const curPt = current[index];
+      const nextPt = current[index + 1];
+
+      next.push({
+        x: 0.25 * prevPt.x + 0.5 * curPt.x + 0.25 * nextPt.x,
+        y: 0.25 * prevPt.y + 0.5 * curPt.y + 0.25 * nextPt.y,
+      });
+    }
+
+    next.push(current[current.length - 1]);
+    current = next;
+  }
+
+  return current;
 }
 
 /**
@@ -342,8 +376,8 @@ function sweptOutline(samples, medium, toolSettings) {
   const dense = densify(samples);
   const footprints = [];
   const normals = [];
-  const left = [];
-  const right = [];
+  const rawLeft = [];
+  const rawRight = [];
   let reach = 0;
 
   for (let index = 0; index < dense.length; index += 1) {
@@ -362,11 +396,14 @@ function sweptOutline(samples, medium, toolSettings) {
       reach = Math.max(reach, Math.hypot(corner.x, corner.y));
     }
 
-    left.push({ x: point.x + normal.x * mostLeft, y: point.y + normal.y * mostLeft });
-    right.push({ x: point.x + normal.x * mostRight, y: point.y + normal.y * mostRight });
+    rawLeft.push({ x: point.x + normal.x * mostLeft, y: point.y + normal.y * mostLeft });
+    rawRight.push({ x: point.x + normal.x * mostRight, y: point.y + normal.y * mostRight });
     footprints.push(outline);
     normals.push({ normal, tangent });
   }
+
+  const left = smoothRail(rawLeft, 2);
+  const right = smoothRail(rawRight, 2);
 
   const ring = [...right];
   const last = dense.length - 1;
@@ -387,6 +424,36 @@ function sweptOutline(samples, medium, toolSettings) {
   const simplified = simplify(cleaned, SIMPLIFY_MM);
 
   return { points: simplified, reach };
+}
+
+export function outlinePathsFromPerformance(performance, settings = DEFAULT_PARAMETERS) {
+  const strokes = strokesFromPerformance(performance, settings);
+  const paths = [];
+  let minX = Infinity;
+  let maxX = -Infinity;
+  let minY = Infinity;
+  let maxY = -Infinity;
+
+  for (const stroke of strokes) {
+    if (!stroke.samples?.x?.length) continue;
+    const outline = sweptOutline(stroke.samples, stroke.medium, stroke.toolSettings);
+    if (!outline.points?.length) continue;
+    const flipped = outline.points.map((pt) => {
+      const y = -pt.y;
+      if (pt.x < minX) minX = pt.x;
+      if (pt.x > maxX) maxX = pt.x;
+      if (y < minY) minY = y;
+      if (y > maxY) maxY = y;
+      return { x: pt.x, y };
+    });
+    const d = pathData(flipped, true);
+    if (d) paths.push(d);
+  }
+
+  return {
+    paths,
+    bounds: paths.length && Number.isFinite(minX) ? { minX, maxX, minY, maxY } : null,
+  };
 }
 
 function pathData(points, close = true) {
