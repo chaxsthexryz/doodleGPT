@@ -268,3 +268,9 @@
     padding: 0 14px;
   }
 }
+
+/* Remove background toggle while the cutout model is unavailable: visibly off, drawing still works. */
+.pl-studio .lp-toggle:has(input:disabled) {
+  opacity: 0.55;
+  cursor: not-allowed;
+}

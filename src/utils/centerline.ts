@@ -1,7 +1,10 @@
 // Line image -> single-line pen strokes: threshold, Zhang-Suen thinning, skeleton graph tracing,
 // spur pruning, chaining straight through junctions, smoothing + RDP, fit into the canvas square,
 // then greedy nearest-neighbour ordering to cut pen-up travel on a plotter.
-import type { LineImage, Stroke } from '../types/lineArt'
+// Round 2 cleanup rules (scaled by detail): drop frame-border junk and long straight background
+// lines, thin out parallel hatching, cap the stroke count; an optional subject mask steers all of it.
+import type { LineImage, Stroke, SubjectMask } from '../types/lineArt'
+import { effectiveDetail, featherMask } from './classicLines'
 
 export interface CenterlineOptions {
   /** 0..1, default 0.5. Higher keeps more short strokes and small details. */
@@ -16,8 +19,66 @@ export interface CenterlineOptions {
   simplifyTolerance?: number
   /** Strokes shorter than this (canvas px) are dropped. Default from detail. */
   minStrokeLength?: number
-  /** Drop strokes that touch the image border (photo frame edges). Default false. */
+  /** Drop every stroke that touches the image border (photo frame edges), except subject strokes when a mask is given. Default false. */
   cleanEdges?: boolean
+  /** Subject matte (255 subject). Same aspect as img; resampled if the size differs. */
+  mask?: SubjectMask
+  /** Keep at most this many strokes. Default from detail: ~70 at 0, 120 at 0.5, 170 at 1. */
+  maxStrokes?: number
+}
+
+/** Default stroke cap for a 0..1 detail value. */
+export function defaultMaxStrokes(detail = 0.5): number {
+  return Math.round(70 + 100 * Math.min(1, Math.max(0, detail)))
+}
+
+interface Cand {
+  p: number[] // smoothed polyline, image px
+  len: number
+  straight: number // chord / length, 1 = ruler straight
+  ux: number // unit chord direction
+  uy: number
+  mx: number // bbox centre
+  my: number
+  cov: number // mean feathered-mask value along the stroke (1 without a mask)
+  band: number // share of points in the outer border band
+  nearEdge: boolean // within ~1.5% of the border (thinning and DoG lines often stop a few px short)
+  x0: number // bbox
+  y0: number
+  x1: number
+  y1: number
+  central: boolean // every point inside the face-ish central ellipse
+}
+
+/**
+ * Groups of 4+ roughly parallel, nearby, overlapping straight-ish strokes (stripes, hatching).
+ * Returns indices to drop: all but the outer two when `keepEveryOther` is false, else every other one.
+ */
+export function parallelClusterDrops(c: Array<Pick<Cand, 'len' | 'straight' | 'ux' | 'uy' | 'mx' | 'my'>>, gap: number, keepEveryOther: boolean): Set<number> {
+  const idx = c.map((_, i) => i).filter((i) => c[i].straight > 0.85)
+  const parent = new Map<number, number>(idx.map((i) => [i, i]))
+  const root = (i: number): number => { let r = i; while (parent.get(r)! !== r) r = parent.get(r)!; parent.set(i, r); return r }
+  const sin15 = 0.26
+  for (let a = 0; a < idx.length; a++) {
+    for (let b = a + 1; b < idx.length; b++) {
+      const p = c[idx[a]], q = c[idx[b]]
+      if (Math.abs(p.ux * q.uy - p.uy * q.ux) > sin15) continue
+      const dx = q.mx - p.mx, dy = q.my - p.my
+      if (Math.abs(dx * p.uy - dy * p.ux) > gap) continue // perpendicular distance
+      if (Math.abs(dx * p.ux + dy * p.uy) > (p.len + q.len) / 2) continue // must overlap along the line
+      parent.set(root(idx[a]), root(idx[b]))
+    }
+  }
+  const groups = new Map<number, number[]>()
+  for (const i of idx) { const r = root(i); groups.set(r, [...(groups.get(r) ?? []), i]) }
+  const drop = new Set<number>()
+  for (const g of groups.values()) {
+    if (g.length < 4) continue
+    const nx = -c[g[0]].uy, ny = c[g[0]].ux
+    g.sort((i, j) => (c[i].mx * nx + c[i].my * ny) - (c[j].mx * nx + c[j].my * ny))
+    g.forEach((i, k) => { if (k !== 0 && k !== g.length - 1 && (!keepEveryOther || k % 2)) drop.add(i) })
+  }
+  return drop
 }
 
 interface Edge {
@@ -156,7 +217,8 @@ function smooth(p: number[], closed: boolean, passes: number): number[] {
 export function traceCenterlines(img: LineImage, opts: CenterlineOptions = {}): Stroke[] {
   const { width: w, height: h, data } = img
   if (!w || !h) return []
-  const detail = Math.min(1, Math.max(0, opts.detail ?? 0.5))
+  const rawDetail = Math.min(1, Math.max(0, opts.detail ?? 0.5))
+  const detail = effectiveDetail(rawDetail)
   const threshold = opts.threshold ?? 128
   const canvasSize = opts.canvasSize ?? 520
   const margin = opts.margin ?? 24
@@ -176,6 +238,10 @@ export function traceCenterlines(img: LineImage, opts: CenterlineOptions = {}): 
     }
   }
   if (!inkArea) return []
+  const feather = opts.mask ? featherMask(opts.mask, w, h) : null
+  if (feather) {
+    for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) if (feather[y * w + x] < 0.35) bin[(y + 1) * W + x + 1] = 0
+  }
 
   // 2. Remove specks, fill pinholes (they would turn into tiny skeleton loops).
   const stack = new Int32Array(W * H)
@@ -386,23 +452,89 @@ export function traceCenterlines(img: LineImage, opts: CenterlineOptions = {}): 
   for (let e = 0; e < link.length; e++) if (edges[e >> 1].alive && !used[e >> 1] && link[e] < 0) follow(e)
   for (let k = 0; k < edges.length; k++) if (edges[k].alive && !used[k]) follow(k * 2)
 
-  // 10. Clean, smooth, simplify, scale.
-  const ox = (canvasSize - w * scale) / 2
-  const oy = (canvasSize - h * scale) / 2
-  const edgeGap = 2
-  const strokes: Stroke[] = []
+  // 10. Clean, smooth, measure (image px).
+  const maxDim = Math.max(w, h)
+  const bandX = 0.04 * w, bandY = 0.04 * h
+  const cands: Cand[] = []
   for (const c of chains) {
     let p = c.pts
     if (p.length < 4) continue
-    if (opts.cleanEdges) {
-      let touches = false
-      for (let i = 0; i < p.length && !touches; i += 2) {
-        touches = p[i] < edgeGap || p[i + 1] < edgeGap || p[i] > w - edgeGap || p[i + 1] > h - edgeGap
-      }
-      if (touches) continue
+    const L0 = polyLen(p)
+    if (!c.attached && L0 * scale < minLen) continue
+    p = smooth(p, c.closed, 2)
+    const n = p.length / 2
+    const nearGap = Math.max(3, 0.015 * Math.max(w, h))
+    let nearEdge = false, band = 0, cov = 0, central = true
+    let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity
+    for (let i = 0; i < p.length; i += 2) {
+      const x = p[i], y = p[i + 1]
+      if (x < nearGap || y < nearGap || x > w - nearGap || y > h - nearGap) nearEdge = true
+      if (x < bandX || y < bandY || x > w - bandX || y > h - bandY) band++
+      if (feather) cov += feather[Math.min(h - 1, Math.max(0, Math.round(y))) * w + Math.min(w - 1, Math.max(0, Math.round(x)))]
+      if (((x - 0.5 * w) / (0.3 * w)) ** 2 + ((y - 0.4 * h) / (0.36 * h)) ** 2 > 1) central = false
+      x0 = Math.min(x0, x); y0 = Math.min(y0, y); x1 = Math.max(x1, x); y1 = Math.max(y1, y)
     }
-    if (!c.attached && polyLen(p) * scale < minLen) continue
-    p = rdp(smooth(p, c.closed, 2), tolPx)
+    // A mask overrides cleanEdges for the subject: shoulders and torso run off the bottom of most portraits.
+    if (opts.cleanEdges && nearEdge && !(feather && cov / n > 0.6)) continue
+    const len = polyLen(p)
+    const cdx = p[p.length - 2] - p[0], cdy = p[p.length - 1] - p[1]
+    const chord = Math.hypot(cdx, cdy)
+    // Closed loops have no chord: use the bbox diagonal as direction, and they never count as straight.
+    const ux = chord > 1e-6 ? cdx / chord : (x1 - x0) / (Math.hypot(x1 - x0, y1 - y0) || 1)
+    const uy = chord > 1e-6 ? cdy / chord : (y1 - y0) / (Math.hypot(x1 - x0, y1 - y0) || 1)
+    cands.push({
+      p, len, straight: len > 0 ? chord / len : 0, ux, uy, mx: (x0 + x1) / 2, my: (y0 + y1) / 2,
+      cov: feather ? cov / n : 1, band: band / n, nearEdge, central, x0, y0, x1, y1,
+    })
+  }
+
+  // 11. Background rules.
+  const longLen = maxDim * (0.14 + 0.08 * rawDetail)
+  const shortEdge = maxDim * (0.14 - 0.06 * rawDetail)
+  const axis = 0.21 // sin(12 deg)
+  const edgeRules = !!opts.cleanEdges
+  const kept = cands.filter((c) => {
+    const subject = feather && c.cov > 0.6
+    // Border rules follow the Clean edges toggle, and never remove what the mask says is the subject.
+    if (edgeRules && !subject && c.band > 0.6) return false // cut-off posters, frame lines
+    if (edgeRules && c.nearEdge && !subject && (c.len < shortEdge || c.straight > 0.9)) return false
+    // Small marks hugging the frame (poster text, shelf clutter): bbox inside the outer 10%.
+    if (edgeRules && !subject && c.len < shortEdge &&
+      (c.x1 < 0.1 * w || c.x0 > 0.9 * w || c.y1 < 0.1 * h || c.y0 > 0.9 * h)) return false
+    if (c.len > longLen && c.straight > 0.93) {
+      if (feather) return c.cov >= 0.5
+      // No mask: door frames and wall edges are near-vertical/horizontal lines in the outer 30%.
+      // Only with Clean edges on, since buildings and tables have such lines too.
+      if (!edgeRules) return true
+      if (Math.abs(c.ux) < axis && (c.mx < 0.3 * w || c.mx > 0.7 * w)) return false
+      if (Math.abs(c.uy) < axis && (c.my < 0.3 * h || c.my > 0.7 * h)) return false
+    }
+    return true
+  })
+
+  // 12. Hatching / stripes: keep the outer lines of each parallel group (every other one at high detail).
+  const drop = parallelClusterDrops(kept, maxDim * 0.05, rawDetail >= 0.5)
+  let final = kept.filter((_, i) => !drop.has(i))
+
+  // 13. Cap: rank by length, mask coverage and closeness to the centre. Face strokes inside a mask always stay.
+  const cap = Math.max(0, Math.round(opts.maxStrokes ?? defaultMaxStrokes(rawDetail)))
+  if (final.length > cap) {
+    const half = Math.hypot(w, h) / 2
+    const score = (c: Cand) => c.len * (feather ? 0.3 + 0.7 * c.cov : 1) *
+      (1 - 0.5 * Math.min(1, Math.hypot(c.mx - w / 2, c.my - h / 2) / half))
+    const protect = (c: Cand) => !!feather && c.central && c.cov > 0.8
+    const fixed = final.filter(protect)
+    const rest = final.filter((c) => !protect(c)).sort((a, b) => score(b) - score(a))
+    fixed.sort((a, b) => score(b) - score(a))
+    final = fixed.slice(0, cap).concat(rest.slice(0, Math.max(0, cap - fixed.length)))
+  }
+
+  // 14. Simplify and scale into the canvas.
+  const ox = (canvasSize - w * scale) / 2
+  const oy = (canvasSize - h * scale) / 2
+  const strokes: Stroke[] = []
+  for (const c of final) {
+    const p = rdp(c.p, tolPx)
     if (p.length < 4) continue
     const st: Stroke = []
     for (let i = 0; i < p.length; i += 2) {

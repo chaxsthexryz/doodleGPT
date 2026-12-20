@@ -77,6 +77,7 @@
           <h2 id="what-we-collect">What we collect</h2>
           <p>Nothing you type or draw leaves your browser. tackii downloads its handwriting and doodle models once, then runs them locally with WebAssembly. Your letters, prompts and sketches are generated and kept on your device.</p>
           <p>Photo to Line Drawing works the same way. The photo you pick is read and turned into a drawing inside your browser tab, and it is never uploaded. To do that, your browser downloads the line drawing model from models.tackii.com and the ONNX Runtime files from tackii.com. Those are one-way downloads: nothing about your photo is sent back.</p>
+          <p>When Remove background is on, your browser also downloads the background removal model (MODNet) from Hugging Face (huggingface.co and its download servers). Like any web request, Hugging Face sees your IP address, but no photo or drawing is sent; finding the person happens on your device.</p>
           <p>We do not ask for an account, a name or an email address. We use Google Analytics (loaded through Google Tag Manager) only to measure aggregate page visits, countries, and tool usage; the words, signatures, and drawings you create never leave your device. Our host also keeps standard server logs (IP address, browser type, pages requested) for up to 30 days to keep the site secure and running.</p>
           <p>The Inter and Caveat fonts are loaded from Google Fonts (fonts.googleapis.com and fonts.gstatic.com), which receives your IP address like any web request.</p>
 

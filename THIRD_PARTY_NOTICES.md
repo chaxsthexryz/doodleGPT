@@ -30,3 +30,9 @@
 - **License:** MIT License
 - **Source:** https://github.com/microsoft/onnxruntime
 - **Usage:** WebAssembly runtime (`onnxruntime-web`) that runs the line drawing model inside a Web Worker on the user's device.
+
+## 6. MODNet (`ZHKKKe/MODNet`)
+- **Copyright:** Zhanghan Ke and contributors (Ke et al., "MODNet: Real-Time Trimap-Free Portrait Matting via Objective Decomposition", AAAI 2022)
+- **License:** Apache License, Version 2.0
+- **Source:** https://github.com/ZHKKKe/MODNet (ONNX conversion: https://huggingface.co/Xenova/modnet, Apache-2.0)
+- **Usage:** Portrait matting model (quantized ONNX, downloaded from Hugging Face) run in the browser by Photo to Line Drawing's Remove background option to drop the room behind a person before tracing.

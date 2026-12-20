@@ -1,7 +1,7 @@
 import { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type DragEvent, type ReactNode } from 'react'
 import { Check, ChevronDown, Copy, Download, Droplets, FileCode2, FileText, ImagePlus, Loader2, MoreHorizontal, PenLine, Play } from 'lucide-react'
 import { INK_PRESETS } from '../data/templates'
-import type { LineArtStatus, LineImage, Stroke } from '../types/lineArt'
+import type { LineArtStatus, LineImage, Stroke, SubjectMask, SubjectStatus } from '../types/lineArt'
 import { traceCenterlines } from '../utils/centerline'
 import { classicLineArt } from '../utils/classicLines'
 import { ACCEPTED_PHOTO_TYPES, loadPhoto } from '../utils/imageInput'
@@ -21,6 +21,7 @@ const WetInkDoodleCanvas = lazy(() => import('./WetInkDoodleCanvas'))
 
 type Photo = Awaited<ReturnType<typeof loadPhoto>>
 type LineArtClient = typeof import('../engine/lineArtClient')
+type SubjectClient = typeof import('../engine/subjectClient')
 type Mode = 'quick' | 'detailed'
 type PopId = 'ink' | 'line' | 'download'
 type ExportId = 'svg' | 'png' | 'letter' | 'a4'
@@ -69,8 +70,13 @@ export function PhotoLineStudio() {
   const [detailed, setDetailed] = useState<{ photo: Photo; line: LineImage } | null>(null)
   const [detailedBusy, setDetailedBusy] = useState(false)
   const [detailedError, setDetailedError] = useState('')
-  const [detail, setDetail] = useState(0.5)
-  const [cleanEdges, setCleanEdges] = useState(false)
+  const [detail, setDetail] = useState(0.45)
+  const [cleanEdges, setCleanEdges] = useState(true)
+  const [removeBg, setRemoveBg] = useState(true)
+  const [subjectStatus, setSubjectStatus] = useState<SubjectStatus>({ state: 'idle' })
+  // Per-photo cutout result: mask is null when no person was found or the run failed.
+  const [subject, setSubject] = useState<{ photo: Photo; mask: SubjectMask | null; failed: boolean } | null>(null)
+  const [subjectBusy, setSubjectBusy] = useState(false)
   const [lineWeight, setLineWeight] = useState(1.8)
   const [inkColor, setInkColor] = useState(INK_PRESETS[1].color)
   const [wetInkMode, setWetInkMode] = useState(false)
@@ -86,13 +92,19 @@ export function PhotoLineStudio() {
   const moreRef = useRef<HTMLDivElement>(null)
   const wetRef = useRef<WetInkDoodleHandle | null>(null)
   const clientRef = useRef<LineArtClient | null>(null)
+  const subjectRef = useRef<SubjectClient | null>(null)
   const modePicked = useRef(false)
   const autoPlay = useRef(false)
   const photoReq = useRef(0)
+  const unsubs = useRef<Array<() => void>>([])
+  useEffect(() => () => unsubs.current.splice(0).forEach((off) => off()), [])
 
   const useDetailed = mode === 'detailed' && !!photo && detailed?.photo === photo
   const detailedLine = useDetailed ? detailed?.line ?? null : null
   const hasDrawing = strokes.length > 0
+  const subjectUnavailableNow = subjectStatus.state === 'unavailable' || subjectStatus.state === 'error'
+  const subjectDone = removeBg && !subjectUnavailableNow && !!photo && subject?.photo === photo
+  const subjectMask = subjectDone ? subject?.mask ?? null : null
 
   // The model client (and ONNX Runtime behind it) loads only once a photo is chosen, never on page load.
   const startModel = useCallback(async () => {
@@ -100,12 +112,59 @@ export function PhotoLineStudio() {
     try {
       const client = await import('../engine/lineArtClient')
       clientRef.current = client
-      client.onLineArtStatus(setStatus)
+      unsubs.current.push(client.onLineArtStatus(setStatus))
       client.preloadLineArt()
     } catch {
       setStatus({ state: 'unavailable' })
     }
   }, [])
+
+  // The cutout model (MODNet) also loads only after a photo is chosen, and only while Remove background is on.
+  const startSubject = useCallback(async () => {
+    if (subjectRef.current) return
+    try {
+      const client = await import('../engine/subjectClient')
+      subjectRef.current = client
+      unsubs.current.push(client.onSubjectStatus(setSubjectStatus))
+      client.preloadSubject()
+    } catch {
+      setSubjectStatus({ state: 'unavailable' })
+    }
+  }, [])
+
+  useEffect(() => {
+    if (!photo || !removeBg) return
+    // preloadSubject() also retries a download that was unavailable earlier.
+    if (subjectRef.current) subjectRef.current.preloadSubject()
+    else void startSubject()
+  }, [photo, removeBg, startSubject])
+
+  // Cutout pass: once per photo when the model is ready; the drawing is then traced again with the mask.
+  useEffect(() => {
+    const client = subjectRef.current
+    if (!photo || !removeBg || !client || subjectStatus.state !== 'ready' || subject?.photo === photo) return
+    let alive = true
+    setSubjectBusy(true)
+    client
+      .runSubjectMask(photo.image)
+      .then((mask) => {
+        if (!alive) return
+        const usable = client.isUsableSubject(mask)
+        setSubjectBusy(false)
+        setSubject({ photo, mask: usable ? mask : null, failed: false })
+        // The background is about to vanish, so replay "watch it draw" on the cleaner drawing.
+        if (usable) autoPlay.current = true
+      })
+      .catch(() => {
+        if (!alive) return
+        setSubjectBusy(false)
+        setSubject({ photo, mask: null, failed: true })
+      })
+    return () => {
+      alive = false
+      setSubjectBusy(false)
+    }
+  }, [photo, removeBg, subjectStatus.state, subject])
 
   const handleFile = useCallback(
     async (file: File) => {
@@ -199,8 +258,9 @@ export function PhotoLineStudio() {
     setTracing(true)
     const timer = window.setTimeout(() => {
       try {
-        const line = detailedLine ?? classicLineArt(photo.image, { detail })
-        const next = traceCenterlines(line, { detail, cleanEdges, canvasSize: CANVAS_SIZE })
+        const mask = subjectMask ?? undefined
+        const line = detailedLine ?? classicLineArt(photo.image, { detail, mask })
+        const next = traceCenterlines(line, { detail, cleanEdges, canvasSize: CANVAS_SIZE, mask })
         if (autoPlay.current) {
           autoPlay.current = false
           setPlay((p) => ({ id: (p?.id ?? 0) + 1, strokes: next }))
@@ -212,7 +272,7 @@ export function PhotoLineStudio() {
       setTracing(false)
     }, TRACE_DEBOUNCE_MS)
     return () => window.clearTimeout(timer)
-  }, [photo, detail, cleanEdges, detailedLine])
+  }, [photo, detail, cleanEdges, detailedLine, subjectMask])
 
   const timings = useMemo(() => drawTimings(strokes), [strokes])
   const animating = !wetInkMode && play !== null && play.strokes === strokes
@@ -307,6 +367,19 @@ export function PhotoLineStudio() {
     detailedNote = `Downloading the detail model${progressPct !== null ? ` (${progressPct}%)` : ''}. Quick is shown meanwhile.`
   else if (detailedBusy) detailedNote = 'Drawing the detailed version…'
   else detailedNote = 'Detailed picks up soft edges like hair and fabric.'
+
+  const subjectUnavailable = subjectStatus.state === 'unavailable' || subjectStatus.state === 'error'
+  const subjectPct = subjectStatus.progress !== undefined ? Math.round(subjectStatus.progress * 100) : null
+  const subjectDownloading = removeBg && !!photo && subjectStatus.state === 'downloading'
+  let subjectNote = 'Finds the person in your photo and drops the room behind. Works best on people.'
+  if (removeBg && photo) {
+    if (subjectUnavailable) subjectNote = 'Background removal is not available right now, so the whole photo is drawn.'
+    else if (subjectDone && subject?.failed) subjectNote = 'Could not find the person in this photo, so the whole photo is drawn.'
+    else if (subjectDone && !subjectMask) subjectNote = 'No person found, so the whole photo is drawn.'
+    else if (subjectDownloading)
+      subjectNote = `Downloading the background model${subjectPct !== null ? ` (${subjectPct}%)` : ''}. The whole photo is shown meanwhile.`
+    else if (subjectBusy) subjectNote = 'Finding the person…'
+  }
 
   const shownMode = useDetailed ? 'Detailed' : 'Quick'
   const lineFill = `${((lineWeight - 0.8) / 3.2) * 100}%`
@@ -593,6 +666,35 @@ export function PhotoLineStudio() {
                     )}
                   </div>
 
+                  <label className="lp-toggle">
+                    <input
+                      type="checkbox"
+                      checked={removeBg && !subjectUnavailable}
+                      disabled={subjectUnavailable}
+                      aria-describedby="pl-subject-note"
+                      onChange={(e) => setRemoveBg(e.target.checked)}
+                    />
+                    Remove background
+                  </label>
+                  <div className="pl-mode-note">
+                    <p id="pl-subject-note" className="tool-left-note" aria-live="polite">
+                      {subjectNote}
+                    </p>
+                    {subjectDownloading && (
+                      <div
+                        className="pl-progress"
+                        role="progressbar"
+                        aria-label="Background model download"
+                        aria-valuemin={0}
+                        aria-valuemax={100}
+                        aria-valuenow={subjectPct ?? undefined}
+                        data-indeterminate={subjectPct === null || undefined}
+                      >
+                        <span style={{ transform: `scaleX(${subjectPct !== null ? subjectPct / 100 : 0.3})` }} />
+                      </div>
+                    )}
+                  </div>
+
                   <label className="ri-slider">
                     <span className="ri-slider-labels">
                       <span>Detail</span>
@@ -611,7 +713,7 @@ export function PhotoLineStudio() {
 
                   <label className="lp-toggle">
                     <input type="checkbox" checked={cleanEdges} onChange={(e) => setCleanEdges(e.target.checked)} />
-                    Clean edges (drop lines touching the border)
+                    Clean edges (drop clutter along the border)
                   </label>
                 </div>
               </div>

@@ -22,3 +22,21 @@ export interface LineArtStatus {
   /** Short human-readable note, e.g. why the model is unavailable. */
   message?: string
 }
+
+/**
+ * Soft subject mask (e.g. a person matte). 255 = subject, 0 = background.
+ * Same width/height as the photo ImageData it was made from; `data.length === width * height`.
+ */
+export interface SubjectMask {
+  width: number
+  height: number
+  data: Uint8ClampedArray
+}
+
+export type SubjectState = 'idle' | 'downloading' | 'ready' | 'unavailable' | 'error'
+
+export interface SubjectStatus {
+  state: SubjectState
+  progress?: number
+  message?: string
+}

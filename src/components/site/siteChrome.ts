@@ -185,6 +185,12 @@ export const CREDITS = [
     use: 'Runs the line drawing model in your browser',
     license: 'MIT',
   },
+  {
+    name: 'MODNet',
+    href: 'https://github.com/ZHKKKe/MODNet',
+    use: 'Finds the person in a photo for background removal',
+    license: 'Apache-2.0',
+  },
   { name: 'Lucide', href: 'https://lucide.dev', use: 'Interface icons', license: 'ISC' },
 ]
 
