@@ -1,8 +1,8 @@
 # tackii
 
-> Free browser-based pen and paper creative tools: convert typed text into natural stroke-by-stroke handwriting, write flowing cursive, create transparent PNG signatures, sketch in WebGL2 wet ink, and generate single-line doodles for Cricut and plotters.
+> Free browser-based pen and paper creative tools: convert typed text into natural stroke-by-stroke handwriting, write flowing cursive, create transparent PNG signatures, sketch in WebGL2 wet ink, generate single-line doodles for Cricut and plotters, and turn photos into pen line drawings.
 
-Everything on tackii runs locally inside the user's browser tab via WebAssembly and WebGL2. Typed text, imported `.txt`/`.docx` files, and custom PDF sheets never leave the user's device.
+Everything on tackii runs locally inside the user's browser tab via WebAssembly and WebGL2. Typed text, imported `.txt`/`.docx` files, custom PDF sheets, and photos never leave the user's device.
 
 ## Pricing & Limits
 
@@ -18,6 +18,7 @@ Everything on tackii runs locally inside the user's browser tab via WebAssembly 
 - [Handwritten Signature Generator](https://tackii.com/signature-generator/): Type a name or draw freehand with live WebGL2 ink physics and export an auto-cropped transparent alpha PNG or vector SVG.
 - [Calligraphy & Wet Ink Studio](https://tackii.com/wet-ink/): Real-time WebGL2 liquid ink and paper fiber simulation supporting fountain pens, flex nibs, sheen inks, rollerballs, and markers.
 - [Doodle & Single-Line SVG Generator](https://tackii.com/doodle-generator/): Generate 4 hand-drawn pen sketch variations from short prompts and copy or export transparent PNGs or single-line centerline SVGs.
+- [Photo to Line Drawing](https://tackii.com/photo-to-line-drawing/): Turn a photo into a clean pen line drawing on the device (quick edge filter or the Informative Drawings model via ONNX Runtime Web), then export single-line SVG for Cricut and plotters, transparent PNG, a wet-ink render, or a printable coloring page PDF (US Letter or A4).
 
 ## Guides & Documentation
 

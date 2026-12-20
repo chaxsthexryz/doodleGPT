@@ -5,6 +5,7 @@ import { penEngine, type EngineSnapshot } from '../engine/engineClient'
 import type { PenType } from '../types/letter'
 import { penGroupAttrs, penLook, penStrokePath, slicePenStrokes } from '../utils/penTypes'
 import { layoutDrawingBlock } from '../utils/strokeLayout'
+import { buildStandaloneSvg, downloadBlob, strokesSvgToPngBlob } from '../utils/strokeExport'
 import { WET_QUALITY_OPTIONS, detectDefaultWetQuality, type WetQuality } from '../utils/wetInkExport'
 import type { WetInkDoodleHandle } from './WetInkDoodleCanvas'
 import { PEN_OPTIONS, inkName } from './EditorPanels'
@@ -64,44 +65,6 @@ const BG_MODES = [
 ] as const
 
 const CANVAS_SIZE = 520
-
-function downloadBlob(blob: Blob, filename: string) {
-  const url = URL.createObjectURL(blob)
-  const a = document.createElement('a')
-  a.href = url
-  a.download = filename
-  document.body.appendChild(a)
-  a.click()
-  document.body.removeChild(a)
-  setTimeout(() => URL.revokeObjectURL(url), 1000)
-}
-
-function buildStandaloneSvg(
-  strokes: Array<Array<[number, number]>>,
-  inkColor: string,
-  penType: PenType,
-  strokeWidth: number,
-  forceSingleLine = false
-): string {
-  const effectivePen = forceSingleLine ? 'gel' : penType
-  const look = penLook(effectivePen, strokeWidth, inkColor)
-  const attrs = penGroupAttrs(look)
-  const strokeAttr =
-    attrs.stroke === 'none'
-      ? ''
-      : ` stroke="${attrs.stroke}" stroke-width="${attrs.strokeWidth}" stroke-linecap="round" stroke-linejoin="round"`
-  const fillAttr = `fill="${attrs.fill}"`
-  const opacityAttr = attrs.opacity !== undefined ? ` opacity="${attrs.opacity}"` : ''
-  const paths = strokes
-    .map((pts, idx) => `  <path d="${penStrokePath(pts, effectivePen, strokeWidth, idx)}" />`)
-    .join('\n')
-  return `<?xml version="1.0" encoding="UTF-8"?>
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${CANVAS_SIZE} ${CANVAS_SIZE}" width="${CANVAS_SIZE}" height="${CANVAS_SIZE}">
-<g ${fillAttr}${strokeAttr}${opacityAttr}>
-${paths}
-</g>
-</svg>`
-}
 
 export function DoodleStudio() {
   const [engine, setEngine] = useState<EngineSnapshot>(() => penEngine.getSnapshot())
@@ -243,28 +206,9 @@ export function DoodleStudio() {
   const handleDownloadPng = async () => {
     if (!layout.strokes.length) return
     const svgText = buildStandaloneSvg(layout.strokes, inkColor, penType, strokeWidth * 2.2, false)
-    const blob = new Blob([svgText], { type: 'image/svg+xml;charset=utf-8' })
-    const url = URL.createObjectURL(blob)
-    try {
-      const img = await new Promise<HTMLImageElement>((resolve, reject) => {
-        const im = new Image()
-        im.onload = () => resolve(im)
-        im.onerror = () => reject(new Error('PNG conversion failed'))
-        im.src = url
-      })
-      const out = document.createElement('canvas')
-      out.width = 1600
-      out.height = 1600
-      const ctx = out.getContext('2d')!
-      ctx.drawImage(img, 0, 0, 1600, 1600)
-      const pngBlob = await new Promise<Blob>((resolve, reject) =>
-        out.toBlob((b) => (b ? resolve(b) : reject(new Error('PNG encode failed'))), 'image/png')
-      )
-      downloadBlob(pngBlob, `${slug}.png`)
-      toast('Downloaded transparent PNG (1600×1600)')
-    } finally {
-      URL.revokeObjectURL(url)
-    }
+    const pngBlob = await strokesSvgToPngBlob(svgText, 1600)
+    downloadBlob(pngBlob, `${slug}.png`)
+    toast('Downloaded transparent PNG (1600×1600)')
   }
 
   const sendToNotebookHref = useMemo(() => {

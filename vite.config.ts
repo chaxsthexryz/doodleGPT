@@ -18,6 +18,8 @@ function prettyMpaRewrite(req: Connect.IncomingMessage, _res: unknown, next: Con
       req.url = `/wet-ink/index.html${q}`
     } else if (pathname === '/doodle-generator' || pathname === '/doodle-generator/') {
       req.url = `/doodle-generator/index.html${q}`
+    } else if (pathname === '/photo-to-line-drawing' || pathname === '/photo-to-line-drawing/') {
+      req.url = `/photo-to-line-drawing/index.html${q}`
     } else if (pathname === '/how-it-works' || pathname === '/how-it-works/') {
       req.url = `/how-it-works/index.html${q}`
     } else if (pathname === '/guides' || pathname === '/guides/') {
@@ -73,6 +75,7 @@ export default defineConfig({
         'signature-generator': resolve(__dirname, 'signature-generator/index.html'),
         'wet-ink': resolve(__dirname, 'wet-ink/index.html'),
         'doodle-generator': resolve(__dirname, 'doodle-generator/index.html'),
+        'photo-to-line-drawing': resolve(__dirname, 'photo-to-line-drawing/index.html'),
         'how-it-works': resolve(__dirname, 'how-it-works/index.html'),
         guides: resolve(__dirname, 'guides/index.html'),
         'guide-text-to-handwriting': resolve(__dirname, 'guides/text-to-handwriting-guide/index.html'),
