@@ -3,6 +3,9 @@ export type CanvasTextRenderMode = 'wet-ink' | 'cursive' | 'font'
 
 export const TEXT_DRAG_MIME = 'application/x-tackii-studio-text'
 
+/** A text box whose text was cleared shows nothing (1×1 clear GIF) and keeps its size, instead of a placeholder word. */
+export const EMPTY_TEXT_SRC = 'data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7'
+
 export interface CanvasTextData {
   text: string
   color: string
@@ -14,6 +17,8 @@ export interface CanvasTextData {
   letterSize?: number
   nibWidth?: number
   flex?: number
+  /** Wet ink looseness (pen jitter); lower is neater. */
+  variation?: number
   penType?: string
   strokeWidth?: number
   fontSize?: number

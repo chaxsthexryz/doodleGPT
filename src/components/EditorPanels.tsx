@@ -170,6 +170,25 @@ export function HandPanel({
         })}
       </div>
 
+      <Button tone="ghost" size="sm" className="ri-rewrite" icon={<RotateCw size={13} />} onClick={onNewTake}>
+        Rewrite with a new take
+      </Button>
+      {onApplyToAll && (
+        <Button tone="ghost" size="sm" className="ri-rewrite" onClick={onApplyToAll}>
+          Apply style to all text
+        </Button>
+      )}
+    </Panel.Section>
+  )
+}
+
+/** Neatness as a percent: temperature 0 is 100% neat, 0.7 (the loosest) is 0%. */
+export const neatPercent = (temperature: number) => Math.round(((0.7 - temperature) / 0.7) * 100)
+
+/** Letter size slider, shown in its own toolbar pill so it sits outside the Hand list. */
+export function SizePanel({ hand, onChange }: { hand: HandStyle; onChange: (patch: Partial<HandStyle>, regenerate: boolean) => void }) {
+  return (
+    <Panel.Section title="Letter size">
       <Slider
         label="Letter size"
         valueText={String(Math.round(hand.scale))}
@@ -179,23 +198,23 @@ export function HandPanel({
         value={hand.scale}
         onChange={(v) => onChange({ scale: v }, false)}
       />
+    </Panel.Section>
+  )
+}
+
+/** Neatness slider (loose on the left, neat on the right), in its own toolbar pill. */
+export function NeatPanel({ hand, onChange }: { hand: HandStyle; onChange: (patch: Partial<HandStyle>, regenerate: boolean) => void }) {
+  return (
+    <Panel.Section title="Neatness">
       <Slider
-        label="Neat ↔ Loose"
-        valueText={hand.temperature.toFixed(2)}
+        label="Loose to neat"
+        valueText={`${neatPercent(hand.temperature)}%`}
         min={0}
         max={0.7}
         step={0.05}
-        value={hand.temperature}
-        onChange={(v) => onChange({ temperature: v }, true)}
+        value={Math.round((0.7 - hand.temperature) * 100) / 100}
+        onChange={(v) => onChange({ temperature: Math.round((0.7 - v) * 100) / 100 }, true)}
       />
-      <Button tone="ghost" size="sm" className="ri-rewrite" icon={<RotateCw size={13} />} onClick={onNewTake}>
-        Rewrite with a new take
-      </Button>
-      {onApplyToAll && (
-        <Button tone="ghost" size="sm" className="ri-rewrite" onClick={onApplyToAll}>
-          Apply style to all text
-        </Button>
-      )}
     </Panel.Section>
   )
 }

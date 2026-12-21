@@ -17,7 +17,7 @@ Before editing any code or styles in this repository, read root `CLAUDE.md` in f
 2. **Respect Wet Ink & Shader Invariants (`WetInkStudio.tsx`, `scene-renderer.js`)**:
    - Keep `u_layer == 3` linear unpremultiplication intact so transparent cutouts over dark backgrounds have zero white fringe.
    - Keep `Dry now` as an optional 1-press ON/OFF toggle (`dryNowOn`): animate in-place when OFF, render & dry immediately when ON. Never auto-reset `inkTransform` (`refreshInkInPlace` + `pendingAnchorRef`) on Hand, Pen, Ink, or slider edits.
-   - Keep `SPEED_OPTIONS` as `1× | 2× | 3×` defaulting to `3×` across Wet Ink, Signature, and Cursive.
+   - Keep Speed as the one-click `SpeedButton` cycling `1× → 2× → 3× → 4×` (`0.5 / 1 / 2 / 4`), defaulting to `3×` across Wet Ink, Signature, and Cursive.
    - Export native high-res (`Full HD 2400 px` / `4K 3840 px`), never preview thumbnails.
 
 3. **Respect Overlay, Layering & Copy Rules**:

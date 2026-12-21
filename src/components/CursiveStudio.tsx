@@ -1,3 +1,4 @@
+import { SpeedButton, speedMultiplier, DEFAULT_SPEED, type SpeedId } from './ui/SpeedButton'
 import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react'
 import {
   AlignCenter,
@@ -50,6 +51,7 @@ import {
   type CanvasImageItem,
   type CanvasTextData,
   type InkTransform,
+  EMPTY_TEXT_SRC,
 } from '../utils/canvasOverlays'
 import { LayersPopover } from './ui/LayersPopover'
 import { INK_PRESETS } from '../data/templates'
@@ -85,7 +87,7 @@ const CURSIVE_PEN_OPTIONS = PEN_OPTIONS.filter((p) => p.value !== 'crayon')
 const DEFAULT_CURSIVE_TEXT = 'Always yours,\nMeet me where the river bends.'
 
 type BgMode = 'cream' | 'white' | 'checker' | 'parchment' | 'ruled' | 'photo'
-type PopId = 'pen' | 'ink' | 'style' | 'paper' | 'download'
+type PopId = 'size' | 'neat' | 'hand' | 'pen' | 'ink' | 'paper' | 'download'
 
 const CURSIVE_BACKGROUNDS: Array<{ id: Exclude<BgMode, 'photo'>; label: string; hex: string }> = [
   { id: 'cream', label: 'Cream Cotton', hex: '#FBF7EE' },
@@ -303,11 +305,6 @@ async function svgToPngBlob(svgText: string, viewW: number, viewH: number, targe
   }
 }
 
-const SPEED_OPTIONS: Array<{ value: '1' | '2' | '3'; label: string }> = [
-  { value: '1', label: '1×' },
-  { value: '2', label: '2×' },
-  { value: '3', label: '3×' },
-]
 
 function computeStrokeBounds(strokes: StrokePolyline[], pad = 14) {
   let minX = Infinity
@@ -448,7 +445,7 @@ export function CursiveStudio() {
   const [fontSize, setFontSize] = useState(72)
   const [temperature, setTemperature] = useState(0.2)
   const [strokeWidth, setStrokeWidth] = useState(1.7)
-  const [speedId, setSpeedId] = useState<'1' | '2' | '3'>('3')
+  const [speedId, setSpeedId] = useState<SpeedId>(DEFAULT_SPEED)
   const [exportRes, setExportRes] = useState<'hd' | '4k'>('hd')
   const [align, setAlign] = useState<'left' | 'center'>('center')
   const [bgMode, setBgMode] = useState<BgMode>('cream')
@@ -722,6 +719,7 @@ export function CursiveStudio() {
         if (im.id !== id || im.kind !== 'text' || !im.textData) return im
         const nextData: CanvasTextData = { ...im.textData, ...patch }
         const firstLine = nextData.text.trim().split('\n')[0] || 'Text'
+        if (!nextData.text.trim()) return { ...im, name: firstLine, textData: nextData, src: EMPTY_TEXT_SRC }
         if ((nextData.renderMode ?? 'cursive') === 'font') {
           const rendered = renderTextLayerDataUrl(nextData)
           const nextWPct = Math.max(8, Math.min(90, im.widthPct * (rendered.width / Math.max(1, im.naturalWidth))))
@@ -753,6 +751,16 @@ export function CursiveStudio() {
       }
     }
   }
+
+  // A text box left empty is removed once it is no longer selected, instead of being refilled with a placeholder.
+  const prevSelectedRef = useRef<string | null>(null)
+  useEffect(() => {
+    const prevId = prevSelectedRef.current
+    prevSelectedRef.current = selectedId
+    if (!prevId || prevId === selectedId) return
+    const left = canvasStateRef.current.images.find((im) => im.id === prevId && im.kind === 'text')
+    if (left && !left.textData?.text.trim()) setImages((prev) => prev.filter((im) => im.id !== prevId))
+  }, [selectedId])
 
   const handleDuplicateSelected = () => {
     const cur = canvasStateRef.current
@@ -1058,7 +1066,7 @@ export function CursiveStudio() {
     const step = (now: number) => {
       const dt = Math.min(0.05, (now - last) / 1000)
       last = now
-      const speedMult = speedId === '1' ? 0.5 : speedId === '2' ? 1 : 2
+      const speedMult = speedMultiplier(speedId)
       const speedPts = Math.max(260, total / 1.05) * speedMult
       setRevealed((prev) => {
         const next = Math.min(total, prev + speedPts * dt)
@@ -1432,7 +1440,9 @@ export function CursiveStudio() {
   const canExport = stageGeometry.alignedStrokes.length > 0
 
   const sizeFill = `${Math.max(0, Math.min(100, ((effectiveFontSize - 32) / (128 - 32)) * 100))}%`
-  const flowFill = `${((effectiveTemperature - 0.08) / (0.45 - 0.08)) * 100}%`
+  // Neatness runs the other way from temperature: 0.45 (loosest) is 0%, 0.08 (neatest) is 100%.
+  const neatPct = Math.round(((0.45 - effectiveTemperature) / (0.45 - 0.08)) * 100)
+  const flowFill = `${neatPct}%`
   const widthFill = `${((effectiveStrokeWidth - 1.1) / (3.2 - 1.1)) * 100}%`
 
   return (
@@ -1473,6 +1483,7 @@ export function CursiveStudio() {
               <Button tone="ghost" className="ed-top-secondary" disabled={!canExport} onClick={handleReplay}>
                 Replay
               </Button>
+              <SpeedButton className="ed-top-secondary ed-top-speed" value={speedId} onChange={setSpeedId} />
               <Button tone="ghost" className="ed-top-secondary" disabled={!canExport} onClick={handleCopyPng}>
                 {copiedPng ? 'Copied' : 'Copy PNG'}
               </Button>
@@ -1759,11 +1770,6 @@ export function CursiveStudio() {
                     setText(v)
                     triggerSynthesis(v, writer, temperature, seed, false)
                   }}
-                  onBlur={() => {
-                    if (selectedTextItem && !selectedTextItem.textData?.text.trim()) {
-                      updateTextLayer(selectedTextItem.id, { text: 'Text' })
-                    }
-                  }}
                 />
               </div>
 
@@ -1837,8 +1843,143 @@ export function CursiveStudio() {
             <section className="ed-preview" aria-label="Cursive preview">
               <div className="ed-settings" role="toolbar" aria-label="Cursive appearance settings">
                 <Popover
-                  label="Pen type"
-                  triggerClassName="ed-pill"
+                  label={selectedTextItem ? 'Selected text size' : 'Letter size'}
+                  triggerClassName="ed-pill ed-pill-size"
+                  triggerProps={{ title: `Letter size: ${effectiveFontSize}px` }}
+                  trigger={pill('Size', String(effectiveFontSize))}
+                  className="ed-popover ed-popover-slim"
+                  {...pillProps('size')}
+                >
+                  <Panel.Section title={selectedTextItem ? 'Selected text size' : 'Letter size'}>
+                  <label className="ri-slider">
+                    <span className="ri-slider-labels">
+                      <span>Size</span>
+                      <span className="ri-slider-value">{effectiveFontSize}px</span>
+                    </span>
+                    <input
+                      type="range"
+                      min={32}
+                      max={128}
+                      step={2}
+                      value={effectiveFontSize}
+                      style={{ '--fill': sizeFill } as CSSProperties}
+                      onChange={(e) => {
+                        const nextSz = Number(e.target.value)
+                        if (selectedTextItem) {
+                          updateTextLayer(selectedTextItem.id, { fontSize: nextSz, renderMode: 'cursive', font: 'hand' }, false, true)
+                          return
+                        }
+                        setFontSize(nextSz)
+                      }}
+                    />
+                  </label>
+                  </Panel.Section>
+                </Popover>
+                <Popover
+                  label={selectedTextItem ? 'Selected text neatness' : 'Neatness'}
+                  triggerClassName="ed-pill ed-pill-neat"
+                  triggerProps={{ title: `Neatness: ${neatPct}%` }}
+                  trigger={pill('Neat', `${neatPct}%`)}
+                  className="ed-popover ed-popover-slim"
+                  {...pillProps('neat')}
+                >
+                  <Panel.Section title={selectedTextItem ? 'Selected text neatness' : 'Neatness'}>
+                  <label className="ri-slider">
+                    <span className="ri-slider-labels">
+                      <span>Loose to neat</span>
+                      <span className="ri-slider-value">{neatPct}%</span>
+                    </span>
+                    <input
+                      type="range"
+                      min={0.08}
+                      max={0.45}
+                      step={0.01}
+                      value={Math.round((0.53 - effectiveTemperature) * 100) / 100}
+                      style={{ '--fill': flowFill } as CSSProperties}
+                      onChange={(e) => {
+                        const nextT = Math.round((0.53 - Number(e.target.value)) * 100) / 100
+                        if (selectedTextItem) {
+                          updateTextLayer(selectedTextItem.id, { temperature: nextT, renderMode: 'cursive', font: 'hand' }, false, true)
+                          return
+                        }
+                        setTemperature(nextT)
+                        triggerSynthesis(text, writer, nextT, seed, true)
+                      }}
+                    />
+                  </label>
+                  </Panel.Section>
+                </Popover>
+                <button
+                  type="button"
+                  className="ed-pill ed-pill-dice"
+                  title="Try another cursive hand"
+                  aria-label="Random hand"
+                  onClick={() => {
+                    setDiceSpin((k) => k + 1)
+                    handleRandomHand()
+                  }}
+                >
+                  <Dices key={diceSpin} size={14} className={diceSpin ? 'ed-dice-spin' : undefined} aria-hidden="true" />
+                </button>
+                <Popover
+                  label={selectedTextItem ? 'Selected text hand' : 'Cursive hand'}
+                  triggerClassName="ed-pill ed-pill-hand"
+                  triggerProps={{ title: `Hand: ${(CURSIVE_HANDS.find((h) => h.id === effectiveHandId) ?? CURSIVE_HANDS[0]).name} · ${(CURSIVE_HANDS.find((h) => h.id === effectiveHandId) ?? CURSIVE_HANDS[0]).desc}` }}
+                  trigger={pill(
+                    'Hand',
+                    (() => {
+                      const h = (CURSIVE_HANDS.find((h) => h.id === effectiveHandId) ?? CURSIVE_HANDS[0])
+                      const hp = WRITER_PREVIEWS[h.id]
+                      return hp ? (
+                        <>
+                          <svg className="ed-pill-hand-svg" viewBox={hp.viewBox} style={{ color: effectiveInkColor }} aria-hidden="true">
+                            <g fill="none" stroke="currentColor" strokeWidth={2.0} strokeLinecap="round" strokeLinejoin="round">
+                              {hp.paths.map((d, idx) => (
+                                <path key={idx} d={d} />
+                              ))}
+                            </g>
+                          </svg>
+                          <span className="ed-pill-hand-style">{h.name}</span>
+                        </>
+                      ) : (
+                        h.name
+                      )
+                    })()
+                  )}
+                  className="ed-popover"
+                  {...pillProps('hand')}
+                >
+                  <Panel.Section title={selectedTextItem ? 'Selected text hand' : 'Cursive hand'}>
+                    <div className="tool-pop-list">
+                      {CURSIVE_HANDS.map((h) => {
+                        const hp = WRITER_PREVIEWS[h.id]
+                        return (
+                          <button
+                            key={h.id}
+                            type="button"
+                            className="tool-pop-item wet-hand-item"
+                            aria-pressed={effectiveHandId === h.id}
+                            onClick={() => handleSelectHand(h.id)}
+                          >
+                            {hp && (
+                              <svg className="wet-hand-svg" viewBox={hp.viewBox} style={{ color: effectiveInkColor }} aria-hidden="true">
+                                <g fill="none" stroke="currentColor" strokeWidth={2.0} strokeLinecap="round" strokeLinejoin="round">
+                                  {hp.paths.map((d, idx) => (
+                                    <path key={idx} d={d} />
+                                  ))}
+                                </g>
+                              </svg>
+                            )}
+                            <span>{h.name} · {h.desc}</span>
+                          </button>
+                        )
+                      })}
+                    </div>
+                  </Panel.Section>
+                </Popover>
+                <Popover
+                  label="Pen, nib and alignment"
+                  triggerClassName="ed-pill ed-pill-pen"
                   trigger={pill('Pen', CURSIVE_PEN_OPTIONS.find((p) => p.value === effectivePenType)?.label ?? 'Fountain')}
                   className="ed-popover"
                   {...pillProps('pen')}
@@ -1858,11 +1999,64 @@ export function CursiveStudio() {
                       }}
                     />
                   </Panel.Section>
+                  <Panel.Section title={selectedTextItem ? 'Selected text nib & layout' : 'Nib & layout'}>
+                    <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
+                      {!selectedTextItem && (
+                        <div className="ri-field">
+                          <span>Alignment</span>
+                          <div className="cursive-align-row">
+                            <button
+                              type="button"
+                              className="tool-pop-item"
+                              aria-pressed={align === 'left'}
+                              onClick={() => setAlign('left')}
+                            >
+                              <AlignLeft size={13} aria-hidden="true" />
+                              <span>Left</span>
+                            </button>
+                            <button
+                              type="button"
+                              className="tool-pop-item"
+                              aria-pressed={align === 'center'}
+                              onClick={() => setAlign('center')}
+                            >
+                              <AlignCenter size={13} aria-hidden="true" />
+                              <span>Center</span>
+                            </button>
+                          </div>
+                        </div>
+                      )}
+
+                      <label className="ri-slider">
+                        <span className="ri-slider-labels">
+                          <span>Nib thickness</span>
+                          <span className="ri-slider-value">{effectiveStrokeWidth.toFixed(1)}px</span>
+                        </span>
+                        <input
+                          type="range"
+                          min={1.1}
+                          max={3.2}
+                          step={0.1}
+                          value={effectiveStrokeWidth}
+                          style={{ '--fill': widthFill } as CSSProperties}
+                          onChange={(e) => {
+                            const nextW = Number(e.target.value)
+                            if (selectedTextItem) {
+                              updateTextLayer(selectedTextItem.id, { strokeWidth: nextW, renderMode: 'cursive', font: 'hand' }, false, true)
+                              return
+                            }
+                            setStrokeWidth(nextW)
+                          }}
+                        />
+                      </label>
+                    </div>
+                  </Panel.Section>
                 </Popover>
 
                 <Popover
                   label="Ink color"
-                  triggerClassName="ed-pill"
+                  triggerClassName="ed-pill ed-pill-ink"
+                  triggerProps={{ title: `Ink: ${inkName(effectiveInkColor)}` }}
                   trigger={pill(
                     'Ink',
                     <>
@@ -1929,116 +2123,9 @@ export function CursiveStudio() {
                 </Popover>
 
                 <Popover
-                  label="Size, flow and alignment"
-                  triggerClassName="ed-pill"
-                  trigger={pill('Style', `${effectiveFontSize}px · ${align === 'center' ? 'Center' : 'Left'}`)}
-                  className="ed-popover"
-                  {...pillProps('style')}
-                >
-                  <Panel.Section title={selectedTextItem ? 'Selected text layout & nib' : 'Layout & nib'}>
-                    <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
-                      {!selectedTextItem && (
-                        <div className="ri-field">
-                          <span>Alignment</span>
-                          <div className="cursive-align-row">
-                            <button
-                              type="button"
-                              className="tool-pop-item"
-                              aria-pressed={align === 'left'}
-                              onClick={() => setAlign('left')}
-                            >
-                              <AlignLeft size={13} aria-hidden="true" />
-                              <span>Left</span>
-                            </button>
-                            <button
-                              type="button"
-                              className="tool-pop-item"
-                              aria-pressed={align === 'center'}
-                              onClick={() => setAlign('center')}
-                            >
-                              <AlignCenter size={13} aria-hidden="true" />
-                              <span>Center</span>
-                            </button>
-                          </div>
-                        </div>
-                      )}
-
-                      <label className="ri-slider">
-                        <span className="ri-slider-labels">
-                          <span>Size</span>
-                          <span className="ri-slider-value">{effectiveFontSize}px</span>
-                        </span>
-                        <input
-                          type="range"
-                          min={32}
-                          max={128}
-                          step={2}
-                          value={effectiveFontSize}
-                          style={{ '--fill': sizeFill } as CSSProperties}
-                          onChange={(e) => {
-                            const nextSz = Number(e.target.value)
-                            if (selectedTextItem) {
-                              updateTextLayer(selectedTextItem.id, { fontSize: nextSz, renderMode: 'cursive', font: 'hand' }, false, true)
-                              return
-                            }
-                            setFontSize(nextSz)
-                          }}
-                        />
-                      </label>
-
-                      <label className="ri-slider">
-                        <span className="ri-slider-labels">
-                          <span>Neat to flowing</span>
-                          <span className="ri-slider-value">{effectiveTemperature.toFixed(2)}</span>
-                        </span>
-                        <input
-                          type="range"
-                          min={0.08}
-                          max={0.45}
-                          step={0.02}
-                          value={effectiveTemperature}
-                          style={{ '--fill': flowFill } as CSSProperties}
-                          onChange={(e) => {
-                            const nextT = Number(e.target.value)
-                            if (selectedTextItem) {
-                              updateTextLayer(selectedTextItem.id, { temperature: nextT, renderMode: 'cursive', font: 'hand' }, false, true)
-                              return
-                            }
-                            setTemperature(nextT)
-                            triggerSynthesis(text, writer, nextT, seed, true)
-                          }}
-                        />
-                      </label>
-
-                      <label className="ri-slider">
-                        <span className="ri-slider-labels">
-                          <span>Nib thickness</span>
-                          <span className="ri-slider-value">{effectiveStrokeWidth.toFixed(1)}px</span>
-                        </span>
-                        <input
-                          type="range"
-                          min={1.1}
-                          max={3.2}
-                          step={0.1}
-                          value={effectiveStrokeWidth}
-                          style={{ '--fill': widthFill } as CSSProperties}
-                          onChange={(e) => {
-                            const nextW = Number(e.target.value)
-                            if (selectedTextItem) {
-                              updateTextLayer(selectedTextItem.id, { strokeWidth: nextW, renderMode: 'cursive', font: 'hand' }, false, true)
-                              return
-                            }
-                            setStrokeWidth(nextW)
-                          }}
-                        />
-                      </label>
-                    </div>
-                  </Panel.Section>
-                </Popover>
-
-                <Popover
                   label="Paper backdrop"
-                  triggerClassName="ed-pill"
+                  triggerClassName="ed-pill ed-pill-paper"
+                  triggerProps={{ title: `Paper: ${bgMode === 'photo' ? 'Photo' : bgObj.label}` }}
                   trigger={pill('Paper', bgMode === 'photo' ? 'Photo' : bgObj.label)}
                   className="ed-popover"
                   {...pillProps('paper')}
@@ -2083,18 +2170,6 @@ export function CursiveStudio() {
                     </div>
                   </Panel.Section>
                 </Popover>
-
-                <div className="ed-speed-group" role="group" aria-label="Writing speed">
-                  <span className="ed-speed-label">Speed</span>
-                  <ChipTrack
-                    variant="segment"
-                    className="ed-speed-track"
-                    label="Writing speed"
-                    value={speedId}
-                    onChange={setSpeedId}
-                    options={SPEED_OPTIONS}
-                  />
-                </div>
               </div>
 
               <div className="tool-stage-layout">

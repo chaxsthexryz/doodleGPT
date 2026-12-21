@@ -18,7 +18,7 @@ import {
 } from 'lucide-react'
 import { CookieBanner } from './components/CookieBanner'
 import { DownloadDialog, type DownloadOptions } from './components/DownloadDialog'
-import { DoodlePanel, HandPanel, InkPanel, PaperPanel, PenPanel, inkName, writerMeta, PEN_OPTIONS, type HandStyle } from './components/EditorPanels'
+import { DoodlePanel, HandPanel, InkPanel, NeatPanel, PaperPanel, PenPanel, SizePanel, inkName, neatPercent, writerMeta, PEN_OPTIONS, type HandStyle } from './components/EditorPanels'
 import { EnvelopeModal } from './components/EnvelopeModal'
 import { GuideSection } from './components/GuideSection'
 import { HeroHandwritten } from './components/HeroHandwritten'
@@ -80,7 +80,7 @@ function readEnvelope(p: SharedLetterPayload): ShareEnvelope | null {
 
 const sealHex = (env: ShareEnvelope | null) => (env ? SEAL_COLORS.find((s) => s.id === env.seal)?.color : undefined)
 
-type PanelId = 'hand' | 'ink' | 'pen' | 'paper' | 'doodle' | 'doodle-bar'
+type PanelId = 'size' | 'neat' | 'hand' | 'ink' | 'pen' | 'paper' | 'doodle' | 'doodle-bar'
 
 const TEXT_SYNC_MS = 260
 const HISTORY_LIMIT = 40
@@ -423,6 +423,13 @@ function App({ preset = 'default' }: { preset?: 'default' | 'cursive' } = {}) {
         }
       }
       const params = new URLSearchParams(window.location.search)
+      // Hand-off from Cursive's "Full Letters" link: start the letter with that text.
+      const handoffText = params.get('text')?.trim().slice(0, MAX_LETTER_CHARS)
+      if (handoffText) {
+        window.history.replaceState(null, '', window.location.pathname)
+        loadLetter(handoffText, syncBlocksFromText(handoffText, [], letterStyleRef.current).blocks)
+        return
+      }
       const handoffDoodle = params.get('doodle')?.trim()
       if (handoffDoodle) {
         const inkParam = params.get('ink')
@@ -1452,18 +1459,22 @@ function App({ preset = 'default' }: { preset?: 'default' | 'cursive' } = {}) {
       }
     })
 
+  const [shareUrl, setShareUrl] = useState('')
   const handleCopyShareLink = async (env?: ShareEnvelope) => {
     const payload: SharedLetterPayload = serializeLetterPayload(templateId, showWaxSeal, showStamp, blocks)
     if (env?.to) payload.to = env.to.slice(0, 40)
     if (env?.from) payload.fr = env.from.slice(0, 40)
     if (env) payload.sl = env.seal
     const hash = await encodeLetterToHash(payload)
-    window.history.replaceState(null, '', hash)
+    // Copy only: leaving the editor's own address alone keeps a refresh in the editor, not the recipient view.
+    const link = window.location.origin + window.location.pathname + hash
+    setShareUrl(link)
     try {
-      await navigator.clipboard.writeText(window.location.href)
+      await navigator.clipboard.writeText(link)
       toast('Link copied')
     } catch {
-      // Clipboard may be unavailable in non-secure contexts; the hash is still in the address bar.
+      // Clipboard may be unavailable in non-secure contexts; fall back to showing the link in the address bar.
+      window.history.replaceState(null, '', hash)
       toast("Couldn't copy. The link is in the address bar.", 'error')
     }
     setShareCopied(true)
@@ -2016,7 +2027,27 @@ function App({ preset = 'default' }: { preset?: 'default' | 'cursive' } = {}) {
             </section>
 
             <section className="ed-preview" aria-label="Handwritten preview">
-              <div className="ed-settings" role="toolbar" aria-label="Letter style">
+              <div className="ed-settings ed-settings-roomy" role="toolbar" aria-label="Letter style">
+                <Popover
+                  label="Letter size"
+                  {...panelProps('size')}
+                  className="ed-popover ed-popover-slim"
+                  triggerClassName="ed-pill ed-pill-size"
+                  triggerProps={{ title: `Letter size: ${Math.round(pillHand.scale)}` }}
+                  trigger={pill('Size', String(Math.round(pillHand.scale)))}
+                >
+                  <SizePanel hand={pillHand} onChange={handleHandChange} />
+                </Popover>
+                <Popover
+                  label="Neatness"
+                  {...panelProps('neat')}
+                  className="ed-popover ed-popover-slim"
+                  triggerClassName="ed-pill ed-pill-neat"
+                  triggerProps={{ title: `Neatness: ${neatPercent(pillHand.temperature)}%` }}
+                  trigger={pill('Neat', `${neatPercent(pillHand.temperature)}%`)}
+                >
+                  <NeatPanel hand={pillHand} onChange={handleHandChange} />
+                </Popover>
                 <button
                   type="button"
                   className="ed-pill ed-pill-dice"
@@ -2031,6 +2062,7 @@ function App({ preset = 'default' }: { preset?: 'default' | 'cursive' } = {}) {
                   {...panelProps('hand')}
                   className="ed-popover"
                   triggerClassName="ed-pill ed-pill-hand"
+                  triggerProps={{ title: `Hand: ${writerMeta(pillHand.writer).name}` }}
                   trigger={pill(
                     'Hand',
                     (() => {
@@ -2066,7 +2098,8 @@ function App({ preset = 'default' }: { preset?: 'default' | 'cursive' } = {}) {
                   label={selectedDoodle ? 'Doodle ink' : 'Ink'}
                   {...panelProps('ink')}
                   className="ed-popover"
-                  triggerClassName="ed-pill"
+                  triggerClassName="ed-pill ed-pill-ink"
+                  triggerProps={{ title: `Ink: ${inkName(pillInk)}` }}
                   trigger={pill(
                     'Ink',
                     <>
@@ -2081,12 +2114,13 @@ function App({ preset = 'default' }: { preset?: 'default' | 'cursive' } = {}) {
                   label={selectedDoodle ? 'Doodle pen' : 'Pen'}
                   {...panelProps('pen')}
                   className="ed-popover"
-                  triggerClassName="ed-pill"
+                  triggerClassName="ed-pill ed-pill-pen"
+                  triggerProps={{ title: `Pen: ${PEN_OPTIONS.find((o) => o.value === pillPen)?.label ?? ''}` }}
                   trigger={pill('Pen', PEN_OPTIONS.find((o) => o.value === pillPen)?.label)}
                 >
                   <PenPanel penType={pillPen} onPenType={handleSetPen} strokeWidth={pillStroke} onStrokeWidth={handleSetStrokeWidth} />
                 </Popover>
-                <Popover label="Paper" {...panelProps('paper')} className="ed-popover" triggerClassName="ed-pill" trigger={pill('Paper', template.name)}>
+                <Popover label="Paper" {...panelProps('paper')} className="ed-popover" triggerClassName="ed-pill ed-pill-paper" triggerProps={{ title: `Paper: ${template.name}` }} trigger={pill('Paper', template.name)}>
                   <PaperPanel
                     templateId={templateId}
                     customPaper={customPaper}
@@ -2273,7 +2307,7 @@ function App({ preset = 'default' }: { preset?: 'default' | 'cursive' } = {}) {
         currentPage={page}
       />
 
-      <ShareDialog open={shareOpen} onClose={() => setShareOpen(false)} onCopyShareLink={handleCopyShareLink} shareCopied={shareCopied} />
+      <ShareDialog open={shareOpen} onClose={() => setShareOpen(false)} onCopyShareLink={handleCopyShareLink} shareCopied={shareCopied} shareUrl={shareUrl} />
 
       <ToastStack />
     </div>

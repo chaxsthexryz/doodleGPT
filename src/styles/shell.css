@@ -808,3 +808,73 @@
     animation: none;
   }
 }
+
+/* One compact toolbar for all four editors (moved from tools.css, which Text to Handwriting does not load) */
+.ed-settings {
+  padding: 0 8px;
+  gap: 6px;
+}
+.ed-settings .ed-pill {
+  height: 30px;
+  padding: 0 7px;
+  gap: 4px;
+  font-size: 12.5px;
+}
+.ed-settings .ed-pill-hand-svg {
+  max-width: 48px;
+}
+.ed-settings .ed-pill-dice {
+  width: 32px;
+  padding: 0;
+}
+
+/* Editor toolbar pills keep a fixed width: a long hand, ink or paper name ends in "…" (full name on hover)
+   instead of pushing the dice and the other pills around. Same widths in every editor. */
+.ed-settings .ed-pill:not(.ed-pill-dice) {
+  justify-content: flex-start;
+}
+.ed-settings .ed-pill:not(.ed-pill-dice) .ed-pill-value {
+  flex: 1 1 auto;
+  min-width: 0;
+  max-width: none;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.ed-settings .ed-pill-chevron {
+  margin-left: auto;
+  flex: none;
+}
+.ed-settings .ed-pill-size { width: 82px; }
+.ed-settings .ed-pill-neat { width: 101px; }
+.ed-settings .ed-pill-hand { width: 180px; }
+.ed-settings .ed-pill-pen { width: 142px; }
+.ed-settings .ed-pill-ink { width: 166px; }
+.ed-settings .ed-pill-paper { width: 182px; }
+/* Text to Handwriting keeps a Draw toggle at the end; its ink and pen names are short, its hand and paper names long */
+.ed-settings-roomy .ed-pill-hand { width: 180px; }
+.ed-settings-roomy .ed-pill-paper { width: 170px; }
+.ed-settings-roomy .ed-pill-ink { width: 138px; }
+.ed-settings-roomy .ed-pill-pen { width: 120px; }
+
+/* Size and Neatness hold one slider each */
+.ed-popover-slim {
+  width: 260px;
+}
+.ed-settings .ed-pill-hand-style {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* Speed: one ghost button that steps 1× → 2× → 3× → 4×; the number has a fixed width so Dry now never shifts */
+.ed-speed-btn .ed-speed-btn-label {
+  color: var(--color-muted);
+  font-weight: 500;
+}
+.ed-speed-btn .ed-speed-btn-value {
+  display: inline-block;
+  min-width: 2.2ch;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  text-align: left;
+}

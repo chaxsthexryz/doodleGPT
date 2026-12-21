@@ -1677,27 +1677,6 @@
   flex: none;
 }
 
-.ed-settings {
-  padding: 0 8px;
-  gap: 4px;
-}
-
-.ed-settings .ed-pill {
-  height: 30px;
-  padding: 0 7px;
-  gap: 4px;
-  font-size: 12.5px;
-}
-
-.ed-settings .ed-pill-hand-svg {
-  max-width: 54px;
-}
-
-.ed-settings .ed-pill-dice {
-  width: 32px;
-  padding: 0;
-}
-
 /* ---------- SignWell-Style 10-Style Signature Gallery ---------- */
 .sig-mode-bar {
   display: flex;
@@ -2400,36 +2379,44 @@
 }
 
 .ui-btn.ed-dry-toggle {
-  gap: 6px;
-  border: 1px solid transparent;
-  transition: background-color 140ms ease-out, border-color 140ms ease-out, color 140ms ease-out;
+  gap: 7px;
+  transition: color 140ms ease-out;
 }
 
-.ui-btn.ed-dry-toggle[aria-pressed='true'],
-.ui-btn.ed-dry-toggle[aria-pressed='true']:hover:not(:disabled) {
-  background: color-mix(in srgb, var(--color-accent) 10%, #ffffff);
-  border-color: color-mix(in srgb, var(--color-accent) 45%, #ffffff);
-  color: var(--color-accent-hover);
-}
-
-.ui-btn.ed-dry-toggle[aria-pressed='true']::before {
+/* The dot is always there (gray when off) so turning Dry now on never changes the button width. */
+.ui-btn.ed-dry-toggle::before {
   content: '';
   width: 7px;
   height: 7px;
   border-radius: 50%;
-  background: var(--color-accent);
+  background: #c4c4c4;
   flex: none;
+  transition: background-color 140ms ease-out;
+}
+
+/* On: no pill, no fill, just an orange label and a glowing dot. */
+.ui-btn.ed-dry-toggle[aria-pressed='true'],
+.ui-btn.ed-dry-toggle[aria-pressed='true']:hover:not(:disabled) {
+  background: transparent;
+  color: var(--color-accent-hover);
+}
+
+.ui-btn.ed-dry-toggle[aria-pressed='true']::before {
+  background: var(--color-accent);
   animation: ed-dry-pulse 1.4s ease-in-out infinite;
 }
 
-/* Only the dot pulses (under 1 Hz), so the "on" state reads without a flashing button. */
+/* Only the dot pulses (under 1 Hz): a soft orange light, not a flashing button. */
 @keyframes ed-dry-pulse {
-  0%, 100% { opacity: 1; box-shadow: 0 0 0 0 color-mix(in srgb, var(--color-accent) 45%, transparent); }
-  50% { opacity: 0.35; box-shadow: 0 0 0 4px color-mix(in srgb, var(--color-accent) 0%, transparent); }
+  0%, 100% { box-shadow: 0 0 0 0 color-mix(in srgb, var(--color-accent) 55%, transparent), 0 0 6px 1px color-mix(in srgb, var(--color-accent) 60%, transparent); }
+  50% { box-shadow: 0 0 0 5px color-mix(in srgb, var(--color-accent) 0%, transparent), 0 0 10px 2px color-mix(in srgb, var(--color-accent) 35%, transparent); }
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .ui-btn.ed-dry-toggle[aria-pressed='true']::before { animation: none; }
+  .ui-btn.ed-dry-toggle[aria-pressed='true']::before {
+    animation: none;
+    box-shadow: 0 0 6px 1px color-mix(in srgb, var(--color-accent) 55%, transparent);
+  }
 }
 
 .topbar-menu-item.is-active {

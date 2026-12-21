@@ -1,3 +1,4 @@
+import { SpeedButton, speedMultiplier, DEFAULT_SPEED, type SpeedId } from './ui/SpeedButton'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Check, Copy, Download, FileCode2, PenTool, RotateCw, Sparkles, Type, X } from 'lucide-react'
 import { WET_INK_HANDOFF_KEY, copyCanvasPngToClipboard, downloadBlob } from '../utils/wetInkExport'
@@ -105,11 +106,6 @@ async function rasterizeSignatureCanvas(
   }
 }
 
-const SPEED_OPTIONS: Array<{ value: '1' | '2' | '3'; label: string }> = [
-  { value: '1', label: '1×' },
-  { value: '2', label: '2×' },
-  { value: '3', label: '3×' },
-]
 
 const SIGNATURE_STARTER_NAMES = [
   'Claire',
@@ -149,7 +145,7 @@ export function SignatureStudio() {
   const [debouncedName, setDebouncedName] = useState(starterName)
   const [inkColor, setInkColor] = useState('#17171c')
   const [weightId, setWeightId] = useState<'fine' | 'normal' | 'bold'>('bold')
-  const [speedId, setSpeedId] = useState<'1' | '2' | '3'>('3')
+  const [speedId, setSpeedId] = useState<SpeedId>(DEFAULT_SPEED)
   const [exportRes, setExportRes] = useState<'hd' | '4k'>('hd')
   const [slantOffset, setSlantOffset] = useState(0)
   const [debouncedSlant, setDebouncedSlant] = useState(0)
@@ -786,14 +782,7 @@ export function SignatureStudio() {
 
                   <div className="sig-ctrl-group" role="group" aria-label="Writing speed">
                     <span className="sig-ctrl-label">Speed</span>
-                    <ChipTrack
-                      variant="segment"
-                      className="sig-weight-pills"
-                      label="Writing speed"
-                      value={speedId}
-                      onChange={setSpeedId}
-                      options={SPEED_OPTIONS}
-                    />
+                    <SpeedButton value={speedId} onChange={setSpeedId} />
                   </div>
 
                   <label className="sig-ctrl-group sig-slant-ctrl">
@@ -818,7 +807,7 @@ export function SignatureStudio() {
                 className="sig-gallery"
                 role="list"
                 aria-label="Signature style gallery"
-                style={{ '--sig-write-dur': `${Math.round(680 / (Number(speedId) === 1 ? 0.5 : Number(speedId) === 2 ? 1 : 2))}ms` } as React.CSSProperties}
+                style={{ '--sig-write-dur': `${Math.round(680 / speedMultiplier(speedId))}ms` } as React.CSSProperties}
               >
                 {SIGNATURE_GALLERY_STYLES.map((style, index) => {
                   const rendered = cardGeoMap[style.id]

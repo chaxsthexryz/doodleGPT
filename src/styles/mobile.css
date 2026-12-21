@@ -151,7 +151,8 @@
     display: none;
   }
 
-  .ed-settings-end {
+  .ed-settings-end,
+  .ed-top-speed {
     display: none;
   }
 

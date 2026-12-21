@@ -23,8 +23,8 @@ export interface ShareEnvelope {
 
 /**
  * Share dialog (Doop "C-05 Share dialog"), opened from TopBar's Share button.
- * Contract: visible when `open`; `onClose` dismisses. `onCopyShareLink` builds the #letter= link,
- * puts it in the URL bar and copies it; `shareCopied` is true for ~2.6s afterwards.
+ * Contract: visible when `open`; `onClose` dismisses. `onCopyShareLink` builds the #letter= link
+ * and copies it (App passes it back as `shareUrl`); `shareCopied` is true for ~2.6s afterwards.
  */
 export interface ShareDialogProps {
   open: boolean
