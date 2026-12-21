@@ -14,7 +14,7 @@ Everything on tackii runs locally inside the user's browser tab via WebAssembly 
 ## Core Tools
 
 - [Text to Handwriting Converter](https://tackii.com/text-to-handwriting/): Convert typed text or `.txt`/`.docx` files into multi-page handwritten notes across 12 curated cursive and print hands, 4 pen renderers (Gel, Fountain, Pencil, Crayon), custom PNG/JPG/WEBP/PDF backgrounds, doodles, and PNG, PDF, video, or open single-line SVG export.
-- [Cursive Handwriting Generator](https://tackii.com/cursive-generator/): Preset studio with 5 flowing script hands (Sam, Clara, Sweep, Journal, Pocket) and fountain nib rendering, exporting PNG, PDF, video, or single-line SVG.
+- [Cursive Generator](https://tackii.com/cursive-generator/): Preset studio with 5 flowing script hands (Sam, Clara, Sweep, Journal, Pocket), fountain nib rendering, instant copy-and-paste Unicode cursive text for social bios, and PNG, PDF, video, or single-line SVG export.
 - [Handwritten Signature Generator](https://tackii.com/signature-generator/): Type a name or draw freehand with live WebGL2 ink physics and export an auto-cropped transparent alpha PNG or vector SVG.
 - [Calligraphy & Wet Ink Studio](https://tackii.com/wet-ink/): Real-time WebGL2 liquid ink and paper fiber simulation supporting fountain pens, flex nibs, sheen inks, rollerballs, and markers.
 - [Doodle & Single-Line SVG Generator](https://tackii.com/doodle-generator/): Generate 4 hand-drawn pen sketch variations from short prompts and copy or export transparent PNGs or single-line centerline SVGs.
