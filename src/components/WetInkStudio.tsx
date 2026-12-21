@@ -1835,20 +1835,94 @@ export function WetInkStudio({
                 <input ref={bgFileRef} type="file" accept="image/*" style={{ display: 'none' }} onChange={handleBgFile} />
               </div>
 
-              <textarea
-                ref={textareaRef}
-                className="ed-textarea"
-                aria-label={isSignature ? 'Optional typed name or initials' : 'Type calligraphy text'}
-                value={text}
-                maxLength={240}
-                placeholder={isSignature ? 'Draw on the pad or type your name here…' : 'Type a word, quote, or note…'}
-                onChange={(e) => {
-                  const val = e.target.value
-                  setText(val)
-                  unfreezeForRedraw(false)
-                  controllerRef.current?.setParams({ text: val }, { restart: true })
-                }}
-              />
+              {(() => {
+                const selectedTextItem =
+                  selectedId && selectedId !== 'ink'
+                    ? images.find((im) => im.id === selectedId && im.kind === 'text' && im.textData) ?? null
+                    : null
+                return (
+                  <>
+                    {selectedTextItem && (
+                      <div className="ed-elem-bar">
+                        <span className="ed-elem-badge">
+                          <Type size={13} aria-hidden="true" />
+                          <span>Text box</span>
+                        </span>
+                        <div className="ed-elem-actions">
+                          <button
+                            type="button"
+                            className="ed-elem-action"
+                            onClick={() => {
+                              setSelectedId(null)
+                              setEditingTextId(null)
+                            }}
+                          >
+                            Main text
+                          </button>
+                          <button
+                            type="button"
+                            className="ed-elem-icon is-danger"
+                            aria-label="Delete text box"
+                            title="Delete text box"
+                            onClick={() => {
+                              pushHistory()
+                              setImages((prev) => prev.filter((x) => x.id !== selectedTextItem.id))
+                              setSelectedId(null)
+                              setEditingTextId(null)
+                            }}
+                          >
+                            <Trash2 size={14} aria-hidden="true" />
+                          </button>
+                        </div>
+                      </div>
+                    )}
+                    <textarea
+                      ref={textareaRef}
+                      className="ed-textarea"
+                      aria-label={
+                        selectedTextItem
+                          ? 'Edit selected text box'
+                          : isSignature
+                            ? 'Optional typed name or initials'
+                            : 'Type calligraphy text'
+                      }
+                      value={selectedTextItem ? selectedTextItem.textData!.text : text}
+                      maxLength={240}
+                      placeholder={
+                        selectedTextItem
+                          ? 'Type words for this text box…'
+                          : isSignature
+                            ? 'Draw on the pad or type your name here…'
+                            : 'Type a word, quote, or note…'
+                      }
+                      onFocus={() => {
+                        if (selectedTextItem) {
+                          sliderSnapRef.current = captureCanvasSnapshot()
+                        }
+                      }}
+                      onChange={(e) => {
+                        const val = e.target.value
+                        if (selectedTextItem) {
+                          if (sliderSnapRef.current) {
+                            pushHistory(sliderSnapRef.current)
+                            sliderSnapRef.current = null
+                          }
+                          updateTextLayer(selectedTextItem.id, { text: val })
+                          return
+                        }
+                        setText(val)
+                        unfreezeForRedraw(false)
+                        controllerRef.current?.setParams({ text: val }, { restart: true })
+                      }}
+                      onBlur={() => {
+                        if (selectedTextItem && !selectedTextItem.textData?.text.trim()) {
+                          updateTextLayer(selectedTextItem.id, { text: 'Text' })
+                        }
+                      }}
+                    />
+                  </>
+                )
+              })()}
 
               {isSignature && (
                 <div className="wet-sig-cta-row">
@@ -2853,7 +2927,7 @@ export function WetInkStudio({
                             <div
                               className="canva-float-bar"
                               style={{
-                                left: `${Math.max(22, Math.min(78, imgItem.xPct))}%`,
+                                left: `${Math.max(32, Math.min(68, imgItem.xPct))}%`,
                                 top: `${barTopPct}%`,
                                 transform: placeAbove ? 'translate(-50%, -100%)' : 'translate(-50%, 0)',
                               }}

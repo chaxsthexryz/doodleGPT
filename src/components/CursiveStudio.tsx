@@ -15,16 +15,20 @@ import {
   PenTool,
   RotateCw,
   Trash2,
+  Type,
 } from 'lucide-react'
 import { SheetZoom } from './ui/SheetZoom'
 import {
   DEFAULT_INK_TRANSFORM,
+  TEXT_FONT_OPTIONS,
   buildImageInkLayers,
   moveImageInkLayer,
   readImageFileAsDataUrl,
+  renderTextLayerDataUrl,
   snapAngle,
   snapCenterPct,
   type CanvasImageItem,
+  type CanvasTextData,
   type InkTransform,
 } from '../utils/canvasOverlays'
 import { LayersPopover } from './ui/LayersPopover'
@@ -290,6 +294,13 @@ function computeStrokeBounds(strokes: StrokePolyline[], pad = 14) {
   }
 }
 
+interface CursiveCanvasSnapshot {
+  images: CanvasImageItem[]
+  inkTransform: InkTransform
+  inkHidden: boolean
+  selectedId: 'ink' | string | null
+}
+
 export function CursiveStudio() {
   const [text, setText] = useState(DEFAULT_CURSIVE_TEXT)
   const [writer, setWriter] = useState('sam')
@@ -313,6 +324,7 @@ export function CursiveStudio() {
   const [docTitle, setDocTitle] = useState('Untitled')
   const [zoom, setZoom] = useState(1)
   const [selectedId, setSelectedId] = useState<'ink' | string | null>(null)
+  const [editingTextId, setEditingTextId] = useState<string | null>(null)
   const [inkTransform, setInkTransform] = useState<InkTransform>(DEFAULT_INK_TRANSFORM)
   const [inkHidden, setInkHidden] = useState(false)
   const [images, setImages] = useState<CanvasImageItem[]>([])
@@ -324,13 +336,200 @@ export function CursiveStudio() {
 
   const moreRef = useRef<HTMLDivElement>(null)
   const svgRef = useRef<SVGSVGElement>(null)
+  const stageScrollRef = useRef<HTMLDivElement>(null)
   const cardRef = useRef<HTMLDivElement>(null)
   const textareaRef = useRef<HTMLTextAreaElement>(null)
+  const inlineTextRef = useRef<HTMLTextAreaElement>(null)
   const overlayFileRef = useRef<HTMLInputElement>(null)
   const bgFileRef = useRef<HTMLInputElement>(null)
   const clickTimerRef = useRef<number | null>(null)
   const debounceRef = useRef<number | null>(null)
   const itemsRef = useRef<WordItem[]>([])
+  const undoStackRef = useRef<CursiveCanvasSnapshot[]>([])
+  const redoStackRef = useRef<CursiveCanvasSnapshot[]>([])
+  const sliderSnapRef = useRef<CursiveCanvasSnapshot | null>(null)
+
+  const zoomRef = useRef(zoom)
+  zoomRef.current = zoom
+  const clampZoom = (v: number) => Math.max(0.6, Math.min(2, Math.round(v * 100) / 100))
+
+  const canvasStateRef = useRef({
+    images,
+    inkTransform,
+    inkHidden,
+    selectedId,
+    hasInk: Boolean(text.trim()),
+  })
+  canvasStateRef.current = {
+    images,
+    inkTransform,
+    inkHidden,
+    selectedId,
+    hasInk: Boolean(text.trim()),
+  }
+
+  const captureCanvasSnapshot = (): CursiveCanvasSnapshot => {
+    const cur = canvasStateRef.current
+    return {
+      images: cur.images.map((im) => ({
+        ...im,
+        textData: im.textData ? { ...im.textData } : undefined,
+      })),
+      inkTransform: { ...cur.inkTransform },
+      inkHidden: cur.inkHidden,
+      selectedId: cur.selectedId,
+    }
+  }
+
+  const pushHistory = (snap: CursiveCanvasSnapshot = captureCanvasSnapshot()) => {
+    undoStackRef.current = [...undoStackRef.current, snap].slice(-40)
+    redoStackRef.current = []
+  }
+
+  const restoreSnapshot = (snap: CursiveCanvasSnapshot) => {
+    setEditingTextId(null)
+    setImages(
+      snap.images.map((im) => ({
+        ...im,
+        textData: im.textData ? { ...im.textData } : undefined,
+      }))
+    )
+    setInkTransform({ ...snap.inkTransform })
+    setInkHidden(snap.inkHidden)
+    setSelectedId(snap.selectedId)
+  }
+
+  const handleUndo = () => {
+    const prev = undoStackRef.current.pop()
+    if (!prev) return
+    redoStackRef.current = [...redoStackRef.current, captureCanvasSnapshot()].slice(-40)
+    restoreSnapshot(prev)
+  }
+
+  const handleRedo = () => {
+    const next = redoStackRef.current.pop()
+    if (!next) return
+    undoStackRef.current = [...undoStackRef.current, captureCanvasSnapshot()].slice(-40)
+    restoreSnapshot(next)
+  }
+
+  const handleAddTextLayer = () => {
+    pushHistory()
+    const textData: CanvasTextData = { text: 'New text', color: inkColor, font: 'hand' }
+    const rendered = renderTextLayerDataUrl(textData)
+    const widthPct = Math.max(14, Math.min(42, Math.round((rendered.width / 1200) * 100)))
+    const item: CanvasImageItem = {
+      id: `txt-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`,
+      kind: 'text',
+      textData,
+      name: 'New text',
+      src: rendered.src,
+      naturalWidth: rendered.width,
+      naturalHeight: rendered.height,
+      xPct: 50,
+      yPct: 78,
+      widthPct,
+      rotation: 0,
+      opacity: 1,
+      zOrder: 'front',
+      hidden: false,
+    }
+    setImages((prev) => [...prev, item])
+    setSelectedId(item.id)
+    setEditingTextId(item.id)
+  }
+
+  const updateTextLayer = (id: string, patch: Partial<CanvasTextData>, recordHistory = false) => {
+    if (recordHistory) pushHistory()
+    setImages((prev) =>
+      prev.map((im) => {
+        if (im.id !== id || im.kind !== 'text' || !im.textData) return im
+        const nextData: CanvasTextData = { ...im.textData, ...patch }
+        const rendered = renderTextLayerDataUrl(nextData)
+        const nextWPct = Math.max(8, Math.min(90, im.widthPct * (rendered.width / Math.max(1, im.naturalWidth))))
+        const firstLine = nextData.text.trim().split('\n')[0] || 'Text'
+        return {
+          ...im,
+          name: firstLine,
+          textData: nextData,
+          src: rendered.src,
+          naturalWidth: rendered.width,
+          naturalHeight: rendered.height,
+          widthPct: nextWPct,
+        }
+      })
+    )
+  }
+
+  const handleDuplicateSelected = () => {
+    const cur = canvasStateRef.current
+    if (!cur.selectedId || cur.selectedId === 'ink') return
+    const imgItem = cur.images.find((im) => im.id === cur.selectedId)
+    if (!imgItem) return
+    pushHistory()
+    const copy: CanvasImageItem = {
+      ...imgItem,
+      textData: imgItem.textData ? { ...imgItem.textData } : undefined,
+      id: `${imgItem.kind === 'text' ? 'txt' : 'img'}-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`,
+      xPct: Math.min(88, imgItem.xPct + 4),
+      yPct: Math.min(88, imgItem.yPct + 4),
+      hidden: false,
+    }
+    setImages((prev) => [...prev, copy])
+    setSelectedId(copy.id)
+    toast(imgItem.kind === 'text' ? 'Duplicated text' : 'Duplicated image')
+  }
+
+  const shortcutHandlersRef = useRef({
+    undo: handleUndo,
+    redo: handleRedo,
+    duplicate: handleDuplicateSelected,
+    deleteSelected: () => {
+      const id = canvasStateRef.current.selectedId
+      if (!id || id === 'ink') return
+      pushHistory()
+      setImages((prev) => prev.filter((im) => im.id !== id))
+      setSelectedId(null)
+    },
+  })
+  shortcutHandlersRef.current = {
+    undo: handleUndo,
+    redo: handleRedo,
+    duplicate: handleDuplicateSelected,
+    deleteSelected: () => {
+      const id = canvasStateRef.current.selectedId
+      if (!id || id === 'ink') return
+      pushHistory()
+      setImages((prev) => prev.filter((im) => im.id !== id))
+      setSelectedId(null)
+    },
+  }
+
+  useEffect(() => {
+    if (!editingTextId) return
+    requestAnimationFrame(() => {
+      inlineTextRef.current?.focus()
+      inlineTextRef.current?.select()
+    })
+  }, [editingTextId])
+
+  useEffect(() => {
+    if (editingTextId && selectedId !== editingTextId) {
+      setEditingTextId(null)
+    }
+  }, [selectedId, editingTextId])
+
+  useEffect(() => {
+    const el = stageScrollRef.current
+    if (!el) return
+    const onWheel = (e: WheelEvent) => {
+      if (!(e.ctrlKey || e.metaKey)) return
+      e.preventDefault()
+      setZoom(clampZoom(zoomRef.current * Math.exp(-e.deltaY * 0.0025)))
+    }
+    el.addEventListener('wheel', onWheel, { passive: false })
+    return () => el.removeEventListener('wheel', onWheel)
+  }, [])
 
   useEffect(() => {
     if (!ctxMenu) return
@@ -347,23 +546,50 @@ export function CursiveStudio() {
   }, [ctxMenu])
 
   useEffect(() => {
-    if (!selectedId) return
-    const onKey = (e: KeyboardEvent) => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      const active = document.activeElement as HTMLElement | null
+      const tag = (active?.tagName || '').toLowerCase()
+      if (tag === 'input' || tag === 'textarea' || tag === 'select' || active?.isContentEditable) return
+      if ((e.target as Element | null)?.closest?.('[role="dialog"], dialog')) return
+      if (document.querySelector('[role="dialog"][aria-modal="true"], dialog[open]')) return
+
+      const sel = canvasStateRef.current.selectedId
       if (e.key === 'Escape') {
-        setSelectedId(null)
+        if (sel) setSelectedId(null)
         return
       }
-      if ((e.key === 'Delete' || e.key === 'Backspace') && selectedId !== 'ink') {
-        const tag = (e.target as HTMLElement | null)?.tagName
-        if (tag === 'INPUT' || tag === 'TEXTAREA') return
+      if ((e.key === 'Delete' || e.key === 'Backspace') && sel && sel !== 'ink') {
         e.preventDefault()
-        setImages((prev) => prev.filter((im) => im.id !== selectedId))
-        setSelectedId(null)
+        shortcutHandlersRef.current.deleteSelected()
+        return
+      }
+      const mod = e.ctrlKey || e.metaKey
+      if (!mod || e.altKey) return
+      const key = e.key.toLowerCase()
+      if (key === 'z') {
+        e.preventDefault()
+        if (e.shiftKey) shortcutHandlersRef.current.redo()
+        else shortcutHandlersRef.current.undo()
+      } else if (key === 'y') {
+        e.preventDefault()
+        shortcutHandlersRef.current.redo()
+      } else if (key === 'd') {
+        e.preventDefault()
+        shortcutHandlersRef.current.duplicate()
+      } else if (e.key === '=' || e.key === '+') {
+        e.preventDefault()
+        setZoom(clampZoom(zoomRef.current + 0.15))
+      } else if (e.key === '-' || e.key === '_') {
+        e.preventDefault()
+        setZoom(clampZoom(zoomRef.current - 0.15))
+      } else if (e.key === '0') {
+        e.preventDefault()
+        setZoom(1)
       }
     }
-    window.addEventListener('keydown', onKey)
-    return () => window.removeEventListener('keydown', onKey)
-  }, [selectedId])
+    window.addEventListener('keydown', onKeyDown)
+    return () => window.removeEventListener('keydown', onKeyDown)
+  }, [])
 
   useEffect(() => {
     return () => {
@@ -516,6 +742,7 @@ export function CursiveStudio() {
       opacity: 1,
       zOrder: 'front',
     }
+    pushHistory()
     setImages((prev) => [...prev, item])
     setSelectedId(item.id)
   }
@@ -626,6 +853,7 @@ export function CursiveStudio() {
 
   const handleDownloadTransparentPng = async () => {
     if (!stageGeometry.alignedStrokes.length) return
+    const hasVisibleOverlays = images.some((i) => !i.hidden)
     const { svg, width, height } = buildCursiveSvg(
       stageGeometry.alignedStrokes,
       SVG_W,
@@ -633,7 +861,9 @@ export function CursiveStudio() {
       inkColor,
       penType,
       strokeWidth,
-      { crop: true, inkTransform }
+      hasVisibleOverlays
+        ? { crop: false, inkTransform, images, hideInk: inkHidden }
+        : { crop: true, inkTransform }
     )
     const pngBlob = await svgToPngBlob(svg, width, height, 2000)
     downloadBlob(pngBlob, `${slug}-cursive-transparent.png`)
@@ -918,6 +1148,15 @@ export function CursiveStudio() {
                 <button
                   type="button"
                   className="ed-doodle-btn"
+                  title="Add a floating text box"
+                  onClick={handleAddTextLayer}
+                >
+                  <Type size={13} aria-hidden="true" />
+                  Text
+                </button>
+                <button
+                  type="button"
+                  className="ed-doodle-btn"
                   title="Add an overlay image"
                   onClick={() => overlayFileRef.current?.click()}
                 >
@@ -928,21 +1167,81 @@ export function CursiveStudio() {
                 <input ref={bgFileRef} type="file" accept="image/*" style={{ display: 'none' }} onChange={handleBgFile} />
               </div>
 
-              <div className="cursive-input-wrap">
-                <textarea
-                  ref={textareaRef}
-                  className="cursive-input"
-                  aria-label="Cursive phrase or quote"
-                  rows={3}
-                  value={text}
-                  placeholder="Type a name, quote, or short invitation..."
-                  onChange={(e) => {
-                    const v = e.target.value
-                    setText(v)
-                    triggerSynthesis(v, writer, temperature, seed, false)
-                  }}
-                />
-              </div>
+              {(() => {
+                const selectedTextItem =
+                  selectedId && selectedId !== 'ink'
+                    ? images.find((im) => im.id === selectedId && im.kind === 'text' && im.textData) ?? null
+                    : null
+                return (
+                  <div className="cursive-input-wrap">
+                    {selectedTextItem && (
+                      <div className="ed-elem-bar">
+                        <span className="ed-elem-badge">
+                          <Type size={13} aria-hidden="true" />
+                          <span>Text box</span>
+                        </span>
+                        <div className="ed-elem-actions">
+                          <button
+                            type="button"
+                            className="ed-elem-action"
+                            onClick={() => {
+                              setSelectedId(null)
+                              setEditingTextId(null)
+                            }}
+                          >
+                            Main text
+                          </button>
+                          <button
+                            type="button"
+                            className="ed-elem-icon is-danger"
+                            aria-label="Delete text box"
+                            title="Delete text box"
+                            onClick={() => {
+                              pushHistory()
+                              setImages((prev) => prev.filter((x) => x.id !== selectedTextItem.id))
+                              setSelectedId(null)
+                              setEditingTextId(null)
+                            }}
+                          >
+                            <Trash2 size={14} aria-hidden="true" />
+                          </button>
+                        </div>
+                      </div>
+                    )}
+                    <textarea
+                      ref={textareaRef}
+                      className="cursive-input"
+                      aria-label={selectedTextItem ? 'Edit selected text box' : 'Cursive phrase or quote'}
+                      rows={3}
+                      value={selectedTextItem ? selectedTextItem.textData!.text : text}
+                      placeholder={selectedTextItem ? 'Type words for this text box…' : 'Type a name, quote, or short invitation...'}
+                      onFocus={() => {
+                        if (selectedTextItem) {
+                          sliderSnapRef.current = captureCanvasSnapshot()
+                        }
+                      }}
+                      onChange={(e) => {
+                        const v = e.target.value
+                        if (selectedTextItem) {
+                          if (sliderSnapRef.current) {
+                            pushHistory(sliderSnapRef.current)
+                            sliderSnapRef.current = null
+                          }
+                          updateTextLayer(selectedTextItem.id, { text: v })
+                          return
+                        }
+                        setText(v)
+                        triggerSynthesis(v, writer, temperature, seed, false)
+                      }}
+                      onBlur={() => {
+                        if (selectedTextItem && !selectedTextItem.textData?.text.trim()) {
+                          updateTextLayer(selectedTextItem.id, { text: 'Text' })
+                        }
+                      }}
+                    />
+                  </div>
+                )
+              })()}
 
               <div className="ed-elem-panel">
                 <div className="tool-left-stack">
@@ -1195,9 +1494,12 @@ export function CursiveStudio() {
 
               <div
                 className="tool-ed-stage"
-                onClick={() => setSelectedId(null)}
+                onClick={() => {
+                  setSelectedId(null)
+                  setEditingTextId(null)
+                }}
               >
-                <div className="tool-stage-scroll">
+                <div ref={stageScrollRef} className="tool-stage-scroll">
                   <div
                     ref={cardRef}
                     className={`cursive-stage-card bg-${bgMode}`}
@@ -1269,12 +1571,19 @@ export function CursiveStudio() {
                             top: `${im.yPct}%`,
                             width: `${im.widthPct}%`,
                             transform: `translate(-50%, -50%) rotate(${im.rotation}deg)`,
-                            opacity: im.opacity,
+                            opacity: editingTextId === im.id ? 0 : im.opacity,
                             cursor: 'grab',
                           }}
                           onClick={(e) => {
                             e.stopPropagation()
                             setSelectedId(im.id)
+                          }}
+                          onDoubleClick={(e) => {
+                            e.stopPropagation()
+                            if (im.kind === 'text') {
+                              setSelectedId(im.id)
+                              setEditingTextId(im.id)
+                            }
                           }}
                         />
                       ))}
@@ -1388,12 +1697,19 @@ export function CursiveStudio() {
                             top: `${im.yPct}%`,
                             width: `${im.widthPct}%`,
                             transform: `translate(-50%, -50%) rotate(${im.rotation}deg)`,
-                            opacity: im.opacity,
+                            opacity: editingTextId === im.id ? 0 : im.opacity,
                             cursor: 'grab',
                           }}
                           onClick={(e) => {
                             e.stopPropagation()
                             setSelectedId(im.id)
+                          }}
+                          onDoubleClick={(e) => {
+                            e.stopPropagation()
+                            if (im.kind === 'text') {
+                              setSelectedId(im.id)
+                              setEditingTextId(im.id)
+                            }
                           }}
                         />
                       ))}
@@ -1425,6 +1741,8 @@ export function CursiveStudio() {
                           ev.preventDefault()
                           ev.stopPropagation()
                           const rect = cardRef.current.getBoundingClientRect()
+                          const startSnap = captureCanvasSnapshot()
+                          let moved = false
                           const startClientX = ev.clientX
                           const startClientY = ev.clientY
                           const startT = { ...inkTransform }
@@ -1435,6 +1753,7 @@ export function CursiveStudio() {
                           const startDist = Math.hypot(startClientX - centerPxX, startClientY - centerPxY)
 
                           const onMove = (m: PointerEvent) => {
+                            moved = true
                             if (mode === 'move') {
                               const dxPct = ((m.clientX - startClientX) / Math.max(1, rect.width)) * 100
                               const dyPct = ((m.clientY - startClientY) / Math.max(1, rect.height)) * 100
@@ -1462,6 +1781,7 @@ export function CursiveStudio() {
                             window.removeEventListener('pointerup', onUp)
                             setSnapGuides({ x: false, y: false })
                             setRotatingDeg(null)
+                            if (moved) pushHistory(startSnap)
                           }
                           window.addEventListener('pointermove', onMove)
                           window.addEventListener('pointerup', onUp)
@@ -1527,7 +1847,10 @@ export function CursiveStudio() {
                                 <button
                                   type="button"
                                   className="canva-float-btn"
-                                  onClick={() => setInkTransform((t) => ({ ...t, rotation: 0 }))}
+                                  onClick={() => {
+                                    pushHistory()
+                                    setInkTransform((t) => ({ ...t, rotation: 0 }))
+                                  }}
                                 >
                                   0°
                                 </button>
@@ -1535,7 +1858,10 @@ export function CursiveStudio() {
                               <button
                                 type="button"
                                 className="canva-float-btn"
-                                onClick={() => setInkTransform((t) => ({ ...t, dxPct: 0, dyPct: 0 }))}
+                                onClick={() => {
+                                  pushHistory()
+                                  setInkTransform((t) => ({ ...t, dxPct: 0, dyPct: 0 }))
+                                }}
                               >
                                 Center
                               </button>
@@ -1549,16 +1875,26 @@ export function CursiveStudio() {
                                   value={inkTransform.opacity}
                                   aria-label="Ink opacity"
                                   style={{ width: 46, accentColor: 'var(--accent)', cursor: 'pointer' }}
-                                  onChange={(e) =>
+                                  onPointerDown={() => {
+                                    sliderSnapRef.current = captureCanvasSnapshot()
+                                  }}
+                                  onChange={(e) => {
+                                    if (sliderSnapRef.current) {
+                                      pushHistory(sliderSnapRef.current)
+                                      sliderSnapRef.current = null
+                                    }
                                     setInkTransform((t) => ({ ...t, opacity: Number(e.target.value) }))
-                                  }
+                                  }}
                                 />
                               </label>
                               {isDirty && (
                                 <button
                                   type="button"
                                   className="canva-float-btn"
-                                  onClick={() => setInkTransform(DEFAULT_INK_TRANSFORM)}
+                                  onClick={() => {
+                                    pushHistory()
+                                    setInkTransform(DEFAULT_INK_TRANSFORM)
+                                  }}
                                 >
                                   Reset
                                 </button>
@@ -1579,6 +1915,8 @@ export function CursiveStudio() {
                           ev.preventDefault()
                           ev.stopPropagation()
                           const rect = cardRef.current.getBoundingClientRect()
+                          const startSnap = captureCanvasSnapshot()
+                          let moved = false
                           const startClientX = ev.clientX
                           const startClientY = ev.clientY
                           const startItem = { ...imgItem }
@@ -1587,6 +1925,7 @@ export function CursiveStudio() {
                           const startDist = Math.hypot(startClientX - centerPxX, startClientY - centerPxY)
 
                           const onMove = (m: PointerEvent) => {
+                            moved = true
                             if (mode === 'move') {
                               const dxPct = ((m.clientX - startClientX) / Math.max(1, rect.width)) * 100
                               const dyPct = ((m.clientY - startClientY) / Math.max(1, rect.height)) * 100
@@ -1616,6 +1955,7 @@ export function CursiveStudio() {
                             window.removeEventListener('pointerup', onUp)
                             setSnapGuides({ x: false, y: false })
                             setRotatingDeg(null)
+                            if (moved) pushHistory(startSnap)
                           }
                           window.addEventListener('pointermove', onMove)
                           window.addEventListener('pointerup', onUp)
@@ -1642,8 +1982,59 @@ export function CursiveStudio() {
                                 transform: `translate(-50%, -50%) rotate(${imgItem.rotation}deg)`,
                               }}
                               onClick={(e) => e.stopPropagation()}
-                              onPointerDown={(e) => startImgDrag(e, 'move')}
+                              onDoubleClick={(e) => {
+                                e.stopPropagation()
+                                if (imgItem.kind === 'text') setEditingTextId(imgItem.id)
+                              }}
+                              onPointerDown={(e) => {
+                                if (imgItem.kind === 'text' && editingTextId === imgItem.id) return
+                                startImgDrag(e, 'move')
+                              }}
                             >
+                              {imgItem.kind === 'text' && editingTextId === imgItem.id && imgItem.textData && (
+                                <textarea
+                                  ref={inlineTextRef}
+                                  className="canva-text-inline-input"
+                                  aria-label="Edit floating text"
+                                  value={imgItem.textData.text}
+                                  style={{
+                                    color: imgItem.textData.color,
+                                    fontFamily:
+                                      (TEXT_FONT_OPTIONS.find((f) => f.id === imgItem.textData?.font) ??
+                                        TEXT_FONT_OPTIONS[0]).family,
+                                    fontSize: `${Math.max(15, Math.min(26, Math.round(imgItem.widthPct * 0.72)))}px`,
+                                    fontWeight: imgItem.textData.font === 'hand' ? 700 : imgItem.textData.font === 'sans' ? 600 : 500,
+                                  }}
+                                  onClick={(e) => e.stopPropagation()}
+                                  onPointerDown={(e) => e.stopPropagation()}
+                                  onFocus={() => {
+                                    sliderSnapRef.current = captureCanvasSnapshot()
+                                  }}
+                                  onChange={(e) => {
+                                    if (sliderSnapRef.current) {
+                                      pushHistory(sliderSnapRef.current)
+                                      sliderSnapRef.current = null
+                                    }
+                                    updateTextLayer(imgItem.id, { text: e.target.value })
+                                  }}
+                                  onKeyDown={(e) => {
+                                    if (e.key === 'Escape' || ((e.ctrlKey || e.metaKey) && e.key === 'Enter')) {
+                                      e.preventDefault()
+                                      e.stopPropagation()
+                                      if (!imgItem.textData?.text.trim()) {
+                                        updateTextLayer(imgItem.id, { text: 'Text' })
+                                      }
+                                      setEditingTextId(null)
+                                    }
+                                  }}
+                                  onBlur={() => {
+                                    if (!imgItem.textData?.text.trim()) {
+                                      updateTextLayer(imgItem.id, { text: 'Text' })
+                                    }
+                                    setEditingTextId(null)
+                                  }}
+                                />
+                              )}
                               {(['nw', 'ne', 'sw', 'se'] as const).map((corner) => (
                                 <button
                                   key={corner}
@@ -1673,7 +2064,7 @@ export function CursiveStudio() {
                             <div
                               className="canva-float-bar"
                               style={{
-                                left: `${Math.max(22, Math.min(78, imgItem.xPct))}%`,
+                                left: `${Math.max(32, Math.min(68, imgItem.xPct))}%`,
                                 top: `${barTopPct}%`,
                                 transform: placeAbove ? 'translate(-50%, -100%)' : 'translate(-50%, 0)',
                               }}
@@ -1681,22 +2072,72 @@ export function CursiveStudio() {
                               onPointerDown={(e) => e.stopPropagation()}
                               onMouseDown={(e) => e.stopPropagation()}
                             >
+                              {imgItem.kind === 'text' && imgItem.textData ? (
+                                <>
+                                  <button
+                                    type="button"
+                                    className="canva-float-btn"
+                                    onClick={() => setEditingTextId(imgItem.id)}
+                                  >
+                                    Edit
+                                  </button>
+                                  <button
+                                    type="button"
+                                    className="canva-float-btn"
+                                    title="Switch text font"
+                                    onClick={() => {
+                                      const idx = TEXT_FONT_OPTIONS.findIndex((f) => f.id === imgItem.textData?.font)
+                                      const nextFont = TEXT_FONT_OPTIONS[(idx + 1) % TEXT_FONT_OPTIONS.length].id
+                                      updateTextLayer(imgItem.id, { font: nextFont }, true)
+                                    }}
+                                  >
+                                    {(TEXT_FONT_OPTIONS.find((f) => f.id === imgItem.textData?.font) ??
+                                      TEXT_FONT_OPTIONS[0]).label}
+                                  </button>
+                                  <label className="canva-float-btn" title="Text color">
+                                    <span
+                                      className="canva-color-swatch"
+                                      style={{ background: imgItem.textData.color }}
+                                    >
+                                      <input
+                                        type="color"
+                                        value={imgItem.textData.color}
+                                        aria-label="Text color"
+                                        onPointerDown={() => {
+                                          sliderSnapRef.current = captureCanvasSnapshot()
+                                        }}
+                                        onChange={(e) => {
+                                          const rec = Boolean(sliderSnapRef.current)
+                                          if (sliderSnapRef.current) {
+                                            pushHistory(sliderSnapRef.current)
+                                            sliderSnapRef.current = null
+                                          }
+                                          updateTextLayer(imgItem.id, { color: e.target.value }, !rec)
+                                        }}
+                                      />
+                                    </span>
+                                  </label>
+                                </>
+                              ) : (
+                                <button
+                                  type="button"
+                                  className="canva-float-btn"
+                                  onClick={() => {
+                                    pushHistory()
+                                    setBgPhoto({ src: imgItem.src, name: imgItem.name })
+                                    setBgMode('photo')
+                                    setImages((prev) => prev.filter((x) => x.id !== imgItem.id))
+                                    setSelectedId(null)
+                                  }}
+                                >
+                                  Make background
+                                </button>
+                              )}
                               <button
                                 type="button"
                                 className="canva-float-btn"
                                 onClick={() => {
-                                  setBgPhoto({ src: imgItem.src, name: imgItem.name })
-                                  setBgMode('photo')
-                                  setImages((prev) => prev.filter((x) => x.id !== imgItem.id))
-                                  setSelectedId(null)
-                                }}
-                              >
-                                Make background
-                              </button>
-                              <button
-                                type="button"
-                                className="canva-float-btn"
-                                onClick={() =>
+                                  pushHistory()
                                   setImages((prev) =>
                                     prev.map((x) =>
                                       x.id === imgItem.id
@@ -1704,7 +2145,7 @@ export function CursiveStudio() {
                                         : x
                                     )
                                   )
-                                }
+                                }}
                               >
                                 {imgItem.zOrder === 'front' ? 'Send behind ink' : 'Bring in front'}
                               </button>
@@ -1718,7 +2159,14 @@ export function CursiveStudio() {
                                   value={imgItem.opacity}
                                   aria-label="Image opacity"
                                   style={{ width: 46, accentColor: 'var(--accent)', cursor: 'pointer' }}
+                                  onPointerDown={() => {
+                                    sliderSnapRef.current = captureCanvasSnapshot()
+                                  }}
                                   onChange={(e) => {
+                                    if (sliderSnapRef.current) {
+                                      pushHistory(sliderSnapRef.current)
+                                      sliderSnapRef.current = null
+                                    }
                                     const nextOp = Number(e.target.value)
                                     setImages((prev) =>
                                       prev.map((x) => (x.id === imgItem.id ? { ...x, opacity: nextOp } : x))
@@ -1729,16 +2177,7 @@ export function CursiveStudio() {
                               <button
                                 type="button"
                                 className="canva-float-btn"
-                                onClick={() => {
-                                  const copy: CanvasImageItem = {
-                                    ...imgItem,
-                                    id: `img-${Date.now().toString(36)}`,
-                                    xPct: Math.min(88, imgItem.xPct + 4),
-                                    yPct: Math.min(88, imgItem.yPct + 4),
-                                  }
-                                  setImages((prev) => [...prev, copy])
-                                  setSelectedId(copy.id)
-                                }}
+                                onClick={() => handleDuplicateSelected()}
                               >
                                 Duplicate
                               </button>
@@ -1747,6 +2186,7 @@ export function CursiveStudio() {
                                 className="canva-float-btn is-danger"
                                 aria-label="Delete image"
                                 onClick={() => {
+                                  pushHistory()
                                   setImages((prev) => prev.filter((x) => x.id !== imgItem.id))
                                   setSelectedId(null)
                                 }}
@@ -1771,9 +2211,16 @@ export function CursiveStudio() {
                   })}
                   backgroundLabel={bgMode === 'photo' ? 'Photo' : bgObj.label}
                   onSelect={(id) => setSelectedId(id)}
-                  onMoveUp={(id) => setImages((prev) => moveImageInkLayer(prev, id, 'up'))}
-                  onMoveDown={(id) => setImages((prev) => moveImageInkLayer(prev, id, 'down'))}
+                  onMoveUp={(id) => {
+                    pushHistory()
+                    setImages((prev) => moveImageInkLayer(prev, id, 'up'))
+                  }}
+                  onMoveDown={(id) => {
+                    pushHistory()
+                    setImages((prev) => moveImageInkLayer(prev, id, 'down'))
+                  }}
                   onToggleHide={(id) => {
+                    pushHistory()
                     if (id === 'ink') {
                       setInkHidden((v) => {
                         if (!v && selectedId === 'ink') setSelectedId(null)
@@ -1788,6 +2235,7 @@ export function CursiveStudio() {
                   }}
                   onDelete={(id) => {
                     if (id === 'ink') return
+                    pushHistory()
                     setImages((prev) => prev.filter((im) => im.id !== id))
                     if (selectedId === id) setSelectedId(null)
                   }}
@@ -1849,6 +2297,17 @@ export function CursiveStudio() {
                       }}
                     >
                       <span>Switch to {align === 'center' ? 'Left' : 'Center'} align</span>
+                    </button>
+                    <button
+                      type="button"
+                      className="sheet-ctx-item"
+                      role="menuitem"
+                      onClick={() => {
+                        setCtxMenu(null)
+                        handleAddTextLayer()
+                      }}
+                    >
+                      <span>Add text…</span>
                     </button>
                     <button
                       type="button"
