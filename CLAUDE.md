@@ -1,0 +1,104 @@
+# tackii (drawgpt) Project Guide
+
+Studio & marketing codebase for **tackii** (`https://tackii.com`), a handwriting, signature, calligraphy, cursive, and single-line sketch generator suite.
+
+- **Stack**: Vite 5 multi-page app (17 HTML entrypoints), React 18, TypeScript 5.6, WebGL2 liquid wet-ink simulation, and Web Worker stroke synthesis (`src/engine/drawEngine.worker.ts`).
+- **Git & Hosting**: Branch `revamp-c` (`origin: https://github.com/chaxsthexryz/doodleGPT.git`), deployed on Cloudflare Pages. Large `.npz` models live on Cloudflare R2 (`https://models.tackii.com`; Vite plugin `strip-prod-models` removes `dist/models` during `npm run build` to stay under Cloudflare's 25 MiB per-file limit).
+
+---
+
+## 1. Workflow & Brand Rules
+
+1. **Local preview first**: Develop and verify on `http://localhost:5185/` before committing or pushing. Never commit or push unless explicitly requested.
+2. **Copy hygiene**:
+   - Use plain, direct human wording.
+   - **Never** use em-dashes (`—`) in user-facing copy or static HTML.
+   - **Never** include standalone `"AI"` labels or hype claims in HTML/UI copy.
+   - **Never** add `"Free"`, `"No account"`, `"Runs in your browser"`, `"Flagship"`, or `"New"` badges/eyebrows to hero sections, tool cards, or footers.
+3. **Brand mark & UI feedback**:
+   - Wordmark (`src/components/site/siteChrome.ts`): black Caveat Bold `"tackii"` SVG with an orange (`#f25c05`) dot on the final `i`.
+   - Toast notifications (`ToastStack` / `toast()`): always anchored in the **lower-right corner**.
+
+---
+
+## 2. Design Tokens & Critical CSS Rules
+
+Tokens are defined in `src/styles/tokens.css`:
+- **Surfaces**: `#ffffff` (`--color-bg`), `#f5f5f5` (`--color-canvas`), `#f2f2f2` (`--color-panel`), `#e5e5e5` (`--color-border`)
+- **Text & Ink**: `#1d1d20` (`--color-ink`), `#6e6e6e` (`--color-muted`), `#fbf7ee` (`--color-paper`)
+- **Accents**: `#f25c05` (`--color-accent` CTA/brand dot), `#3898ff` (`--color-select` selection frames & magenta/blue center guides — **never** purple)
+- **Radii & Fonts**: `--radius-sm: 6px`, `--radius-md: 8px`, `--radius-lg: 12px`; `Inter` sans + `Caveat` handwritten display
+
+### CSS Pitfalls (Read Before Styling)
+- **Bundle isolation (`src/main.tsx`)**: `/text-to-handwriting/` (`src/main.tsx`) does **not** import `src/styles/tools.css`. Styles for shared components used in Text to Handwriting (`ColorPickerBar`, `LayersPopover`, `.selection-bar`, `.sheet-ctx-menu`) MUST live in `src/styles/canvas.css`, `shell.css`, or `ui.css` — never only in `tools.css`.
+- **Single-row floating toolbars**: `.canva-float-bar` (`tools.css`) and `.selection-bar` (`canvas.css`) must match the editor window corner radius (`var(--radius-lg)` / `12px`), stay on one row (`flex-wrap: nowrap; width: max-content; white-space: nowrap`), and clamp horizontal `left` percentages so `Duplicate` and Trash never wrap onto a second line while dragging.
+- **Ghost button specificity**: `.ui-btn[data-tone='ghost']:hover:not(:disabled)` in `src/styles/ui.css` has `(0,4,0)` specificity. Active overrides on `Button` (such as `.ui-btn.ed-dry-toggle[aria-pressed='true'], .ui-btn.ed-dry-toggle[aria-pressed='true']:hover:not(:disabled)`) must include `.ui-btn` and `:hover:not(:disabled)` or hovered active buttons will lose their background fill.
+
+---
+
+## 3. Repository Architecture & File Map
+
+### Entrypoints (`vite.config.ts`)
+- Landing & docs: `index.html`, `how-it-works/index.html`, `guides/index.html`, 6 guide articles under `guides/*/index.html`, `about.html`, `privacy.html`, `terms.html`.
+- Tools:
+  - `/text-to-handwriting/` -> `src/main.tsx` -> `src/App.tsx` + `src/components/LetterCanvas.tsx`
+  - `/wet-ink/` -> `src/pages/wetInkMain.tsx` -> `src/components/WetInkStudio.tsx` (`preset="calligraphy"`)
+  - `/signature-generator/` -> `src/pages/signatureMain.tsx` -> `src/components/SignatureStudio.tsx` + embedded `WetInkStudio` (`preset="signature"`)
+  - `/cursive-generator/` -> `src/pages/cursiveMain.tsx` -> `src/components/CursiveStudio.tsx`
+  - `/doodle-generator/` -> `src/pages/doodleMain.tsx` -> `src/components/DoodleStudio.tsx`
+
+### Core Modules
+- `src/components/site/siteChrome.ts`: Single source of truth for header, footer, logo wordmark, and build-time injection (`injectSiteChrome`).
+- `src/components/ui/`: Shared primitives — `ColorPickerBar.tsx` (native `EyeDropper` + canvas pixel fallback + hex input/copy), `LayersPopover.tsx` (drag-to-reorder stack UI), `CroppedOverlayImage.tsx` (4-corner resize, 4-edge crop, double-click pan), `StudioPageRail.tsx`, `Button.tsx`, `Chip.tsx`, `Popover.tsx`, `Panel.tsx`, `Swatch.tsx`, `Toast.tsx`.
+- `src/utils/canvasOverlays.ts`: Crop geometry (`normalizeImageCrop`, `applyEdgeCropDelta`, `applyCropPanDelta`), layer stacking (`buildImageInkLayers`, `moveImageInkLayer`, `reorderImageInkLayers`), `extractAlphaCanvasWithBox` (WebGL2 alpha crop), `extractInkLayerWithBox` (SVG fallback), and `readImageFileAsDataUrl` (`maxEdge = 3840`).
+- `src/utils/wetInkThumbRenderer.ts`: Offscreen WebGL2 renderer (`WetInkSignatureRenderer` + lazy `renderHighResSignature` at `2400 px` or `3840 px`).
+- `src/utils/exportLetter.ts` & `src/components/DownloadDialog.tsx`: Text-to-Handwriting SVG, PNG, PDF (`1280` HD / `1920` Full HD / `3840` 4K), and video exports.
+- `src/vendor/wet-ink/renderer/scene-renderer.js`: WebGL2 shader pipeline. `u_layer == 3` (`'cutout'`) performs linear-light unpremultiplication + coverage-masked specular sheen for zero white halo over dark photos.
+- `src/engine/engineClient.ts`: Synthesis job queue loading `hand.npz`, `sketch.npz?v=9q5b`, and `words.npz`.
+
+---
+
+## 4. Editor UX & Technical Contracts (Do Not Regress)
+
+### Shared Across All 4 Canvas Editors
+- Top left toolbar (`.ed-toolbar`): `Undo`, `Redo`, draggable `T Text` (spawns directly on canvas without blocking modal), `Image`, plus `Doodle` or `Draw`.
+- Right rail: `StudioPageRail` (`+` new page, duplicate, reorder, context menu).
+- Bottom controls: `LayersPopover` (`Layers`, left-click drag-to-reorder rows top-to-bottom) and bottom-right `SheetZoom` (`Ctrl+wheel` zoom supported).
+- Keyboard shortcuts: `Ctrl+Z` / `Ctrl+Y` (undo/redo), `Ctrl+D` (duplicate), `Delete`/`Backspace` (delete overlay), `Escape` (deselect). Right-click uses the MotionBrew frosted `.sheet-ctx-menu`.
+- Selection & framing:
+  - Text selection boxes must hug actual ink strokes tightly (never oversized square pads): `getNoteVisualBox` / `mainInkStats` in `LetterCanvas.tsx`, `padX = 6, padY = 6` in `wetInkThumbRenderer.ts`, `tightCrop: true` in `CursiveStudio.tsx`.
+  - When a floating `T Text` box is selected, all style/nib sliders (`Letter height`, `Nib width`, `Nib flex`, `Size`, `Neat to flowing`, `Nib thickness`) remain visible and adjust that box directly.
+- Typing happens only in the side panel: double-click or `Edit` on a text box focuses the side panel textarea (cursor at end, one orange `is-flash`); there is no in-canvas text input. In Text to Handwriting one click selects the whole letter with a light outline (no fill, normal cursor; the grab hand shows only while dragging).
+- Floating bar sliders use `.float-range` (`canvas.css`), the same thin track + white round handle as the Nib width slider, laid out `Opacity ━━● 100%`, with `.selection-sep` dividers between button groups.
+- Background photos & transparency:
+  - Paper labels stay single-line (`Upload photo`, `Replace photo`, `Remove photo`).
+  - Uploaded background photos dynamically resize the canvas/export aspect ratio cleanly (`has-bg-photo` in `WetInkStudio` & `computeCursiveStageGeometry` in `CursiveStudio`).
+  - `Transparent` mode has no checkerboard pattern in the canvas stage.
+
+### Studio-Specific Behavior
+- **Text to Handwriting (`App.tsx`, `LetterCanvas.tsx`)**: Defaults to `Casual` hand and `Untitled` doc title; precomputes `STARTER_DOODLE` (`buildStarterDoodlePoints()`) to avoid an initial `sketch.npz` download; main flowing letter (`__handwriting__`) is selectable, draggable (`letterOffset`, in undo/redo & exports), and double-click focuses editing.
+- **Wet Ink & Signature Draw Pad (`WetInkStudio.tsx`)**:
+  - Defaults: calligraphy defaults to Geometric Cursive + Bright Teal + Broad Stub; `SPEED_OPTIONS` display `1× | 2× | 3×` (mapping internally to `0.5 / 1 / 2`) with **`3×`** selected by default across Wet Ink, Signature, and Cursive.
+  - WebGL2 context MUST use `{ alpha: true, premultipliedAlpha: true, preserveDrawingBuffer: true }`. Over `photo` or `transparent` backdrops, `drawFrame()` renders `'cutout'` directly so ink writes without flashing opaque paper.
+  - `Dry now` is a 1-press **ON/OFF toggle** (`aria-pressed` soft orange pill: 10% accent fill, accent border, `--color-accent-hover` label, pulsing orange dot that stays steady under `prefers-reduced-motion`; never a black pill, no extra ON/OFF text). **OFF by default**: initial load, `Replay`, and style edits animate smoothly at Speed. **ON**: completes/dries immediately and makes subsequent Hand/Pen/Ink/slider edits instant.
+  - Changing Hand, Pen, Ink, finishes, or sliders (`refreshInkInPlace` + `pendingAnchorRef`) **never** resets user-dragged `inkTransform` position/scale/rotation back to center. Changing `Ink` (`applyInk`) re-runs planned/freehand ink rather than leaving stale dye baked into `simulation`.
+  - Pan & zoom match Text to Handwriting: `Ctrl+wheel`/pinch zooms toward the mouse (`setZoom(next, clientX, clientY)` + `zoomAnchorRef`), plain wheel scrolls, left-drag on an empty spot or wheel-button drag anywhere pans (`handleStagePointerDown`). `.tool-stage-scroll` uses `safe center` so zoomed pages scroll to every edge.
+  - Canvas size (`CANVAS_SIZES`: Fit, Square, Post 4:5, Story, Wide, A4, Custom) sets `frameAspect`, which drives both the frame and `composeExportCanvas`. `Solid color` is a one-color generated photo (`SOLID_BG_NAME`) so it reuses the photo cutout/export path.
+  - Text edits: never snapshot (`captureInkLayer`) while `changePending`; the draw loop freezes the new ink. While the pen model works, the old ink stays on screen. Text edits keep unchanged leading words (`sameLeadingWords` + plan `wordStarts` from `performPaths`) dry and animate only from the first changed word; style edits and Replay still animate everything.
+  - Exports: PNG downloads support **Full HD (`2400 px`)** and **4K (`3840 px`)** (`captureExportInk`), never exporting screen-resolution thumbnails. In `SignatureStudio`, `getExportCanvas` calls `renderHighResSignature` (never the `960×306` gallery cache).
+
+---
+
+## 5. SEO, AEO & Analytics Guardrails
+
+- Static SEO sections (`#guide-static`) and `<!--site-footer-->` live **outside** `<div id="root">` on tool pages so crawlers receive full HTML without JS hydration wiping them; never hide SEO blocks behind `data-reveal` `opacity: 0`.
+- Each tool page ships a single consolidated `@graph` JSON-LD (`WebApplication` + `BreadcrumbList` + `FAQPage` matching visible `<details>` FAQs 1:1). Guides stay focused on distinct sub-topics to avoid keyword cannibalization with tool pages.
+- Preserve multi-size square `<link rel="icon">` tags (`32x32`, `48x48`, `96x96`, `favicon.ico`, `favicon.svg`), `public/llms.txt`, `public/robots.txt`, `public/sitemap.xml`, and GTM Consent Mode v2 across all pages.
+
+---
+
+## 6. Dev, Build & Verification Commands
+
+- Start local dev server: `npm run dev -- --port 5185 --strictPort`
+- Production typecheck & bundle: `npm run build` (`tsc -b && vite build`)
+- Note: Automated preview on `127.0.0.1` blocks `https://models.tackii.com` via CORS when testing `dist/` because `dist/models` is stripped for R2; test live runtime features against `npm run dev` on `http://localhost:5185/`.

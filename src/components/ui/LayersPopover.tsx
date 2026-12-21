@@ -5,6 +5,7 @@ import {
   Eye,
   EyeOff,
   FileText,
+  GripVertical,
   Image as ImageIcon,
   ImagePlus,
   Layers,
@@ -23,6 +24,7 @@ interface LayersPopoverProps {
   onSelect: (id: string) => void
   onMoveUp: (id: string) => void
   onMoveDown: (id: string) => void
+  onReorder?: (fromId: string, toIndex: number) => void
   onToggleHide?: (id: string) => void
   onDelete?: (id: string) => void
   onAddImage?: () => void
@@ -53,6 +55,7 @@ export function LayersPopover({
   onSelect,
   onMoveUp,
   onMoveDown,
+  onReorder,
   onToggleHide,
   onDelete,
   onAddImage,
@@ -60,6 +63,9 @@ export function LayersPopover({
 }: LayersPopoverProps) {
   const [open, setOpen] = useState(false)
   const dockRef = useRef<HTMLDivElement>(null)
+  const rowRefs = useRef<Array<HTMLDivElement | null>>([])
+  const [dragState, setDragState] = useState<{ fromId: string; fromIndex: number; rawSlot: number } | null>(null)
+  const suppressClickRef = useRef(false)
 
   useEffect(() => {
     if (!open) return
@@ -130,16 +136,90 @@ export function LayersPopover({
             {items.length === 0 ? (
               <div className="layers-empty">No layers on this sheet yet</div>
             ) : (
-              items.map((item) => (
+              items.map((item, idx) => {
+                const canDrag = Boolean(onReorder && items.length > 1)
+                const isDragging = dragState?.fromId === item.id
+                const dropBefore =
+                  dragState &&
+                  dragState.rawSlot === idx &&
+                  dragState.rawSlot !== dragState.fromIndex &&
+                  dragState.rawSlot !== dragState.fromIndex + 1
+                const dropAfter =
+                  dragState &&
+                  idx === items.length - 1 &&
+                  dragState.rawSlot === items.length &&
+                  dragState.rawSlot !== dragState.fromIndex + 1
+                return (
                 <div
                   key={item.id}
-                  className={`layers-row${item.selected ? ' is-selected' : ''}${item.hidden ? ' is-hidden' : ''}`}
+                  ref={(el) => {
+                    rowRefs.current[idx] = el
+                  }}
+                  className={`layers-row${item.selected ? ' is-selected' : ''}${item.hidden ? ' is-hidden' : ''}${canDrag ? ' is-draggable' : ''}${isDragging ? ' is-dragging' : ''}${dropBefore ? ' is-drop-before' : ''}${dropAfter ? ' is-drop-after' : ''}`}
+                  onPointerDown={(e) => {
+                    if (!onReorder || items.length <= 1 || e.button !== 0) return
+                    if ((e.target as HTMLElement | null)?.closest('.layers-row-acts')) return
+                    const startY = e.clientY
+                    const fromIdx = idx
+                    const fromId = item.id
+                    let active = false
+                    let latestSlot = fromIdx
+
+                    const computeSlot = (clientY: number) => {
+                      for (let r = 0; r < items.length; r++) {
+                        const rect = rowRefs.current[r]?.getBoundingClientRect()
+                        if (!rect) continue
+                        const mid = rect.top + rect.height / 2
+                        if (clientY < mid) return r
+                      }
+                      return items.length
+                    }
+
+                    const onMove = (m: PointerEvent) => {
+                      if (!active && Math.abs(m.clientY - startY) < 4) return
+                      active = true
+                      suppressClickRef.current = true
+                      latestSlot = computeSlot(m.clientY)
+                      setDragState({ fromId, fromIndex: fromIdx, rawSlot: latestSlot })
+                    }
+
+                    const onUp = () => {
+                      window.removeEventListener('pointermove', onMove)
+                      window.removeEventListener('pointerup', onUp)
+                      window.removeEventListener('pointercancel', onUp)
+                      if (active) {
+                        const finalIndex = Math.max(
+                          0,
+                          Math.min(items.length - 1, latestSlot > fromIdx ? latestSlot - 1 : latestSlot)
+                        )
+                        if (finalIndex !== fromIdx) {
+                          onReorder(fromId, finalIndex)
+                        }
+                        setTimeout(() => {
+                          suppressClickRef.current = false
+                        }, 60)
+                      }
+                      setDragState(null)
+                    }
+
+                    window.addEventListener('pointermove', onMove)
+                    window.addEventListener('pointerup', onUp)
+                    window.addEventListener('pointercancel', onUp)
+                  }}
                 >
                   <button
                     type="button"
                     className="layers-row-main"
-                    onClick={() => onSelect(item.id)}
+                    onClick={() => {
+                      if (suppressClickRef.current) return
+                      onSelect(item.id)
+                    }}
                   >
+                    {canDrag && (
+                      <span className="layers-grip" aria-hidden="true" title="Drag to reorder">
+                        <GripVertical size={12} />
+                      </span>
+                    )}
                     <span className="layers-row-ico">{rowIcon(item)}</span>
                     <span className="layers-row-label">{item.label}</span>
                   </button>
@@ -188,7 +268,8 @@ export function LayersPopover({
                     )}
                   </div>
                 </div>
-              ))
+                )
+              })
             )}
           </div>
 

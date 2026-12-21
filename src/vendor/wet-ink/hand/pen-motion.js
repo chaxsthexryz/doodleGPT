@@ -415,6 +415,8 @@ export function performPaths(paths, settings, page, seed, { calligraphic = false
   const rest = { x: page.width * 0.4, y: -page.height * 0.36, height: 24, turn: 0 };
 
   const tools = [];
+  // wordStarts[n]: seconds when the pen leaves for written word n (paths from layOutHandwriting carry word.order).
+  const wordStarts = [];
   let tool = null;
   let carriesOn = false;
   const drawnLines = new DrawnLines();
@@ -433,6 +435,10 @@ export function performPaths(paths, settings, page, seed, { calligraphic = false
     const plan = findStrokeBoundaries(meant);
     const aimed = hand.looseness > 0 && path.isDrawing ? drawnLines.aimAtInk(meant, plan.boundaries.map(({ index }) => index)) : meant;
     const start = { x: aimed.xs[0], y: aimed.ys[0], height: 0, turn: aimed.hold?.turns[0] ?? findTurn(aimed, 0) };
+    const order = path.word?.order;
+    if (order !== undefined && wordStarts[order] === undefined) {
+      wordStarts[order] = (track.x.length - 1) / SAMPLES_PER_SECOND;
+    }
 
     appendPenUp(track, start, path.pauseBefore, settings, carriesOn);
     appendPenDown(track, meant, aimed, plan, hand, random, seed + Math.round(path.xs[0] * 100), drawnLines);
@@ -448,6 +454,7 @@ export function performPaths(paths, settings, page, seed, { calligraphic = false
     pressure: Float32Array.from(track.pressure),
     turn: Float32Array.from(track.turn),
     tools,
+    wordStarts,
     duration: (track.x.length - 1) / SAMPLES_PER_SECOND,
   };
 }

@@ -92,6 +92,13 @@ export interface FreehandBlock {
   hidden?: boolean
 }
 
+export interface ImageCrop {
+  top: number
+  right: number
+  bottom: number
+  left: number
+}
+
 export interface ImageBlock {
   id: string
   kind: 'image'
@@ -106,6 +113,7 @@ export interface ImageBlock {
   opacity?: number
   hidden?: boolean
   rotation?: number
+  crop?: ImageCrop
 }
 
 export type LetterBlock = HandwritingBlock | DrawingBlock | FreehandBlock | ImageBlock

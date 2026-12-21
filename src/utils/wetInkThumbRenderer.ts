@@ -21,11 +21,14 @@ export interface WetSignatureBitmap {
 }
 
 /**
- * Single shared offscreen WebGL2 renderer for signature gallery cards.
- * Uses only one GPU context across all cards to render silky liquid ink with
- * capillary pooling and clean transparent cutout PNGs.
+ * Single shared offscreen WebGL2 renderer for signature cards & floating wet-ink text layers.
+ * Uses only one GPU context to render silky liquid ink with capillary pooling and transparent cutouts.
  */
 export class WetInkSignatureRenderer {
+  private page: { width: number; height: number }
+  private canvasW: number
+  private canvasH: number
+  private simDetail: number
   private canvas: HTMLCanvasElement | null = null
   private gl: WebGL2RenderingContext | null = null
   private simulation: InkSimulation | null = null
@@ -35,7 +38,16 @@ export class WetInkSignatureRenderer {
   private smoothPaper: Record<string, any>
   readonly available: boolean
 
-  constructor() {
+  constructor(opts?: {
+    page?: { width: number; height: number }
+    canvasW?: number
+    canvasH?: number
+    simDetail?: number
+  }) {
+    this.page = opts?.page ?? THUMB_PAGE
+    this.canvasW = opts?.canvasW ?? CANVAS_W
+    this.canvasH = opts?.canvasH ?? CANVAS_H
+    this.simDetail = opts?.simDetail ?? SIM_DETAIL
     const smooth = PAPER_PRESETS.find((p: { name: string }) => p.name === 'Smooth notebook')?.values ?? {}
     this.smoothPaper = smooth
 
@@ -45,8 +57,8 @@ export class WetInkSignatureRenderer {
     }
 
     const canvas = document.createElement('canvas')
-    canvas.width = CANVAS_W
-    canvas.height = CANVAS_H
+    canvas.width = this.canvasW
+    canvas.height = this.canvasH
 
     let gl: WebGL2RenderingContext | null = null
     try {
@@ -75,7 +87,7 @@ export class WetInkSignatureRenderer {
     try {
       const simulation = new InkSimulation(gl)
       const renderer = new SceneRenderer(gl)
-      simulation.setSheet(THUMB_PAGE, SIM_DETAIL)
+      simulation.setSheet(this.page, this.simDetail)
       simulation.makePaper({
         ...DEFAULT_PARAMETERS,
         ...smooth,
@@ -83,8 +95,8 @@ export class WetInkSignatureRenderer {
       })
 
       const work = document.createElement('canvas')
-      work.width = CANVAS_W
-      work.height = CANVAS_H
+      work.width = this.canvasW
+      work.height = this.canvasH
       const workCtx = work.getContext('2d', { willReadFrequently: true })
       if (!workCtx) {
         this.available = false
@@ -178,8 +190,8 @@ export class WetInkSignatureRenderer {
     })
     this.renderer.draw(simulation, scene, 'cutout', null)
 
-    const w = CANVAS_W
-    const h = CANVAS_H
+    const w = this.canvasW
+    const h = this.canvasH
     this.workCtx.clearRect(0, 0, w, h)
     this.workCtx.drawImage(this.canvas, 0, 0)
 
@@ -208,8 +220,8 @@ export class WetInkSignatureRenderer {
 
     const bw = maxX - minX + 1
     const bh = maxY - minY + 1
-    const padX = Math.max(18, Math.round(bw * 0.06))
-    const padY = Math.max(14, Math.round(bh * 0.12))
+    const padX = 6
+    const padY = 6
     const cx = Math.max(0, minX - padX)
     const cy = Math.max(0, minY - padY)
     const cw = Math.min(w - cx, bw + padX * 2)
@@ -242,4 +254,32 @@ export class WetInkSignatureRenderer {
     this.workCanvas = null
     this.workCtx = null
   }
+}
+
+let sharedHighResRenderer: WetInkSignatureRenderer | null = null
+let sharedHighResSize = 0
+
+/**
+ * Lazily allocates a high-resolution WebGL2 renderer (Full HD 2400px or 4K 3840px)
+ * only when exporting/copying a signature PNG so gallery previews stay fast.
+ */
+export function renderHighResSignature(
+  performancePlan: any,
+  settings: Record<string, any>,
+  seed: number,
+  targetWidth = 2400
+): WetSignatureBitmap | null {
+  const clampedW = Math.max(960, Math.min(3840, Math.round(targetWidth)))
+  const clampedH = Math.round((clampedW * THUMB_PAGE.height) / THUMB_PAGE.width)
+  if (!sharedHighResRenderer || sharedHighResSize !== clampedW) {
+    sharedHighResRenderer?.dispose()
+    sharedHighResRenderer = new WetInkSignatureRenderer({
+      page: THUMB_PAGE,
+      canvasW: clampedW,
+      canvasH: clampedH,
+      simDetail: clampedW >= 3200 ? 2560 : 2048,
+    })
+    sharedHighResSize = clampedW
+  }
+  return sharedHighResRenderer.render(performancePlan, settings, seed)
 }

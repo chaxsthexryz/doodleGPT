@@ -98,6 +98,8 @@ export function layOutHandwriting(text, settings, page, seed, learnedWords = nul
   const left = -widestLine / 2;
   let baseline = ((lines.length - 1) * lineHeight) / 2 - xHeight * 0.5;
   let lineIndex = 0;
+  // Position of each written word in the text, so a player can tell which strokes belong to unchanged words.
+  let wordOrder = 0;
 
   for (const line of lines) {
     const lineSlope = random.normal() * 0.008 * variation;
@@ -200,6 +202,7 @@ export function layOutHandwriting(text, settings, page, seed, learnedWords = nul
       finishJoinedRun();
 
       const placedWord = {
+        order: word ? wordOrder++ : wordOrder,
         line: lineIndex,
         left: wordLeft,
         right: penX,

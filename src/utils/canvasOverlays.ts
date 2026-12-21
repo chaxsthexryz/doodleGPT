@@ -1,9 +1,25 @@
 export type CanvasTextFont = 'hand' | 'serif' | 'sans'
+export type CanvasTextRenderMode = 'wet-ink' | 'cursive' | 'font'
+
+export const TEXT_DRAG_MIME = 'application/x-tackii-studio-text'
 
 export interface CanvasTextData {
   text: string
   color: string
   font: CanvasTextFont
+  renderMode?: CanvasTextRenderMode
+  hand?: string
+  nibId?: string
+  specialInkId?: string | null
+  letterSize?: number
+  nibWidth?: number
+  flex?: number
+  penType?: string
+  strokeWidth?: number
+  fontSize?: number
+  temperature?: number
+  seed?: number
+  pending?: boolean
 }
 
 export const TEXT_FONT_OPTIONS: Array<{ id: CanvasTextFont; label: string; cssFont: string; family: string }> = [
@@ -43,6 +59,174 @@ export function renderTextLayerDataUrl(data: CanvasTextData): { src: string; wid
   return { src: canvas.toDataURL('image/png'), width: canvas.width, height: canvas.height }
 }
 
+export interface ImageCrop {
+  top: number
+  right: number
+  bottom: number
+  left: number
+}
+
+export const DEFAULT_IMAGE_CROP: ImageCrop = { top: 0, right: 0, bottom: 0, left: 0 }
+
+export function normalizeImageCrop(crop?: Partial<ImageCrop> | null): ImageCrop {
+  let top = Math.max(0, Math.min(0.85, Number(crop?.top ?? 0) || 0))
+  let right = Math.max(0, Math.min(0.85, Number(crop?.right ?? 0) || 0))
+  let bottom = Math.max(0, Math.min(0.85, Number(crop?.bottom ?? 0) || 0))
+  let left = Math.max(0, Math.min(0.85, Number(crop?.left ?? 0) || 0))
+  if (left + right > 0.85) {
+    const scale = 0.85 / (left + right)
+    left *= scale
+    right *= scale
+  }
+  if (top + bottom > 0.85) {
+    const scale = 0.85 / (top + bottom)
+    top *= scale
+    bottom *= scale
+  }
+  return { top, right, bottom, left }
+}
+
+export function hasImageCrop(crop?: Partial<ImageCrop> | null): boolean {
+  if (!crop) return false
+  const c = normalizeImageCrop(crop)
+  return c.top > 0.002 || c.right > 0.002 || c.bottom > 0.002 || c.left > 0.002
+}
+
+export function getCroppedAspect(naturalWidth: number, naturalHeight: number, crop?: Partial<ImageCrop> | null): number {
+  const c = normalizeImageCrop(crop)
+  const visW = Math.max(0.15, 1 - c.left - c.right)
+  const visH = Math.max(0.15, 1 - c.top - c.bottom)
+  return (Math.max(1, naturalWidth) * visW) / Math.max(1, naturalHeight * visH)
+}
+
+export function applyEdgeCropDelta(opts: {
+  edge: 'n' | 's' | 'e' | 'w'
+  ldx: number
+  ldy: number
+  origW: number
+  origH: number
+  origCrop?: Partial<ImageCrop> | null
+  minSize?: number
+}): {
+  crop: ImageCrop
+  nextW: number
+  nextH: number
+  dCenterLocalX: number
+  dCenterLocalY: number
+} {
+  const c = normalizeImageCrop(opts.origCrop)
+  const minPx = opts.minSize ?? 24
+  const visW = Math.max(0.15, 1 - c.left - c.right)
+  const visH = Math.max(0.15, 1 - c.top - c.bottom)
+  const fullW = opts.origW / visW
+  const fullH = opts.origH / visH
+
+  let { top, right, bottom, left } = c
+  let nextW = opts.origW
+  let nextH = opts.origH
+  let dCenterLocalX = 0
+  let dCenterLocalY = 0
+
+  if (opts.edge === 'e') {
+    const minVis = Math.max(0.15, minPx / Math.max(1, fullW))
+    const maxRight = Math.max(0, 1 - left - minVis)
+    right = Math.max(0, Math.min(maxRight, c.right - opts.ldx / Math.max(1, fullW)))
+    nextW = fullW * (1 - left - right)
+    dCenterLocalX = (nextW - opts.origW) / 2
+  } else if (opts.edge === 'w') {
+    const minVis = Math.max(0.15, minPx / Math.max(1, fullW))
+    const maxLeft = Math.max(0, 1 - right - minVis)
+    left = Math.max(0, Math.min(maxLeft, c.left + opts.ldx / Math.max(1, fullW)))
+    nextW = fullW * (1 - left - right)
+    dCenterLocalX = -(nextW - opts.origW) / 2
+  } else if (opts.edge === 's') {
+    const minVis = Math.max(0.15, minPx / Math.max(1, fullH))
+    const maxBottom = Math.max(0, 1 - top - minVis)
+    bottom = Math.max(0, Math.min(maxBottom, c.bottom - opts.ldy / Math.max(1, fullH)))
+    nextH = fullH * (1 - top - bottom)
+    dCenterLocalY = (nextH - opts.origH) / 2
+  } else {
+    const minVis = Math.max(0.15, minPx / Math.max(1, fullH))
+    const maxTop = Math.max(0, 1 - bottom - minVis)
+    top = Math.max(0, Math.min(maxTop, c.top + opts.ldy / Math.max(1, fullH)))
+    nextH = fullH * (1 - top - bottom)
+    dCenterLocalY = -(nextH - opts.origH) / 2
+  }
+
+  return {
+    crop: { top, right, bottom, left },
+    nextW,
+    nextH,
+    dCenterLocalX,
+    dCenterLocalY,
+  }
+}
+
+export function applyCropPanDelta(opts: {
+  ldx: number
+  ldy: number
+  boxW: number
+  boxH: number
+  origCrop?: Partial<ImageCrop> | null
+}): ImageCrop {
+  const c = normalizeImageCrop(opts.origCrop)
+  const visW = Math.max(0.15, 1 - c.left - c.right)
+  const visH = Math.max(0.15, 1 - c.top - c.bottom)
+  const fullW = Math.max(1, opts.boxW / visW)
+  const fullH = Math.max(1, opts.boxH / visH)
+  const dxFrac = Math.max(-c.right, Math.min(c.left, opts.ldx / fullW))
+  const dyFrac = Math.max(-c.bottom, Math.min(c.top, opts.ldy / fullH))
+  return {
+    left: c.left - dxFrac,
+    right: c.right + dxFrac,
+    top: c.top - dyFrac,
+    bottom: c.bottom + dyFrac,
+  }
+}
+
+export function computeCroppedItemDrag(opts: {
+  mode: 'crop-pan' | 'crop-n' | 'crop-s' | 'crop-e' | 'crop-w'
+  dxPx: number
+  dyPx: number
+  rectWidth: number
+  rectHeight: number
+  item: CanvasImageItem
+}): Partial<CanvasImageItem> {
+  const { item, mode, dxPx, dyPx, rectWidth, rectHeight } = opts
+  const boxW = (item.widthPct / 100) * rectWidth
+  const boxH = boxW / getCroppedAspect(item.naturalWidth, item.naturalHeight, item.crop)
+  const rad = (item.rotation * Math.PI) / 180
+  const cos = Math.cos(rad)
+  const sin = Math.sin(rad)
+  const ldx = dxPx * cos + dyPx * sin
+  const ldy = -dxPx * sin + dyPx * cos
+
+  if (mode === 'crop-pan') {
+    return {
+      crop: applyCropPanDelta({ ldx, ldy, boxW, boxH, origCrop: item.crop }),
+    }
+  }
+
+  const edge = mode.slice(5) as 'n' | 's' | 'e' | 'w'
+  const res = applyEdgeCropDelta({
+    edge,
+    ldx,
+    ldy,
+    origW: boxW,
+    origH: boxH,
+    origCrop: item.crop,
+    minSize: 28,
+  })
+  const worldDxPx = res.dCenterLocalX * cos - res.dCenterLocalY * sin
+  const worldDyPx = res.dCenterLocalX * sin + res.dCenterLocalY * cos
+  return {
+    xPct: item.xPct + (worldDxPx / Math.max(1, rectWidth)) * 100,
+    yPct: item.yPct + (worldDyPx / Math.max(1, rectHeight)) * 100,
+    widthPct: (res.nextW / Math.max(1, rectWidth)) * 100,
+    crop: res.crop,
+  }
+}
+
 export interface CanvasImageItem {
   id: string
   kind?: 'image' | 'text'
@@ -58,6 +242,7 @@ export interface CanvasImageItem {
   opacity: number
   zOrder: 'behind' | 'front'
   hidden?: boolean
+  crop?: ImageCrop
 }
 
 export interface LayerRowItem {
@@ -213,6 +398,49 @@ export function moveImageInkLayer(
   return images
 }
 
+export function reorderImageInkLayers(
+  images: CanvasImageItem[],
+  hasInk: boolean,
+  fromId: string,
+  toTopDownIndex: number
+): CanvasImageItem[] {
+  const behind = images.filter((i) => i.zOrder === 'behind')
+  const front = images.filter((i) => i.zOrder === 'front')
+  type Entry = { id: string; item?: CanvasImageItem }
+  const topDown: Entry[] = [
+    ...[...front].reverse().map((im) => ({ id: im.id, item: im })),
+    ...(hasInk ? [{ id: 'ink' }] : []),
+    ...[...behind].reverse().map((im) => ({ id: im.id, item: im })),
+  ]
+  const fromIdx = topDown.findIndex((e) => e.id === fromId)
+  if (fromIdx < 0) return images
+  const clampedTo = Math.max(0, Math.min(topDown.length - 1, toTopDownIndex))
+  if (fromIdx === clampedTo) return images
+
+  const next = [...topDown]
+  const [moved] = next.splice(fromIdx, 1)
+  next.splice(clampedTo, 0, moved)
+
+  const inkIdx = next.findIndex((e) => e.id === 'ink')
+  if (inkIdx < 0) {
+    return [...next]
+      .reverse()
+      .filter((e): e is { id: string; item: CanvasImageItem } => Boolean(e.item))
+      .map((e) => ({ ...e.item, zOrder: 'front' as const }))
+  }
+  const newFront = next
+    .slice(0, inkIdx)
+    .reverse()
+    .filter((e): e is { id: string; item: CanvasImageItem } => Boolean(e.item))
+    .map((e) => ({ ...e.item, zOrder: 'front' as const }))
+  const newBehind = next
+    .slice(inkIdx + 1)
+    .reverse()
+    .filter((e): e is { id: string; item: CanvasImageItem } => Boolean(e.item))
+    .map((e) => ({ ...e.item, zOrder: 'behind' as const }))
+  return [...newBehind, ...newFront]
+}
+
 export interface InkTransform {
   dxPct: number
   dyPct: number
@@ -237,7 +465,7 @@ export const DEFAULT_INK_TRANSFORM: InkTransform = {
 
 export async function readImageFileAsDataUrl(
   file: File,
-  maxEdge = 2048
+  maxEdge = 3840
 ): Promise<{ src: string; width: number; height: number }> {
   const rawUrl = URL.createObjectURL(file)
   try {
@@ -334,8 +562,8 @@ export function extractInkLayerWithBox(
     bgB = sb / sampleCoords.length
   }
 
-  const lowThresh = refData ? 12 : 20
-  const highSpan = refData ? 28 : 34
+  const lowThresh = refData ? 18 : 26
+  const highSpan = refData ? 32 : 38
 
   let minX = w
   let minY = h
@@ -354,12 +582,13 @@ export function extractInkLayerWithBox(
       } else {
         const t = Math.min(1, (dist - lowThresh) / highSpan)
         if (t < 1 && t >= 0.08) {
-          data[i] = Math.max(0, Math.min(255, Math.round((data[i] - (1 - t) * refR) / t)))
-          data[i + 1] = Math.max(0, Math.min(255, Math.round((data[i + 1] - (1 - t) * refG) / t)))
-          data[i + 2] = Math.max(0, Math.min(255, Math.round((data[i + 2] - (1 - t) * refB) / t)))
+          const effT = t < 0.38 ? Math.max(t, 0.38) : t
+          data[i] = Math.max(0, Math.min(255, Math.round((data[i] - (1 - effT) * refR) / effT)))
+          data[i + 1] = Math.max(0, Math.min(255, Math.round((data[i + 1] - (1 - effT) * refG) / effT)))
+          data[i + 2] = Math.max(0, Math.min(255, Math.round((data[i + 2] - (1 - effT) * refB) / effT)))
         }
         data[i + 3] = Math.round(t * 255)
-        if (t >= 0.12) {
+        if (t >= 0.14) {
           if (x < minX) minX = x
           if (y < minY) minY = y
           if (x > maxX) maxX = x
@@ -373,6 +602,63 @@ export function extractInkLayerWithBox(
   if (maxX <= minX || maxY <= minY) return null
 
   const pad = Math.max(8, Math.round(Math.min(w, h) * 0.014))
+  const cx = Math.max(0, minX - pad)
+  const cy = Math.max(0, minY - pad)
+  const cw = Math.min(w - cx, maxX - minX + 1 + pad * 2)
+  const ch = Math.min(h - cy, maxY - minY + 1 + pad * 2)
+  const cropped = document.createElement('canvas')
+  cropped.width = cw
+  cropped.height = ch
+  cropped.getContext('2d')!.drawImage(copy, cx, cy, cw, ch, 0, 0, cw, ch)
+
+  return {
+    dataUrl: cropped.toDataURL('image/png'),
+    canvas: cropped,
+    boxPct: {
+      left: (cx / w) * 100,
+      top: (cy / h) * 100,
+      width: (cw / w) * 100,
+      height: (ch / h) * 100,
+    },
+  }
+}
+
+/**
+ * Crops a WebGL2 `'cutout'` RGBA canvas directly by its native alpha channel without RGB paper keying.
+ */
+export function extractAlphaCanvasWithBox(
+  sourceCanvas: HTMLCanvasElement,
+  padPx?: number
+): FrozenInkLayer | null {
+  const w = Math.max(1, sourceCanvas.width)
+  const h = Math.max(1, sourceCanvas.height)
+  const copy = document.createElement('canvas')
+  copy.width = w
+  copy.height = h
+  const ctx = copy.getContext('2d', { willReadFrequently: true })!
+  ctx.drawImage(sourceCanvas, 0, 0)
+  const data = ctx.getImageData(0, 0, w, h).data
+
+  let minX = w
+  let minY = h
+  let maxX = -1
+  let maxY = -1
+
+  for (let y = 0; y < h; y++) {
+    const rowOff = y * w
+    for (let x = 0; x < w; x++) {
+      if (data[(rowOff + x) * 4 + 3] > 6) {
+        if (x < minX) minX = x
+        if (y < minY) minY = y
+        if (x > maxX) maxX = x
+        if (y > maxY) maxY = y
+      }
+    }
+  }
+
+  if (maxX <= minX || maxY <= minY) return null
+
+  const pad = padPx ?? Math.max(6, Math.round(Math.min(w, h) * 0.008))
   const cx = Math.max(0, minX - pad)
   const cy = Math.max(0, minY - pad)
   const cw = Math.min(w - cx, maxX - minX + 1 + pad * 2)

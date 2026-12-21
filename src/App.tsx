@@ -178,6 +178,7 @@ interface HistorySnapshot {
   blocks: LetterBlock[]
   minPages: number
   customTitle: string | null
+  letterOffset?: { x: number; y: number }
 }
 
 const DEFAULT_DOC_TITLE = 'Untitled'
@@ -204,6 +205,7 @@ function App({ preset = 'default' }: { preset?: 'default' | 'cursive' } = {}) {
   const [text, setText] = useState(() => (isCursive ? CURSIVE_SAMPLE : SAMPLE_LETTER))
   const [blocks, setBlocks] = useState<LetterBlock[]>(() => (isCursive ? CURSIVE_INITIAL_BLOCKS : INITIAL_BLOCKS))
   const [selectedBlockId, setSelectedBlockId] = useState<string | null>(null)
+  const [letterOffset, setLetterOffset] = useState<{ x: number; y: number }>({ x: 0, y: 0 })
   const [isPaused, setIsPaused] = useState(false)
   const [speed, setSpeed] = useState<PlaybackSpeed>(1)
   const [copiedPage, setCopiedPage] = useState<PageSnapshot | null>(null)
@@ -246,6 +248,8 @@ function App({ preset = 'default' }: { preset?: 'default' | 'cursive' } = {}) {
   customTitleRef.current = customTitle
   const copiedPageRef = useRef(copiedPage)
   copiedPageRef.current = copiedPage
+  const letterOffsetRef = useRef(letterOffset)
+  letterOffsetRef.current = letterOffset
   const undoStackRef = useRef<HistorySnapshot[]>([])
   const redoStackRef = useRef<HistorySnapshot[]>([])
   const lastTextHistoryAtRef = useRef(0)
@@ -488,6 +492,7 @@ function App({ preset = 'default' }: { preset?: 'default' | 'cursive' } = {}) {
       ),
       minPages: minPagesRef.current,
       customTitle: customTitleRef.current,
+      letterOffset: { ...letterOffsetRef.current },
     }
     undoStackRef.current.push(snap)
     if (undoStackRef.current.length > HISTORY_LIMIT) undoStackRef.current.shift()
@@ -507,10 +512,13 @@ function App({ preset = 'default' }: { preset?: 'default' | 'cursive' } = {}) {
       textRef.current = snap.text
       minPagesRef.current = snap.minPages
       customTitleRef.current = snap.customTitle
+      const nextOffset = snap.letterOffset ?? { x: 0, y: 0 }
+      letterOffsetRef.current = nextOffset
       setText(snap.text)
       setBlocks(snap.blocks)
       setMinPages(snap.minPages)
       setCustomTitle(snap.customTitle)
+      setLetterOffset(nextOffset)
       setSelectedBlockId(null)
       for (const b of snap.blocks) {
         if (b.kind === 'handwriting' && b.status !== 'done' && !b.items.length) runHandwritingBlock(b)
@@ -528,6 +536,7 @@ function App({ preset = 'default' }: { preset?: 'default' | 'cursive' } = {}) {
       blocks: blocksRef.current,
       minPages: minPagesRef.current,
       customTitle: customTitleRef.current,
+      letterOffset: { ...letterOffsetRef.current },
     })
     restoreHistorySnapshot(prev)
     setHistoryTick((t) => t + 1)
@@ -541,6 +550,7 @@ function App({ preset = 'default' }: { preset?: 'default' | 'cursive' } = {}) {
       blocks: blocksRef.current,
       minPages: minPagesRef.current,
       customTitle: customTitleRef.current,
+      letterOffset: { ...letterOffsetRef.current },
     })
     restoreHistorySnapshot(next)
     setHistoryTick((t) => t + 1)
@@ -1003,6 +1013,7 @@ function App({ preset = 'default' }: { preset?: 'default' | 'cursive' } = {}) {
             naturalWidth: img.width,
             naturalHeight: img.height,
             height: nextH,
+            crop: undefined,
           }
         })
       )
@@ -1150,6 +1161,36 @@ function App({ preset = 'default' }: { preset?: 'default' | 'cursive' } = {}) {
     [pushHistory]
   )
 
+  const handleReorderLayer = useCallback(
+    (fromId: string, toTopDownIndex: number) => {
+      pushHistory()
+      setBlocks((prev) => {
+        const isFlowing = (b: LetterBlock) => b.kind === 'handwriting' && !b.floating
+        type StackGroup = { id: string; blocks: LetterBlock[] }
+        const groups: StackGroup[] = []
+        let flowingGroup: StackGroup | null = null
+        for (const b of prev) {
+          if (isFlowing(b)) {
+            if (!flowingGroup) {
+              flowingGroup = { id: '__handwriting__', blocks: [] }
+              groups.push(flowingGroup)
+            }
+            flowingGroup.blocks.push(b)
+          } else {
+            groups.push({ id: b.id, blocks: [b] })
+          }
+        }
+        const topDown = [...groups].reverse()
+        const fromIdx = topDown.findIndex((g) => g.id === fromId)
+        if (fromIdx < 0 || toTopDownIndex < 0 || toTopDownIndex >= topDown.length || fromIdx === toTopDownIndex) return prev
+        const [moved] = topDown.splice(fromIdx, 1)
+        topDown.splice(toTopDownIndex, 0, moved)
+        return topDown.reverse().flatMap((g) => g.blocks)
+      })
+    },
+    [pushHistory]
+  )
+
   const handleToggleBlockHidden = useCallback(
     (id: string) => {
       pushHistory()
@@ -1206,9 +1247,10 @@ function App({ preset = 'default' }: { preset?: 'default' | 'cursive' } = {}) {
         setSelectedBlockId(null)
         return
       }
-      if ((e.key === 'Delete' || e.key === 'Backspace') && selectedBlockId) {
+      const editableBlockId = selectedBlockId && selectedBlockId !== '__handwriting__' ? selectedBlockId : null
+      if ((e.key === 'Delete' || e.key === 'Backspace') && editableBlockId) {
         e.preventDefault()
-        handleDeleteBlockRef.current(selectedBlockId)
+        handleDeleteBlockRef.current(editableBlockId)
         return
       }
       if (!mod || e.altKey) return
@@ -1221,13 +1263,13 @@ function App({ preset = 'default' }: { preset?: 'default' | 'cursive' } = {}) {
         redoRef.current()
       } else if (key === 'd') {
         e.preventDefault()
-        if (selectedBlockId) handleDuplicateBlockRef.current(selectedBlockId)
+        if (editableBlockId) handleDuplicateBlockRef.current(editableBlockId)
         else pageOpsRef.current.duplicatePage(pageOpsRef.current.page)
-      } else if (key === 'c' && !selectedBlockId) {
+      } else if (key === 'c' && !editableBlockId) {
         if (window.getSelection()?.toString()) return
         e.preventDefault()
         pageOpsRef.current.copyPage(pageOpsRef.current.page)
-      } else if (key === 'v' && !selectedBlockId && copiedPageRef.current) {
+      } else if (key === 'v' && !editableBlockId && copiedPageRef.current) {
         e.preventDefault()
         pageOpsRef.current.pastePage(pageOpsRef.current.page)
       }
@@ -1301,6 +1343,7 @@ function App({ preset = 'default' }: { preset?: 'default' | 'cursive' } = {}) {
     penEngine.setPaused(false)
     setCustomTitle(null)
     setMinPages(1)
+    setLetterOffset({ x: 0, y: 0 })
     setLeftMode('write')
     const resetText = isCursive ? CURSIVE_SAMPLE : SAMPLE_LETTER
     loadLetter(
@@ -1318,6 +1361,7 @@ function App({ preset = 'default' }: { preset?: 'default' | 'cursive' } = {}) {
     pushHistory()
     setCustomTitle(null)
     setMinPages(1)
+    setLetterOffset({ x: 0, y: 0 })
     setLeftMode('write')
     loadLetter('', [])
     textAreaRef.current?.focus()
@@ -1501,7 +1545,7 @@ function App({ preset = 'default' }: { preset?: 'default' | 'cursive' } = {}) {
           from={envelopeInfo?.from}
           sealColor={sealHex(envelopeInfo)}
           onWatchAgain={handleReplayAll}
-          onSaveImage={() => void handleExportPng({ size: 'large', pixels: 1600, pages: 'all' }).catch(() => {})}
+          onSaveImage={() => void handleExportPng({ size: 'large', pixels: 2400, pages: 'all' }).catch(() => {})}
         >
           <LetterCanvas
             readOnly
@@ -1916,7 +1960,7 @@ function App({ preset = 'default' }: { preset?: 'default' | 'cursive' } = {}) {
                       Replace image
                     </button>
                   </div>
-                  <p className="ri-muted">Drag corners on the page to resize, or right-click to reorder.</p>
+                  <p className="ri-muted">Drag corners to resize, pull side pills to crop, or double-click to adjust framing.</p>
                 </div>
               </div>
             </>
@@ -2084,6 +2128,7 @@ function App({ preset = 'default' }: { preset?: 'default' | 'cursive' } = {}) {
                 blocks={blocks}
                 pages={pages}
                 selectedBlockId={selectedBlockId}
+                letterOffset={letterOffset}
                 showWaxSeal={showWaxSeal}
                 showStamp={showStamp}
                 isPaused={isPaused}
@@ -2120,8 +2165,11 @@ function App({ preset = 'default' }: { preset?: 'default' | 'cursive' } = {}) {
                 onDeleteBlock={handleDeleteBlock}
                 onDuplicateBlock={handleDuplicateBlock}
                 onReorderBlock={handleReorderBlock}
+                onReorderLayer={handleReorderLayer}
                 onToggleBlockHidden={handleToggleBlockHidden}
+                onUpdateLetterOffset={setLetterOffset}
                 onUpdateImageOpacity={(id, opacity) => handleUpdateImage(id, { opacity })}
+                onUpdateImage={(id, patch) => handleUpdateImage(id, patch)}
                 onFocusParagraph={handleFocusParagraph}
                 tool={tool}
                 onAddFreehandStroke={handleAddFreehandStroke}

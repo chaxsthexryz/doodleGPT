@@ -782,11 +782,22 @@ ${normals === "shine" ? "  return normal;" : ""}
   vec3 overWhite = encode(min(passed + reflected, 1.0));
 
   if (u_layer == 3) {
-    // A picture has one opacity for all three colours. This is the lowest that still looks right over white.
-    // Pigment hides more than that, and needs it on a dark background.
-    vec3 clear = encode(passed);
-    opacity = max(1.0 - min(clear.r, min(clear.g, clear.b)), hiding);
-    return max(overWhite - (1.0 - opacity), 0.0);
+    // Compute coverage in linear light so dark & colored dyes do not pick up a white sRGB halo on dark backgrounds.
+    float dyeAlpha = 1.0 - min(passed.r, min(passed.g, passed.b));
+    float rawAlpha = clamp(max(dyeAlpha, hiding), 0.0, 1.0);
+    // Suppress faint subsurface scatter haze outside the stroke edge.
+    float alpha = smoothstep(0.015, 0.055, rawAlpha) * rawAlpha;
+    if (alpha <= 0.001) {
+      opacity = 0.0;
+      return vec3(0.0);
+    }
+    // Recover straight linear dye color without paper white mixed in, plus opaque pigment and sheen only inside ink coverage.
+    vec3 straightDye = clamp((passed - (1.0 - rawAlpha)) / max(rawAlpha, 1e-4), 0.0, 1.0);
+    vec3 sheenOnly = (shine / max(bare.r, max(bare.g, bare.b))) * sharp * (1.0 - u_fade) * smoothstep(0.18, 0.65, rawAlpha);
+    vec3 pigmentLin = pigment * shade;
+    vec3 straightLinear = clamp(straightDye * (1.0 - hiding) + pigmentLin / max(rawAlpha, 1e-4) + sheenOnly, 0.0, 1.0);
+    opacity = alpha;
+    return encode(straightLinear) * opacity;
   }
 
   if (u_layer == 4) {

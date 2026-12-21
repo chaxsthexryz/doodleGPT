@@ -24,6 +24,7 @@ import type { CustomPaper, DrawingBlock, HandwritingBlock, ModelState, PaperTemp
 import { polylineToSvgPath } from '../utils/strokeLayout'
 import { Button } from './ui/Button'
 import { ChipTrack } from './ui/Chip'
+import { ColorPickerBar } from './ui/ColorPickerBar'
 import { Panel } from './ui/Panel'
 import { Swatch } from './ui/Swatch'
 
@@ -227,6 +228,7 @@ export function InkPanel({ value, onChange, disabled }: { value: string; onChang
           onChange={(e) => onChange(e.target.value)}
         />
       </div>
+      <ColorPickerBar color={value} onChange={onChange} disabled={disabled} />
     </Panel.Section>
   )
 }

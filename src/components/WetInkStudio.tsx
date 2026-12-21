@@ -1,13 +1,47 @@
-import { useEffect, useRef, useState, type ReactNode } from 'react'
-import { ChevronDown, Copy, Dices, Download, Droplets, Eraser, FastForward, FileCode2, FileText, ImagePlus, MoreHorizontal, PenTool, RotateCcw, RotateCw, Trash2, Type, Undo2 } from 'lucide-react'
+import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import {
+  ArrowDownToLine,
+  ArrowUpToLine,
+  ChevronDown,
+  Copy,
+  Crop,
+  Dices,
+  Download,
+  Droplets,
+  Eraser,
+  FastForward,
+  FileCode2,
+  FileDown,
+  FileText,
+  ImagePlus,
+  Maximize2,
+  MoreHorizontal,
+  PenTool,
+  Pencil,
+  Redo2,
+  RotateCcw,
+  RotateCw,
+  Trash2,
+  Type,
+  Undo2,
+  ZoomIn,
+  ZoomOut,
+} from 'lucide-react'
+import {
+  DEFAULT_IMAGE_CROP,
   DEFAULT_INK_TRANSFORM,
-  TEXT_FONT_OPTIONS,
+  TEXT_DRAG_MIME,
   buildImageInkLayers,
+  computeCroppedItemDrag,
+  extractAlphaCanvasWithBox,
   extractInkLayerWithBox,
+  getCroppedAspect,
+  hasImageCrop,
   moveImageInkLayer,
+  normalizeImageCrop,
   readImageFileAsDataUrl,
   renderTextLayerDataUrl,
+  reorderImageInkLayers,
   snapAngle,
   snapCenterPct,
   type CanvasImageItem,
@@ -15,7 +49,11 @@ import {
   type FrozenInkLayer,
   type InkTransform,
 } from '../utils/canvasOverlays'
+import { WetInkSignatureRenderer } from '../utils/wetInkThumbRenderer'
+import { CroppedOverlayImage } from './ui/CroppedOverlayImage'
 import { LayersPopover } from './ui/LayersPopover'
+import { StudioPageRail } from './ui/StudioPageRail'
+import { ToolButton } from './ui/ToolButton'
 import { DEFAULT_PARAMETERS } from '../vendor/wet-ink/presets/default-parameters.js'
 import { PAPER_PRESETS, PAPER_PRESET_KEYS } from '../vendor/wet-ink/presets/paper-presets.js'
 import { WRITER_PREVIEWS } from '../data/writerPreviews'
@@ -54,6 +92,7 @@ import {
 } from '../utils/wetInkPresets'
 import { Button } from './ui/Button'
 import { ChipTrack } from './ui/Chip'
+import { ColorPickerBar } from './ui/ColorPickerBar'
 import { Panel } from './ui/Panel'
 import { Popover } from './ui/Popover'
 import { Swatch } from './ui/Swatch'
@@ -95,20 +134,47 @@ const CALLIGRAPHY_RANDOM_PHRASES = [
 
 interface WetController {
   mode: 'webgl' | 'svg'
-  setParams: (patch: Record<string, unknown>, opts?: { restart?: boolean; rebuildPaper?: boolean; redraw?: boolean; immediate?: boolean }) => void
-  applyNibPreset: (nibId: string) => void
-  applyInk: (inkColor: string, specialInkId: string | null) => void
+  setParams: (patch: Record<string, unknown>, opts?: { restart?: boolean; rebuildPaper?: boolean; redraw?: boolean; immediate?: boolean; instant?: boolean }) => void
+  applyNibPreset: (nibId: string, instant?: boolean) => void
+  applyInk: (inkColor: string, specialInkId: string | null, instant?: boolean) => void
   applyPaperPreset: (presetName: string) => void
   setQuality: (nextQuality: WetQuality, fromUser?: boolean) => void
   setFreehand: (on: boolean) => void
   captureInkLayer: () => FrozenInkLayer | null
+  captureExportInk: (targetLongEdge: number) => FrozenInkLayer | null
+  captureThumbnailUrl: () => string | null
   getPaperBgUrl: () => string | null
+  renderFloatingWetInk: (opts: {
+    text: string
+    hand: string
+    nibId: string
+    specialInkId: string | null
+    inkColor: string
+    letterSize?: number
+    nibWidth?: number
+    flex?: number
+    seed: number
+  }) => { src: string; width: number; height: number; waitingForLearned: boolean } | null
+  exportFreehandStrokes: () => any[]
+  loadPageState: (opts: { text: string; strokes: any[] }) => void
   replay: () => void
   dryNow: () => void
   undoStroke: () => void
   clearSheet: () => void
   getRawSvg: () => string
   destroy: () => void
+}
+
+interface WetStudioPage {
+  id: string
+  text: string
+  freehandStrokes: any[]
+  images: CanvasImageItem[]
+  inkTransform: InkTransform
+  inkHidden: boolean
+  bgMode: 'paper' | 'transparent' | 'photo'
+  bgPhoto: { src: string; name: string; width: number; height: number } | null
+  thumbUrl: string | null
 }
 
 interface TextBoxPct {
@@ -125,11 +191,40 @@ interface WetCanvasSnapshot {
   selectedId: 'ink' | string | null
 }
 
-const SPEED_OPTIONS: Array<{ value: '0.5' | '1' | '2'; label: string }> = [
-  { value: '0.5', label: '0.5×' },
+const SPEED_OPTIONS: Array<{ value: '1' | '2' | '3'; label: string }> = [
   { value: '1', label: '1×' },
   { value: '2', label: '2×' },
+  { value: '3', label: '3×' },
 ]
+
+const speedMultiplier = (id: '1' | '2' | '3'): number => (id === '1' ? 0.5 : id === '2' ? 1 : 2)
+
+type CanvasSizeId = 'fit' | 'square' | 'portrait' | 'story' | 'wide' | 'a4' | 'custom'
+
+const CANVAS_SIZES: Array<{ id: CanvasSizeId; label: string; aspect?: number }> = [
+  { id: 'fit', label: 'Fit' },
+  { id: 'square', label: 'Square 1:1', aspect: 1 },
+  { id: 'portrait', label: 'Post 4:5', aspect: 4 / 5 },
+  { id: 'story', label: 'Story 9:16', aspect: 9 / 16 },
+  { id: 'wide', label: 'Wide 16:9', aspect: 16 / 9 },
+  { id: 'a4', label: 'A4', aspect: 210 / 297 },
+  { id: 'custom', label: 'Custom' },
+]
+
+/** Same range the photo backdrop always used, so the ink page never gets too thin to write on. */
+const clampAspect = (a: number) => Math.max(0.45, Math.min(2.4, a))
+
+/** A solid color backdrop is a plain one-color photo, so cutout, export and layering all stay the photo path. */
+const SOLID_BG_NAME = 'Solid color'
+
+/** How many words at the start of the text stayed the same (spacing and line breaks may differ). */
+function sameLeadingWords(prev: string, next: string): number {
+  const a = prev.split(/\s+/).filter(Boolean)
+  const b = next.split(/\s+/).filter(Boolean)
+  let i = 0
+  while (i < a.length && i < b.length && a[i] === b[i]) i++
+  return i
+}
 
 function measureTextBoxPct(plan: any, p: { width: number; height: number }): TextBoxPct | null {
   const xs = plan?.x
@@ -290,7 +385,6 @@ export function WetInkStudio({
   const overlayFileRef = useRef<HTMLInputElement>(null)
   const bgFileRef = useRef<HTMLInputElement>(null)
   const textareaRef = useRef<HTMLTextAreaElement>(null)
-  const inlineTextRef = useRef<HTMLTextAreaElement>(null)
   const controllerRef = useRef<WetController | null>(null)
   const moreRef = useRef<HTMLDivElement>(null)
   const pageRef = useRef<{ width: number; height: number }>({ width: 210, height: 118 })
@@ -298,6 +392,10 @@ export function WetInkStudio({
   const undoStackRef = useRef<WetCanvasSnapshot[]>([])
   const redoStackRef = useRef<WetCanvasSnapshot[]>([])
   const sliderSnapRef = useRef<WetCanvasSnapshot | null>(null)
+  const pendingImgSpotRef = useRef<{ xPct: number; yPct: number } | null>(null)
+  const floatTextTimerRef = useRef<number | null>(null)
+  const onLearnedReadyRef = useRef<(() => void) | null>(null)
+  const onAnimFinishedRef = useRef<((snap: FrozenInkLayer) => void) | null>(null)
 
   const [tab, setTab] = useState<'text' | 'preview'>('preview')
   const [openPop, setOpenPop] = useState<PopId | null>(null)
@@ -313,16 +411,19 @@ export function WetInkStudio({
   const [paperPreset, setPaperPreset] = useState<string>(initialPaperName)
   const [ruling, setRuling] = useState<string>(initialRulingVal)
   const [bgMode, setBgMode] = useState<'paper' | 'transparent' | 'photo'>('paper')
-  const [bgPhoto, setBgPhoto] = useState<{ src: string; name: string } | null>(null)
+  const [bgPhoto, setBgPhoto] = useState<{ src: string; name: string; width: number; height: number } | null>(null)
   const [paperBgUrl, setPaperBgUrl] = useState<string | null>(null)
   const [inkColor, setInkColor] = useState<string>(initialInkColorVal)
   const [nibWidth, setNibWidth] = useState<number>(initialNibWidthVal)
   const [letterSize, setLetterSize] = useState<number>(initialLetterSizeVal)
   const [flex, setFlex] = useState<number>(initialFlexVal)
-  const [speedId, setSpeedId] = useState<'0.5' | '1' | '2'>('2')
+  const [speedId, setSpeedId] = useState<'1' | '2' | '3'>('3')
+  const [dryNowOn, setDryNowOn] = useState(false)
+  const [exportRes, setExportRes] = useState<'hd' | '4k'>('hd')
   const [diceSpin, setDiceSpin] = useState(0)
   const [selectedId, setSelectedId] = useState<'ink' | string | null>(null)
   const [editingTextId, setEditingTextId] = useState<string | null>(null)
+  const [croppingId, setCroppingId] = useState<string | null>(null)
   const [frozenInk, setFrozenInk] = useState<FrozenInkLayer | null>(null)
   const [inkTransform, setInkTransform] = useState<InkTransform>(DEFAULT_INK_TRANSFORM)
   const [inkHidden, setInkHidden] = useState(false)
@@ -331,20 +432,109 @@ export function WetInkStudio({
   const [rotatingDeg, setRotatingDeg] = useState<number | null>(null)
   const [textBoxPct, setTextBoxPct] = useState<TextBoxPct | null>(null)
   const [freehandCount, setFreehandCount] = useState(0)
-  const [zoom, setZoom] = useState(1)
-  const [ctxMenu, setCtxMenu] = useState<{ x: number; y: number } | null>(null)
+  const [zoom, setZoomState] = useState(1)
+  // Paper point (as a fraction of the frame) and its screen spot that must stay put across a zoom.
+  const zoomAnchorRef = useRef<{ rx: number; ry: number; vx: number; vy: number } | null>(null)
+  const setZoom = (next: number, clientX?: number, clientY?: number) => {
+    const el = stageScrollRef.current
+    const frame = frameRef.current
+    if (el && frame && frame.offsetWidth > 0 && frame.offsetHeight > 0) {
+      const sr = el.getBoundingClientRect()
+      const fr = frame.getBoundingClientRect()
+      const vx = clientX != null ? clientX - sr.left : el.clientWidth / 2
+      const vy = clientY != null ? clientY - sr.top : el.clientHeight / 2
+      zoomAnchorRef.current = { rx: (sr.left + vx - fr.left) / fr.width, ry: (sr.top + vy - fr.top) / fr.height, vx, vy }
+    }
+    setZoomState(next)
+  }
+  const [canvasSize, setCanvasSize] = useState<CanvasSizeId>('fit')
+  const [customSize, setCustomSize] = useState({ w: 1080, h: 1350 })
+  const [bgColor, setBgColor] = useState('#fde7ef')
+  const panRef = useRef<{ pointerId: number; x: number; y: number; left: number; top: number; moved: boolean } | null>(null)
+  const justPannedRef = useRef(false)
+  const [isPanning, setIsPanning] = useState(false)
+  const [historyVersion, setHistoryVersion] = useState(0)
+  const [pages, setPages] = useState<WetStudioPage[]>(() => [
+    {
+      id: 'page-1',
+      text: initialTextVal,
+      freehandStrokes: [],
+      images: [],
+      inkTransform: { ...DEFAULT_INK_TRANSFORM },
+      inkHidden: false,
+      bgMode: 'paper',
+      bgPhoto: null,
+      thumbUrl: null,
+    },
+  ])
+  const [activePageIdx, setActivePageIdx] = useState(0)
+  const [ctxMenu, setCtxMenu] = useState<{
+    x: number
+    y: number
+    xPct: number
+    yPct: number
+    targetId: 'ink' | string | null
+  } | null>(null)
 
   const bgModeRef = useRef(bgMode)
   bgModeRef.current = bgMode
   const frozenInkRef = useRef(frozenInk)
   frozenInkRef.current = frozenInk
+  const inkTransformRef = useRef(inkTransform)
+  inkTransformRef.current = inkTransform
+  const selectedIdRef = useRef(selectedId)
+  selectedIdRef.current = selectedId
+  const textBoxPctRef = useRef(textBoxPct)
+  textBoxPctRef.current = textBoxPct
+  const dryNowOnRef = useRef(dryNowOn)
+  dryNowOnRef.current = dryNowOn
+  const pendingAnchorRef = useRef<{ cx: number; cy: number } | null>(null)
 
-  const unfreezeForRedraw = (clearSel = false) => {
+  const unfreezeForRedraw = (clearSel = false, resetTransform = false) => {
     setFrozenInk(null)
     frozenInkRef.current = null
-    setInkTransform(DEFAULT_INK_TRANSFORM)
+    if (resetTransform) {
+      setInkTransform(DEFAULT_INK_TRANSFORM)
+    }
     setInkHidden(false)
     if (clearSel) setSelectedId(null)
+  }
+
+  const applyFrozenSnapWithAnchor = (snap: FrozenInkLayer | null, anchor: { cx: number; cy: number } | null) => {
+    if (!snap) return
+    frozenInkRef.current = snap
+    setFrozenInk(snap)
+    if (anchor) {
+      const boxCx = snap.boxPct.left + snap.boxPct.width / 2
+      const boxCy = snap.boxPct.top + snap.boxPct.height / 2
+      setInkTransform((prev) => ({
+        ...prev,
+        dxPct: anchor.cx - boxCx,
+        dyPct: anchor.cy - boxCy,
+      }))
+    }
+  }
+
+  const refreshInkInPlace = (runChange: (instant: boolean) => void) => {
+    const instant = dryNowOnRef.current
+    const curT = inkTransformRef.current
+    const hasTransform =
+      Math.abs(curT.dxPct) > 0.01 ||
+      Math.abs(curT.dyPct) > 0.01 ||
+      Math.abs(curT.scale - 1) > 0.005 ||
+      Math.abs(curT.rotation) > 0.1 ||
+      curT.opacity < 0.99
+    const baseBox = frozenInkRef.current?.boxPct ?? textBoxPctRef.current
+    pendingAnchorRef.current =
+      hasTransform && baseBox
+        ? { cx: baseBox.left + baseBox.width / 2 + curT.dxPct, cy: baseBox.top + baseBox.height / 2 + curT.dyPct }
+        : null
+    // Never snapshot here: the change may still be waiting on its replan timer or the pen model, so a snapshot
+    // would freeze the old ink. The draw loop freezes the new ink (with this anchor) once it has finished.
+    setFrozenInk(null)
+    frozenInkRef.current = null
+    setInkHidden(false)
+    runChange(instant)
   }
 
   const ensureInkFrozen = (): FrozenInkLayer | null => {
@@ -361,6 +551,23 @@ export function WetInkStudio({
       toast('Loaded your letter in Wet Ink')
     }
   }, [])
+
+  useEffect(() => {
+    if (croppingId && selectedId !== croppingId) {
+      setCroppingId(null)
+    }
+  }, [selectedId, croppingId])
+
+  useEffect(() => {
+    if (!croppingId) return
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape' || e.key === 'Enter') {
+        setCroppingId(null)
+      }
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [croppingId])
 
   useEffect(() => {
     if (!ctxMenu) return
@@ -395,8 +602,9 @@ export function WetInkStudio({
     try {
       const candidate = webglCanvas.getContext('webgl2', {
         antialias: false,
-        alpha: false,
-        preserveDrawingBuffer: false,
+        alpha: true,
+        premultipliedAlpha: true,
+        preserveDrawingBuffer: true,
         powerPreference: 'high-performance',
       })
       if (candidate && (candidate.getExtension('EXT_color_buffer_float') || candidate.getExtension('EXT_color_buffer_half_float'))) {
@@ -493,6 +701,8 @@ export function WetInkStudio({
       pressure: number
     } | null = null
     let replanTimer = 0
+    // True while a text change is waiting on its replan timer or the pen model: the old ink must not be frozen then.
+    let changePending = false
     let fitTimer = 0
 
     let renderer: SceneRenderer | null = null
@@ -522,12 +732,21 @@ export function WetInkStudio({
           })
         : null
 
+    let instantOnLearnedReady = false
+    let keepWrittenOnLearned = false
+    // Text of the plan on the canvas, to tell which leading words a new edit left alone.
+    let plannedText = ''
+    let floatRenderer: WetInkSignatureRenderer | null = null
     const learnedHandwriting = new LearnedHandwriting(() => {
-      if (disposed || activeExample || settings.letters === 'own') return
-      restart(false)
+      if (disposed) return
+      if (!activeExample && settings.letters !== 'own') {
+        restart(false, instantOnLearnedReady, keepWrittenOnLearned)
+      }
+      onLearnedReadyRef.current?.()
     })
 
     const planPerformance = () => {
+      plannedText = activeExample || blank ? '' : String(settings.text || '')
       let paths: any[] = []
       if (activeExample) {
         paths = layOutExample(activeExample, seed)
@@ -567,24 +786,120 @@ export function WetInkStudio({
       if (activeMode !== 'webgl' || !simulation || !renderer) return
       simulation.clear()
       redrawAll = true
-      drawFrame()
+      drawFrame(true)
       const blankSnap = snapshotCanvas2D(canvas)
       blankPaperRef.current = blankSnap
       setPaperBgUrl(blankSnap.toDataURL('image/png'))
     }
 
-    const restart = (bumpSeed = true) => {
+    const completeAndDryInstant = (redrawPaper = true) => {
+      if (activeMode === 'svg' && svgScene) {
+        svgScene.seek(Infinity)
+        drawFrame()
+        return
+      }
+      if (!simulation) return
+      const target = performancePlan.highlightFrom || performancePlan.duration
+      while (!blank && time < target) {
+        movePerformedPen(1 / 30)
+        simulation.advance(1 / 30, 8, describeInkPhysics(settings), lastMedium.delivery(settings))
+      }
+      const physics = describeInkPhysics(settings)
+      const delivery = lastMedium.delivery(settings)
+      for (let i = 0; i < 45; i++) {
+        if (!simulation.advance(0.4, 6, physics, delivery)) break
+      }
+      if (redrawPaper) {
+        redrawAll = true
+        drawFrame()
+      }
+    }
+
+    const captureCurrentCutout = (targetLongEdge?: number): FrozenInkLayer | null => {
+      if (blank && freehandStrokes.length === 0 && !activeExample) return null
+      completeAndDryInstant(false)
+      if (activeMode === 'webgl' && simulation && renderer && gl) {
+        const prevW = canvas.width
+        const prevH = canvas.height
+        const maxDim = Math.min(4096, gl.getParameter(gl.MAX_RENDERBUFFER_SIZE) || 4096)
+        const baseLong = targetLongEdge ? Math.min(targetLongEdge, maxDim) : Math.max(prevW, prevH, 1600)
+        const desiredLong = Math.min(baseLong, maxDim)
+        const aspect = page.width / Math.max(1, page.height)
+        const renderW = aspect >= 1 ? desiredLong : Math.max(1, Math.round(desiredLong * aspect))
+        const renderH = aspect >= 1 ? Math.max(1, Math.round(desiredLong / aspect)) : desiredLong
+        if (canvas.width !== renderW || canvas.height !== renderH) {
+          canvas.width = renderW
+          canvas.height = renderH
+        }
+        simulation.updateOptics(null, settings)
+        const scene = describeScene(settings, {
+          view: { x: 0, y: 0, zoom: 1 },
+          scatterTaps: targetLongEdge ? Math.max(quality().scatterTaps, 8) : quality().scatterTaps,
+          progress: 0,
+        })
+        renderer.draw(simulation, scene, 'cutout', null)
+        const layer = extractAlphaCanvasWithBox(canvas, Math.max(6, Math.round(Math.min(renderW, renderH) * 0.009)))
+        if (canvas.width !== prevW || canvas.height !== prevH) {
+          canvas.width = prevW
+          canvas.height = prevH
+        }
+        redrawAll = true
+        drawFrame()
+        return layer
+      }
+      drawFrame()
+      return extractInkLayerWithBox(snapshotCanvas2D(canvas), blankPaperRef.current)
+    }
+
+    const restart = (bumpSeed = true, instant = false, keepWritten = false) => {
       if (bumpSeed) seed += 1
       clearTimeout(replanTimer)
-      blank = !activeExample && !String(settings.text || '').trim()
+      const nextBlank = !activeExample && !String(settings.text || '').trim()
+      // Pen model still writing these words: keep the current ink on screen; its answer calls restart again.
+      if (!nextBlank && !activeExample && settings.letters !== 'own' && !learnedHandwriting.find(settings.text, settings.letters)) {
+        instantOnLearnedReady = instant
+        keepWrittenOnLearned = keepWritten
+        changePending = true
+        return
+      }
+      changePending = false
+      keepWrittenOnLearned = false
+      blank = nextBlank
       svgScene?.reset()
+      const prevText = plannedText
       planPerformance()
       time = 0
       playing = true
       pointerState = null
       currentMedium = PENS[settings.pen] ?? PENS['fountain-pen']
       lastMedium = currentMedium
-      captureBlankPaper()
+      if (!blankPaperRef.current) {
+        captureBlankPaper()
+      } else {
+        simulation?.clear()
+      }
+      if (instant) {
+        completeAndDryInstant(true)
+        wake()
+        return
+      }
+      // Words before the first change are the same pen moves, so lay them down dry at once and only animate the rest.
+      // Only for text edits: style edits (hand, pen, ink, Replay) should still animate the whole text.
+      const keepWords = keepWritten && activeMode === 'webgl' && simulation && !blank ? sameLeadingWords(prevText, plannedText) : 0
+      const wordStarts: number[] = performancePlan.wordStarts ?? []
+      const writeEnd = performancePlan.highlightFrom || performancePlan.duration
+      const keep = keepWords <= 0 ? 0 : keepWords >= wordStarts.length ? writeEnd : Math.min(wordStarts[keepWords] ?? 0, writeEnd)
+      if (keep > 0) {
+        while (time < keep) {
+          movePerformedPen(Math.min(1 / 30, keep - time))
+          simulation!.advance(1 / 30, 8, describeInkPhysics(settings), lastMedium.delivery(settings))
+        }
+        const physics = describeInkPhysics(settings)
+        const delivery = lastMedium.delivery(settings)
+        for (let i = 0; i < 45; i++) {
+          if (!simulation!.advance(0.4, 6, physics, delivery)) break
+        }
+      }
       redrawAll = true
       needsDrawing = true
       wake()
@@ -644,7 +959,7 @@ export function WetInkStudio({
       lastMedium = currentMedium
     }
 
-    const drawFrame = () => {
+    const drawFrame = (forceEverything = false) => {
       if (activeMode === 'svg' && svgScene) {
         svgScene.draw({
           page,
@@ -659,7 +974,8 @@ export function WetInkStudio({
         return
       }
       if (!simulation || !renderer) return
-      const changed = redrawAll || !changedArea ? null : simulation.measureArea(changedArea)
+      const renderLayer = !forceEverything && bgModeRef.current !== 'paper' ? 'cutout' : 'everything'
+      const changed = renderLayer === 'cutout' || redrawAll || !changedArea ? null : simulation.measureArea(changedArea)
       if (redrawAll || changedArea) {
         simulation.updateOptics(redrawAll ? null : changedArea, settings)
         redrawAll = false
@@ -670,7 +986,7 @@ export function WetInkStudio({
         scatterTaps: quality().scatterTaps,
         progress: 0,
       })
-      renderer.draw(simulation, scene, 'everything', changed)
+      renderer.draw(simulation, scene, renderLayer, changed)
       needsDrawing = false
     }
 
@@ -845,18 +1161,81 @@ export function WetInkStudio({
           ? simulation.wetAreas.length > 0 || simulation.stampCount > 0
           : Boolean(svgScene?.isAnimating)
 
+      const hasPendingAnchor = pendingAnchorRef.current !== null
       if (stillWriting || stillWet || Boolean(pointerState?.down) || needsDrawing) {
         wake()
-      } else if (bgModeRef.current !== 'paper' && !frozenInkRef.current && (!blank || freehandStrokes.length > 0)) {
-        const snap = extractInkLayerWithBox(snapshotCanvas2D(canvas), blankPaperRef.current)
+      } else if (
+        (bgModeRef.current !== 'paper' || hasPendingAnchor || selectedIdRef.current === 'ink') &&
+        !frozenInkRef.current &&
+        !changePending &&
+        (!blank || freehandStrokes.length > 0)
+      ) {
+        const snap = captureCurrentCutout()
         if (snap) {
-          frozenInkRef.current = snap
-          setFrozenInk(snap)
+          onAnimFinishedRef.current?.(snap)
         }
       }
     }
 
     wake()
+
+    const replayPlannedAndFreehand = () => {
+      freehandClock = 0
+      simulation?.clear()
+      svgScene?.reset()
+      const hasPlanned = Boolean(activeExample || String(settings.text || '').trim())
+      if (hasPlanned && performancePlan.x?.length) {
+        blank = false
+        time = 0
+        if (activeMode === 'svg' && svgScene) {
+          svgScene.setPlanned(performancePlan, settings)
+          svgScene.seek(Infinity)
+        } else if (simulation) {
+          const target = performancePlan.highlightFrom || performancePlan.duration
+          while (time < target) {
+            movePerformedPen(1 / 30)
+            simulation.advance(1 / 30, 8, describeInkPhysics(settings), lastMedium.delivery(settings))
+          }
+          const physics = describeInkPhysics(settings)
+          const delivery = lastMedium.delivery(settings)
+          for (let s = 0; s < 45; s++) {
+            if (!simulation.advance(0.4, 6, physics, delivery)) break
+          }
+          if (freehandStrokes.length > 0) {
+            simulation.keepInk(settings, physics, delivery)
+          }
+        }
+      }
+      if (freehandStrokes.length === 0) {
+        if (!hasPlanned) blank = true
+        redrawAll = true
+        drawFrame()
+        return
+      }
+      blank = false
+      for (let i = 0; i < freehandStrokes.length; i++) {
+        const run = freehandStrokes[i]
+        const runSettings = { ...run.settings }
+        const med = PENS[runSettings.pen] ?? run.medium ?? PENS['fountain-pen']
+        for (const seg of run.segments) {
+          if (activeMode === 'svg' && svgScene) {
+            svgScene.penDown(seg.from, seg.to, seg.seconds, seg.pressure, runSettings, med, seg.turn)
+          } else if (simulation) {
+            const fp = findFootprint(med, runSettings, seg.pressure, seg.turn)
+            putPenDown(simulation, fp, seg.from, seg.to, seg.seconds, seg.pressure)
+          }
+          freehandClock = Math.max(freehandClock, seg.at + seg.seconds)
+        }
+        if (activeMode === 'webgl' && simulation) {
+          simulation.advance(0.18, 4, describeInkPhysics(runSettings), med.delivery(runSettings))
+          if (i < freehandStrokes.length - 1) {
+            simulation.keepInk(runSettings, describeInkPhysics(runSettings), med.delivery(runSettings))
+          }
+        }
+      }
+      redrawAll = true
+      drawFrame()
+    }
 
     controllerRef.current = {
       mode: activeMode,
@@ -872,20 +1251,25 @@ export function WetInkStudio({
         }
         if (opts.restart) {
           clearTimeout(replanTimer)
+          const instant = Boolean(opts.instant)
+          if (instant) instantOnLearnedReady = true
+          const textEdit = 'text' in patch
           if (opts.immediate) {
             activeExample = null
-            restart(false)
+            restart(false, instant, textEdit)
           } else {
+            changePending = true
             replanTimer = window.setTimeout(() => {
               activeExample = null
-              restart(false)
-            }, 260)
+              restart(false, instant, textEdit)
+            }, 120)
           }
         }
         needsDrawing = true
         wake()
       },
-      applyNibPreset(nextNibId) {
+      applyNibPreset(nextNibId, instant = true) {
+        instantOnLearnedReady = instant
         if (simulation && simulation.stampCount > 0) {
           simulation.keepInk(settings, describeInkPhysics(settings), lastMedium.delivery(settings))
           redrawAll = true
@@ -894,26 +1278,30 @@ export function WetInkStudio({
         currentMedium = PENS[settings.pen] ?? PENS['fountain-pen']
         lastMedium = currentMedium
         if ((activeExample || String(settings.text || '').trim()) && freehandStrokes.length === 0) {
-          restart(false)
+          restart(false, instant)
         } else {
-          needsDrawing = true
-          wake()
+          redrawAll = true
+          drawFrame()
         }
       },
-      applyInk(nextColor, nextSpecialId) {
+      applyInk(nextColor, nextSpecialId, instant = true) {
         activeSpecialInk = nextSpecialId
-        if (simulation && simulation.stampCount > 0) {
-          simulation.keepInk(settings, describeInkPhysics(settings), lastMedium.delivery(settings))
-        }
+        instantOnLearnedReady = instant
         applyWetInkToSettings(settings, nextColor, nextSpecialId)
         svgScene?.setPlanned(performancePlan, settings)
-        if ((settings.pen === 'highlighter' || settings.pen === 'gel') && (activeExample || String(settings.text || '').trim()) && freehandStrokes.length === 0) {
-          restart(false)
+        if ((activeExample || String(settings.text || '').trim()) && freehandStrokes.length === 0) {
+          restart(false, instant)
+          return
+        }
+        if (freehandStrokes.length > 0) {
+          for (const run of freehandStrokes) {
+            if (run?.settings) applyWetInkToSettings(run.settings, nextColor, nextSpecialId)
+          }
+          replayPlannedAndFreehand()
           return
         }
         redrawAll = true
-        needsDrawing = true
-        wake()
+        drawFrame()
       },
       applyPaperPreset(presetName) {
         const preset = PAPER_PRESETS.find((p: { name: string }) => p.name === presetName)
@@ -928,7 +1316,7 @@ export function WetInkStudio({
           const prevInk = freehandStrokes.length === 0
           if (prevInk && (!blank || activeExample)) {
             captureBlankPaper()
-            restart(false)
+            restart(false, dryNowOnRef.current)
             return
           }
         }
@@ -944,85 +1332,97 @@ export function WetInkStudio({
         freehandEnabled = on
       },
       replay() {
-        restart(true)
+        instantOnLearnedReady = false
+        restart(true, false)
       },
       dryNow() {
-        if (activeMode === 'svg' && svgScene) {
-          svgScene.seek(Infinity)
-          drawFrame()
-          return
-        }
-        if (!simulation) return
-        const target = performancePlan.highlightFrom || performancePlan.duration
-        while (!blank && time < target) {
-          movePerformedPen(1 / 30)
-          simulation.advance(1 / 30, 8, describeInkPhysics(settings), lastMedium.delivery(settings))
-        }
-        const physics = describeInkPhysics(settings)
-        const delivery = lastMedium.delivery(settings)
-        for (let i = 0; i < 45; i++) {
-          if (!simulation.advance(0.4, 6, physics, delivery)) break
-        }
-        redrawAll = true
-        drawFrame()
+        completeAndDryInstant(true)
       },
       undoStroke() {
         if (freehandStrokes.length === 0) return
         freehandStrokes.pop()
         setFreehandCount(freehandStrokes.length)
-        freehandClock = 0
-        simulation?.clear()
+        replayPlannedAndFreehand()
+      },
+      exportFreehandStrokes() {
+        return freehandStrokes.map((s) => ({
+          ...s,
+          segments: s.segments.map((seg: any) => ({ ...seg, from: { ...seg.from }, to: { ...seg.to } })),
+        }))
+      },
+      loadPageState(opts) {
+        activeExample = null
+        clearTimeout(replanTimer)
+        settings.text = opts.text
+        settings.textOffsetMm = { x: 0, y: 0 }
         svgScene?.reset()
-        const hasPlanned = Boolean(activeExample || String(settings.text || '').trim())
-        if (hasPlanned && performancePlan.x?.length) {
-          blank = false
-          time = 0
-          if (activeMode === 'svg' && svgScene) {
-            svgScene.setPlanned(performancePlan, settings)
-            svgScene.seek(Infinity)
-          } else if (simulation) {
-            const target = performancePlan.highlightFrom || performancePlan.duration
-            while (time < target) {
-              movePerformedPen(1 / 30)
-              simulation.advance(1 / 30, 8, describeInkPhysics(settings), lastMedium.delivery(settings))
-            }
-            if (freehandStrokes.length > 0) {
-              const physics = describeInkPhysics(settings)
-              const delivery = lastMedium.delivery(settings)
-              simulation.advance(0.18, 4, physics, delivery)
-              simulation.keepInk(settings, physics, delivery)
+        blank = !String(opts.text || '').trim() && opts.strokes.length === 0
+        planPerformance()
+        freehandStrokes = opts.strokes.map((s) => ({
+          ...s,
+          segments: s.segments.map((seg: any) => ({ ...seg, from: { ...seg.from }, to: { ...seg.to } })),
+        }))
+        setFreehandCount(freehandStrokes.length)
+        blank = !String(opts.text || '').trim() && freehandStrokes.length === 0
+        replayPlannedAndFreehand()
+        wake()
+      },
+      renderFloatingWetInk(opts) {
+        const clean = String(opts.text || '').trim()
+        if (!clean) return null
+        if (!floatRenderer) {
+          floatRenderer = new WetInkSignatureRenderer({
+            page: { width: 176, height: 96 },
+            canvasW: 1920,
+            canvasH: 1048,
+            simDetail: 1536,
+          })
+        }
+        const boxPage = { width: 176, height: 96 }
+        const boxSettings: Record<string, any> = {
+          ...DEFAULT_PARAMETERS,
+          letters: opts.hand,
+          letterSize: opts.letterSize ?? (clean.includes('\n') || clean.length > 18 ? 7.2 : 9.4),
+          slant: 14,
+          skipping: 0,
+          ruling: 'none',
+        }
+        applyWetNibToSettings(boxSettings, opts.nibId)
+        if (typeof opts.nibWidth === 'number') boxSettings.nibWidth = opts.nibWidth
+        if (typeof opts.flex === 'number') boxSettings.flex = opts.flex
+        applyWetInkToSettings(boxSettings, opts.inkColor, opts.specialInkId)
+
+        let paths: any[] = []
+        let waitingForLearned = false
+        if (opts.hand === 'own') {
+          paths = layOutHandwriting(clean, boxSettings, boxPage, opts.seed)
+        } else {
+          const learnedWords = learnedHandwriting.find(clean, opts.hand)
+          if (!learnedWords) {
+            waitingForLearned = true
+            if (!floatRenderer.available) return { src: '', width: 0, height: 0, waitingForLearned: true }
+            paths = layOutHandwriting(clean, boxSettings, boxPage, opts.seed)
+          } else {
+            paths = layOutHandwriting(clean, boxSettings, boxPage, opts.seed, learnedWords)
+            if (!paths?.length) {
+              paths = layOutHandwriting(clean, boxSettings, boxPage, opts.seed)
             }
           }
         }
-        if (freehandStrokes.length === 0) {
-          if (!hasPlanned) blank = true
-          redrawAll = true
-          drawFrame()
-          return
+        if (!floatRenderer.available || !paths?.length) {
+          return waitingForLearned ? { src: '', width: 0, height: 0, waitingForLearned: true } : null
         }
-        blank = false
-        for (let i = 0; i < freehandStrokes.length; i++) {
-          const run = freehandStrokes[i]
-          const runSettings = { ...run.settings }
-          const med = PENS[runSettings.pen] ?? run.medium ?? PENS['fountain-pen']
-          for (const seg of run.segments) {
-            if (activeMode === 'svg' && svgScene) {
-              svgScene.penDown(seg.from, seg.to, seg.seconds, seg.pressure, runSettings, med, seg.turn)
-            } else if (simulation) {
-              const fp = findFootprint(med, runSettings, seg.pressure, seg.turn)
-              putPenDown(simulation, fp, seg.from, seg.to, seg.seconds, seg.pressure)
-            }
-            freehandClock = Math.max(freehandClock, seg.at + seg.seconds)
-          }
-          if (activeMode === 'webgl' && simulation) {
-            simulation.advance(0.18, 4, describeInkPhysics(runSettings), med.delivery(runSettings))
-            if (i < freehandStrokes.length - 1) {
-              simulation.keepInk(runSettings, describeInkPhysics(runSettings), med.delivery(runSettings))
-            }
-          }
+        const plan = performPaths(paths, boxSettings, boxPage, opts.seed, {
+          calligraphic: boxSettings.calligraphy,
+        })
+        const bmp = floatRenderer.render(plan, boxSettings, opts.seed)
+        if (!bmp) return null
+        return {
+          src: bmp.dataUrl,
+          width: bmp.width,
+          height: bmp.height,
+          waitingForLearned,
         }
-        redrawAll = true
-        drawFrame()
       },
       clearSheet() {
         activeExample = null
@@ -1046,25 +1446,29 @@ export function WetInkStudio({
         drawFrame()
       },
       captureInkLayer() {
+        // A change is on its way: a snapshot now would freeze the old ink; the draw loop freezes the new ink when done.
+        if (changePending) return null
+        return captureCurrentCutout()
+      },
+      captureExportInk(targetLongEdge: number) {
+        return captureCurrentCutout(targetLongEdge)
+      },
+      captureThumbnailUrl() {
         if (blank && freehandStrokes.length === 0 && !activeExample) return null
         if (activeMode === 'svg' && svgScene) {
           svgScene.seek(Infinity)
           drawFrame()
         } else if (simulation) {
-          const target = performancePlan.highlightFrom || performancePlan.duration
-          while (!blank && time < target) {
-            movePerformedPen(1 / 30)
-            simulation.advance(1 / 30, 8, describeInkPhysics(settings), lastMedium.delivery(settings))
-          }
-          const physics = describeInkPhysics(settings)
-          const delivery = lastMedium.delivery(settings)
-          for (let i = 0; i < 45; i++) {
-            if (!simulation.advance(0.4, 6, physics, delivery)) break
-          }
           redrawAll = true
           drawFrame()
         }
-        return extractInkLayerWithBox(snapshotCanvas2D(canvas), blankPaperRef.current)
+        const snap2d = snapshotCanvas2D(canvas)
+        const th = document.createElement('canvas')
+        th.width = 160
+        th.height = 100
+        const tctx = th.getContext('2d')!
+        tctx.drawImage(snap2d, 0, 0, 160, 100)
+        return th.toDataURL('image/png')
       },
       getPaperBgUrl() {
         return blankPaperRef.current ? blankPaperRef.current.toDataURL('image/png') : null
@@ -1086,6 +1490,7 @@ export function WetInkStudio({
         clearTimeout(fitTimer)
         ro.disconnect()
         learnedHandwriting.worker?.terminate?.()
+        floatRenderer?.dispose()
         canvas.removeEventListener('pointerdown', onPointerDown)
         canvas.removeEventListener('pointermove', onPointerMove)
         canvas.removeEventListener('pointerup', onPointerUp)
@@ -1120,15 +1525,16 @@ export function WetInkStudio({
   const visibleInks = isSignature
     ? WET_STANDARD_INKS.filter((c) => (SIGNATURE_INK_IDS as readonly string[]).includes(c.id))
     : WET_STANDARD_INKS
-  const handObj = HANDS.find((h) => h.id === hand) ?? HANDS[0]
-  const nibObj = WET_NIB_PRESETS.find((n) => n.id === nibId) ?? WET_NIB_PRESETS[0]
-  const specialInkObj = !isSignature && specialInkId ? WET_SPECIAL_INKS.find((s) => s.id === specialInkId) ?? null : null
-  const inkColorObj = WET_STANDARD_INKS.find((c) => c.color.toLowerCase() === inkColor.toLowerCase())
-  const composeExportCanvas = async (transparentOnly: boolean): Promise<HTMLCanvasElement> => {
+  const composeExportCanvas = async (transparentOnly: boolean, targetLongEdge = 2400): Promise<HTMLCanvasElement> => {
     const rect = frameRef.current?.getBoundingClientRect()
-    const aspect = rect && rect.height > 0 ? rect.width / rect.height : pageRef.current.width / Math.max(1, pageRef.current.height)
-    const expW = 2000
-    const expH = Math.max(1, Math.round(expW / aspect))
+    const aspect =
+      frameAspect
+        ? frameAspect
+        : rect && rect.height > 0
+          ? rect.width / rect.height
+          : pageRef.current.width / Math.max(1, pageRef.current.height)
+    const expW = aspect >= 1 ? targetLongEdge : Math.max(1, Math.round(targetLongEdge * aspect))
+    const expH = aspect >= 1 ? Math.max(1, Math.round(targetLongEdge / aspect)) : targetLongEdge
     const out = document.createElement('canvas')
     out.width = expW
     out.height = expH
@@ -1158,15 +1564,22 @@ export function WetInkStudio({
 
     const drawOverlay = async (imItem: CanvasImageItem) => {
       const im = await loadImg(imItem.src)
+      const c = imItem.kind === 'text' ? DEFAULT_IMAGE_CROP : normalizeImageCrop(imItem.crop)
+      const visW = Math.max(0.15, 1 - c.left - c.right)
+      const visH = Math.max(0.15, 1 - c.top - c.bottom)
       const wPx = (imItem.widthPct / 100) * expW
-      const hPx = wPx * (imItem.naturalHeight / Math.max(1, imItem.naturalWidth))
+      const hPx = wPx * ((imItem.naturalHeight * visH) / Math.max(1, imItem.naturalWidth * visW))
+      const sx = c.left * im.naturalWidth
+      const sy = c.top * im.naturalHeight
+      const sw = Math.max(1, visW * im.naturalWidth)
+      const sh = Math.max(1, visH * im.naturalHeight)
       const cx = (imItem.xPct / 100) * expW
       const cy = (imItem.yPct / 100) * expH
       ctx.save()
       ctx.globalAlpha = imItem.opacity
       ctx.translate(cx, cy)
       ctx.rotate((imItem.rotation * Math.PI) / 180)
-      ctx.drawImage(im, -wPx / 2, -hPx / 2, wPx, hPx)
+      ctx.drawImage(im, sx, sy, sw, sh, -wPx / 2, -hPx / 2, wPx, hPx)
       ctx.restore()
     }
 
@@ -1174,7 +1587,9 @@ export function WetInkStudio({
       await drawOverlay(imItem)
     }
 
-    const inkSnap = inkHidden ? null : (frozenInkRef.current ?? controllerRef.current?.captureInkLayer() ?? null)
+    const inkSnap = inkHidden
+      ? null
+      : (controllerRef.current?.captureExportInk(targetLongEdge) ?? frozenInkRef.current ?? null)
     if (inkSnap) {
       const box = inkSnap.boxPct
       const wPx = (box.width / 100) * expW * inkTransform.scale
@@ -1211,7 +1626,7 @@ export function WetInkStudio({
         }
       }
       if (x1 > x0 && y1 > y0) {
-        const pad = 28
+        const pad = Math.max(24, Math.round(Math.min(expW, expH) * 0.015))
         const cx = Math.max(0, x0 - pad)
         const cy = Math.max(0, y0 - pad)
         const cw = Math.min(expW - cx, x1 - x0 + 1 + pad * 2)
@@ -1227,7 +1642,7 @@ export function WetInkStudio({
   }
 
   const handleExportPng = async (transparentOnly: boolean) => {
-    const out = await composeExportCanvas(transparentOnly)
+    const out = await composeExportCanvas(transparentOnly, exportRes === '4k' ? 3840 : 2400)
     out.toBlob((blob) => {
       if (blob) {
         downloadBlob(
@@ -1246,7 +1661,7 @@ export function WetInkStudio({
   }
 
   const handleCopyPng = async () => {
-    const out = await composeExportCanvas(true)
+    const out = await composeExportCanvas(true, exportRes === '4k' ? 3840 : 2400)
     const res = await copyCanvasPngToClipboard(out, isSignature ? 'tackii-signature.png' : 'tackii-ink-transparent.png')
     toast(res === 'clipboard' ? 'Copied transparent PNG to clipboard' : 'Downloaded transparent PNG')
   }
@@ -1261,16 +1676,18 @@ export function WetInkStudio({
   const handleOverlayFile = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0]
     e.target.value = ''
+    const dropAt = pendingImgSpotRef.current
+    pendingImgSpotRef.current = null
     if (!file) return
     const loaded = await readImageFileAsDataUrl(file)
     const item: CanvasImageItem = {
-      id: `img-${Date.now().toString(36)}`,
+      id: `img-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`,
       name: file.name,
       src: loaded.src,
       naturalWidth: loaded.width,
       naturalHeight: loaded.height,
-      xPct: 50,
-      yPct: 50,
+      xPct: dropAt ? Math.max(10, Math.min(90, dropAt.xPct)) : 50,
+      yPct: dropAt ? Math.max(10, Math.min(90, dropAt.yPct)) : 50,
       widthPct: 28,
       rotation: 0,
       opacity: 1,
@@ -1292,15 +1709,112 @@ export function WetInkStudio({
     if (!file) return
     const loaded = await readImageFileAsDataUrl(file)
     ensureInkFrozen()
-    setBgPhoto({ src: loaded.src, name: file.name })
+    setBgPhoto({ src: loaded.src, name: file.name, width: loaded.width, height: loaded.height })
     setBgMode('photo')
     setOpenPop(null)
   }
 
-  const inkLabel = specialInkObj ? specialInkObj.label : inkColorObj ? inkColorObj.label : 'Custom'
-  const handPreview = WRITER_PREVIEWS[handObj.id]
   const wordCount = text.trim() ? text.trim().split(/\s+/).length : 0
   const hasInk = Boolean(text.trim() || freehandCount > 0)
+  const sizeAspect = CANVAS_SIZES.find((sz) => sz.id === canvasSize)?.aspect
+  const photoAspect = bgMode === 'photo' && bgPhoto ? clampAspect(bgPhoto.width / Math.max(1, bgPhoto.height)) : null
+  const frameAspect: number | null = isSignature
+    ? photoAspect
+    : canvasSize === 'custom'
+      ? clampAspect(customSize.w / Math.max(1, customSize.h))
+      : sizeAspect ?? photoAspect
+  const isSolidBg = bgMode === 'photo' && bgPhoto?.name === SOLID_BG_NAME
+
+  const applySolidBackground = (color: string) => {
+    const rect = frameRef.current?.getBoundingClientRect()
+    const aspect = frameAspect ?? (rect && rect.height > 0 ? rect.width / rect.height : 1.25)
+    const c = document.createElement('canvas')
+    c.width = 8
+    c.height = 8
+    const cx = c.getContext('2d')!
+    cx.fillStyle = color
+    cx.fillRect(0, 0, 8, 8)
+    ensureInkFrozen()
+    setBgColor(color)
+    setBgPhoto({ src: c.toDataURL('image/png'), name: SOLID_BG_NAME, width: 1200, height: Math.round(1200 / aspect) })
+    setBgMode('photo')
+  }
+
+  const changeCanvasSize = (next: CanvasSizeId, nextCustom = customSize) => {
+    // The page reshapes and the ink is rewritten for it, so drop the old cutout instead of stretching it.
+    unfreezeForRedraw(false, false)
+    setCanvasSize(next)
+    setCustomSize(nextCustom)
+  }
+
+  const inkHitAt = (clientX: number, clientY: number) => {
+    const baseBox = frozenInk?.boxPct ?? textBoxPct
+    const rect = frameRef.current?.getBoundingClientRect()
+    if (!baseBox || !rect) return false
+    const xPct = ((clientX - rect.left) / Math.max(1, rect.width)) * 100
+    const yPct = ((clientY - rect.top) / Math.max(1, rect.height)) * 100
+    const cx = baseBox.left + baseBox.width / 2 + inkTransform.dxPct
+    const cy = baseBox.top + baseBox.height / 2 + inkTransform.dyPct
+    const hw = (baseBox.width * inkTransform.scale) / 2
+    const hh = (baseBox.height * inkTransform.scale) / 2
+    return xPct >= cx - hw - 5 && xPct <= cx + hw + 5 && yPct >= cy - hh - 6 && yPct <= cy + hh + 6
+  }
+
+  // Same as Text to Handwriting: drag an empty spot with the left button, or anywhere with the wheel button, to move the view.
+  const handleStagePointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (e.pointerType !== 'mouse') return
+    const mid = e.button === 1
+    if (!mid && (e.button !== 0 || freehandOn)) return
+    if (!mid) {
+      const tgt = e.target as Element | null
+      if (tgt?.closest('button, input, textarea, select, label, a, .wet-select-box, .canva-float-bar, .wet-img-wrap, .wet-img-layer, .sheet-ctx-menu')) return
+      if (!inkHidden && inkHitAt(e.clientX, e.clientY)) return
+    } else {
+      e.preventDefault()
+    }
+    const el = stageScrollRef.current
+    if (!el) return
+    panRef.current = { pointerId: e.pointerId, x: e.clientX, y: e.clientY, left: el.scrollLeft, top: el.scrollTop, moved: false }
+  }
+
+  const handleStagePointerMove = (e: React.PointerEvent<HTMLDivElement>) => {
+    const pan = panRef.current
+    if (!pan || pan.pointerId !== e.pointerId) return
+    const dx = e.clientX - pan.x
+    const dy = e.clientY - pan.y
+    if (!pan.moved && Math.hypot(dx, dy) < 4) return
+    if (!pan.moved) {
+      pan.moved = true
+      try {
+        e.currentTarget.setPointerCapture(e.pointerId)
+      } catch {
+        // Pointer already released
+      }
+      setIsPanning(true)
+    }
+    const el = stageScrollRef.current
+    if (!el) return
+    el.scrollLeft = pan.left - dx
+    el.scrollTop = pan.top - dy
+  }
+
+  const finishStagePan = (e: React.PointerEvent<HTMLDivElement>) => {
+    const pan = panRef.current
+    if (!pan || pan.pointerId !== e.pointerId) return
+    if (pan.moved) {
+      justPannedRef.current = true
+      window.setTimeout(() => {
+        justPannedRef.current = false
+      }, 0)
+    }
+    try {
+      if (e.currentTarget.hasPointerCapture?.(e.pointerId)) e.currentTarget.releasePointerCapture(e.pointerId)
+    } catch {
+      // Capture already released
+    }
+    panRef.current = null
+    setIsPanning(false)
+  }
   const zoomRef = useRef(zoom)
   zoomRef.current = zoom
   const clampZoom = (v: number) => Math.max(0.6, Math.min(2, Math.round(v * 100) / 100))
@@ -1330,6 +1844,7 @@ export function WetInkStudio({
       images: cur.images.map((im) => ({
         ...im,
         textData: im.textData ? { ...im.textData } : undefined,
+        crop: im.crop ? { ...im.crop } : undefined,
       })),
       inkTransform: { ...cur.inkTransform },
       inkHidden: cur.inkHidden,
@@ -1340,6 +1855,7 @@ export function WetInkStudio({
   const pushHistory = (snap: WetCanvasSnapshot = captureCanvasSnapshot()) => {
     undoStackRef.current = [...undoStackRef.current, snap].slice(-40)
     redoStackRef.current = []
+    setHistoryVersion((v) => v + 1)
   }
 
   const restoreSnapshot = (snap: WetCanvasSnapshot) => {
@@ -1353,10 +1869,12 @@ export function WetInkStudio({
       ensureInkFrozen()
     }
     setEditingTextId(null)
+    setCroppingId(null)
     setImages(
       snap.images.map((im) => ({
         ...im,
         textData: im.textData ? { ...im.textData } : undefined,
+        crop: im.crop ? { ...im.crop } : undefined,
       }))
     )
     setInkTransform({ ...snap.inkTransform })
@@ -1364,11 +1882,19 @@ export function WetInkStudio({
     setSelectedId(snap.selectedId)
   }
 
+  // Editing a text box happens in the side panel: move the cursor there and flash it once so it's easy to find.
   useEffect(() => {
     if (!editingTextId) return
+    setEditingTextId(null)
+    setTab('text')
     requestAnimationFrame(() => {
-      inlineTextRef.current?.focus()
-      inlineTextRef.current?.select()
+      const ta = textareaRef.current
+      if (!ta) return
+      ta.focus()
+      ta.setSelectionRange(ta.value.length, ta.value.length)
+      ta.classList.remove('is-flash')
+      void ta.offsetWidth
+      ta.classList.add('is-flash')
     })
   }, [editingTextId])
 
@@ -1378,22 +1904,100 @@ export function WetInkStudio({
     }
   }, [selectedId, editingTextId])
 
-  const handleAddTextLayer = () => {
+  const renderTextLayerAsset = (data: CanvasTextData): { src: string; width: number; height: number; pending: boolean; isWet: boolean } => {
+    if ((data.renderMode ?? 'wet-ink') !== 'font') {
+      const res = controllerRef.current?.renderFloatingWetInk({
+        text: data.text,
+        hand: data.hand ?? hand,
+        nibId: data.nibId ?? nibId,
+        specialInkId: data.specialInkId ?? null,
+        inkColor: data.color,
+        letterSize: data.letterSize,
+        nibWidth: data.nibWidth,
+        flex: data.flex,
+        seed: data.seed ?? 42,
+      })
+      if (res && res.src && res.width > 0) {
+        return {
+          src: res.src,
+          width: res.width,
+          height: res.height,
+          pending: res.waitingForLearned,
+          isWet: !res.waitingForLearned,
+        }
+      }
+      const fallback = renderTextLayerDataUrl(data)
+      return { ...fallback, pending: Boolean(res?.waitingForLearned), isWet: false }
+    }
+    const fallback = renderTextLayerDataUrl(data)
+    return { ...fallback, pending: false, isWet: false }
+  }
+
+  onAnimFinishedRef.current = (snap: FrozenInkLayer) => {
+    applyFrozenSnapWithAnchor(snap, pendingAnchorRef.current)
+    pendingAnchorRef.current = null
+  }
+
+  onLearnedReadyRef.current = () => {
+    const anchor = pendingAnchorRef.current
+    if (dryNowOnRef.current && (anchor || frozenInkRef.current || bgModeRef.current !== 'paper' || selectedIdRef.current === 'ink')) {
+      const snap = controllerRef.current?.captureInkLayer() ?? null
+      if (snap) {
+        applyFrozenSnapWithAnchor(snap, anchor)
+        pendingAnchorRef.current = null
+      }
+    }
+    setImages((prev) => {
+      if (!prev.some((im) => im.kind === 'text' && im.textData?.renderMode !== 'font' && im.textData?.pending)) {
+        return prev
+      }
+      let changed = false
+      const next = prev.map((im) => {
+        if (im.kind !== 'text' || !im.textData || im.textData.renderMode === 'font' || !im.textData.pending) return im
+        const asset = renderTextLayerAsset(im.textData)
+        if (asset.pending || !asset.isWet) return im
+        changed = true
+        const nextWPct = Math.max(7, Math.min(58, Math.round((asset.width / 960) * 56)))
+        return {
+          ...im,
+          src: asset.src,
+          naturalWidth: asset.width,
+          naturalHeight: asset.height,
+          widthPct: nextWPct,
+          textData: { ...im.textData, pending: false },
+        }
+      })
+      return changed ? next : prev
+    })
+  }
+
+  const handleAddTextLayer = (at?: { xPct: number; yPct: number }) => {
     ensureInkFrozen()
     pushHistory()
-    const textData: CanvasTextData = { text: 'New text', color: inkColor, font: 'hand' }
-    const rendered = renderTextLayerDataUrl(textData)
-    const widthPct = Math.max(14, Math.min(42, Math.round((rendered.width / 1200) * 100)))
+    const textData: CanvasTextData = {
+      text: 'New text',
+      color: inkColor,
+      font: 'hand',
+      renderMode: 'wet-ink',
+      hand,
+      nibId,
+      specialInkId,
+      seed: Math.floor(Math.random() * 10000),
+    }
+    const rendered = renderTextLayerAsset(textData)
+    const widthPct = rendered.isWet
+      ? Math.max(7, Math.min(58, Math.round((rendered.width / 960) * 56)))
+      : Math.max(10, Math.min(42, Math.round((rendered.width / 1200) * 100)))
     const item: CanvasImageItem = {
       id: `txt-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`,
       kind: 'text',
-      textData,
+      textData: { ...textData, pending: rendered.pending },
       name: 'New text',
       src: rendered.src,
       naturalWidth: rendered.width,
       naturalHeight: rendered.height,
-      xPct: 50,
-      yPct: isSignature ? 76 : 50,
+      xPct: at ? Math.max(12, Math.min(88, at.xPct)) : 50,
+      yPct: at ? Math.max(12, Math.min(88, at.yPct)) : isSignature ? 74 : 76,
       widthPct,
       rotation: 0,
       opacity: 1,
@@ -1406,22 +2010,51 @@ export function WetInkStudio({
     }
     setImages((prev) => [...prev, item])
     setSelectedId(item.id)
-    setEditingTextId(item.id)
+    setEditingTextId(null)
+    setCroppingId(null)
   }
 
-  const updateTextLayer = (id: string, patch: Partial<CanvasTextData>, recordHistory = false) => {
+  const updateTextLayer = (
+    id: string,
+    patch: Partial<CanvasTextData>,
+    recordHistory = false,
+    debounceSynthesis = false
+  ) => {
     if (recordHistory) pushHistory()
+    if (floatTextTimerRef.current !== null) {
+      window.clearTimeout(floatTextTimerRef.current)
+      floatTextTimerRef.current = null
+    }
+    const existing = canvasStateRef.current.images.find((im) => im.id === id && im.kind === 'text' && im.textData)
+    const nextDataSync: CanvasTextData | null = existing?.textData
+      ? { ...existing.textData, ...patch }
+      : null
+    const nextModeSync = nextDataSync?.renderMode ?? 'wet-ink'
     setImages((prev) =>
       prev.map((im) => {
         if (im.id !== id || im.kind !== 'text' || !im.textData) return im
+        const prevMode = im.textData.renderMode ?? 'wet-ink'
         const nextData: CanvasTextData = { ...im.textData, ...patch }
-        const rendered = renderTextLayerDataUrl(nextData)
-        const nextWPct = Math.max(8, Math.min(90, im.widthPct * (rendered.width / Math.max(1, im.naturalWidth))))
+        const nextMode = nextData.renderMode ?? 'wet-ink'
         const firstLine = nextData.text.trim().split('\n')[0] || 'Text'
+        if (debounceSynthesis && nextMode !== 'font') {
+          return {
+            ...im,
+            name: firstLine,
+            textData: nextData,
+          }
+        }
+        const rendered = renderTextLayerAsset(nextData)
+        const modeSwitched = prevMode !== nextMode || (im.textData.pending && !rendered.pending)
+        const nextWPct = modeSwitched
+          ? rendered.isWet
+            ? Math.max(12, Math.min(58, Math.round((rendered.width / 960) * 56)))
+            : Math.max(12, Math.min(44, Math.round((rendered.width / 1200) * 100)))
+          : Math.max(8, Math.min(86, im.widthPct * (rendered.width / Math.max(1, im.naturalWidth))))
         return {
           ...im,
           name: firstLine,
-          textData: nextData,
+          textData: { ...nextData, pending: rendered.pending },
           src: rendered.src,
           naturalWidth: rendered.width,
           naturalHeight: rendered.height,
@@ -1429,22 +2062,48 @@ export function WetInkStudio({
         }
       })
     )
+    if (debounceSynthesis && nextDataSync && nextModeSync !== 'font') {
+      const targetData = nextDataSync
+      floatTextTimerRef.current = window.setTimeout(() => {
+        floatTextTimerRef.current = null
+        const rendered = renderTextLayerAsset(targetData)
+        setImages((prev) =>
+          prev.map((im) => {
+            if (im.id !== id || im.kind !== 'text' || !im.textData) return im
+            const nextWPct = im.textData.pending && !rendered.pending
+              ? Math.max(12, Math.min(58, Math.round((rendered.width / 960) * 56)))
+              : Math.max(8, Math.min(86, im.widthPct * (rendered.width / Math.max(1, im.naturalWidth))))
+            return {
+              ...im,
+              src: rendered.src,
+              naturalWidth: rendered.width,
+              naturalHeight: rendered.height,
+              widthPct: nextWPct,
+              textData: { ...im.textData, pending: rendered.pending },
+            }
+          })
+        )
+      }, 200)
+    }
   }
 
   const handleUndo = () => {
     const cur = canvasStateRef.current
     if (cur.freehandOn && cur.freehandCount > 0) {
       controllerRef.current?.undoStroke()
+      setHistoryVersion((v) => v + 1)
       return
     }
     const prev = undoStackRef.current.pop()
     if (prev) {
       redoStackRef.current = [...redoStackRef.current, captureCanvasSnapshot()].slice(-40)
       restoreSnapshot(prev)
+      setHistoryVersion((v) => v + 1)
       return
     }
     if (cur.freehandCount > 0) {
       controllerRef.current?.undoStroke()
+      setHistoryVersion((v) => v + 1)
     }
   }
 
@@ -1453,6 +2112,7 @@ export function WetInkStudio({
     if (!next) return
     undoStackRef.current = [...undoStackRef.current, captureCanvasSnapshot()].slice(-40)
     restoreSnapshot(next)
+    setHistoryVersion((v) => v + 1)
   }
 
   const handleDuplicateSelected = () => {
@@ -1538,11 +2198,23 @@ export function WetInkStudio({
     const onWheel = (e: WheelEvent) => {
       if (!(e.ctrlKey || e.metaKey)) return
       e.preventDefault()
-      setZoom(clampZoom(zoomRef.current * Math.exp(-e.deltaY * 0.0025)))
+      setZoom(clampZoom(zoomRef.current * Math.exp(-e.deltaY * 0.0025)), e.clientX, e.clientY)
     }
     el.addEventListener('wheel', onWheel, { passive: false })
     return () => el.removeEventListener('wheel', onWheel)
   }, [])
+
+  useLayoutEffect(() => {
+    const a = zoomAnchorRef.current
+    zoomAnchorRef.current = null
+    const el = stageScrollRef.current
+    const frame = frameRef.current
+    if (!a || !el || !frame) return
+    const sr = el.getBoundingClientRect()
+    const fr = frame.getBoundingClientRect()
+    el.scrollLeft += fr.left - sr.left + a.rx * fr.width - a.vx
+    el.scrollTop += fr.top - sr.top + a.ry * fr.height - a.vy
+  }, [zoom])
 
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
@@ -1590,6 +2262,191 @@ export function WetInkStudio({
     return () => window.removeEventListener('keydown', onKeyDown)
   }, [])
 
+  const activePaperColor = String(
+    PAPER_PRESETS.find((p: { name: string }) => p.name === paperPreset)?.values?.paperColor ?? '#fbf7ee'
+  )
+
+  const selectedTextItem =
+    selectedId && selectedId !== 'ink'
+      ? images.find((im) => im.id === selectedId && im.kind === 'text' && im.textData) ?? null
+      : null
+  void historyVersion
+  const canUndo = undoStackRef.current.length > 0 || freehandCount > 0
+  const canRedo = redoStackRef.current.length > 0
+
+  const effectiveHandId = selectedTextItem?.textData?.hand ?? hand
+  const effectiveNibId = selectedTextItem?.textData?.nibId ?? nibId
+  const effectiveInkColor = selectedTextItem?.textData?.color ?? inkColor
+  const effectiveSpecialInkId = selectedTextItem ? (selectedTextItem.textData?.specialInkId ?? null) : specialInkId
+
+  const effectiveHandObj = HANDS.find((h) => h.id === effectiveHandId) ?? HANDS[0]
+  const effectiveHandPreview = WRITER_PREVIEWS[effectiveHandObj.id]
+  const effectiveNibObj = WET_NIB_PRESETS.find((n) => n.id === effectiveNibId) ?? WET_NIB_PRESETS[0]
+  const effectiveSpecialInkObj = !isSignature && effectiveSpecialInkId
+    ? WET_SPECIAL_INKS.find((s) => s.id === effectiveSpecialInkId) ?? null
+    : null
+  const effectiveInkColorObj = WET_STANDARD_INKS.find((c) => c.color.toLowerCase() === effectiveInkColor.toLowerCase())
+  const effectiveInkLabel = effectiveSpecialInkObj
+    ? effectiveSpecialInkObj.label
+    : effectiveInkColorObj
+      ? effectiveInkColorObj.label
+      : 'Custom'
+  const effectiveLetterSize = selectedTextItem?.textData?.letterSize ?? letterSize
+  const effectiveNibWidth = selectedTextItem?.textData?.nibWidth ?? (selectedTextItem ? effectiveNibObj.nibWidth : nibWidth)
+  const effectiveFlex = selectedTextItem?.textData?.flex ?? (selectedTextItem ? effectiveNibObj.flex : flex)
+
+  const handleToggleDryNow = () => {
+    const next = !dryNowOnRef.current
+    dryNowOnRef.current = next
+    setDryNowOn(next)
+    if (next) {
+      controllerRef.current?.dryNow()
+      if (frozenInkRef.current || bgModeRef.current !== 'paper' || selectedIdRef.current === 'ink') {
+        const curT = inkTransformRef.current
+        const baseBox = frozenInkRef.current?.boxPct ?? textBoxPctRef.current
+        const hasT =
+          Math.abs(curT.dxPct) > 0.01 ||
+          Math.abs(curT.dyPct) > 0.01 ||
+          Math.abs(curT.scale - 1) > 0.005 ||
+          Math.abs(curT.rotation) > 0.1
+        const anchor =
+          hasT && baseBox
+            ? { cx: baseBox.left + baseBox.width / 2 + curT.dxPct, cy: baseBox.top + baseBox.height / 2 + curT.dyPct }
+            : null
+        const snap = controllerRef.current?.captureInkLayer() ?? null
+        if (snap) {
+          applyFrozenSnapWithAnchor(snap, anchor)
+          pendingAnchorRef.current = null
+        }
+      }
+    }
+  }
+
+  const captureCurrentPageSnapshot = (idx: number, curPages: WetStudioPage[]): WetStudioPage[] => {
+    const thumbUrl = inkHidden ? null : (controllerRef.current?.captureThumbnailUrl() ?? null)
+    return curPages.map((p, k) =>
+      k === idx
+        ? {
+            ...p,
+            text,
+            freehandStrokes: controllerRef.current?.exportFreehandStrokes() ?? p.freehandStrokes,
+            images: images.map((im) => ({ ...im, textData: im.textData ? { ...im.textData } : undefined })),
+            inkTransform: { ...inkTransform },
+            inkHidden,
+            bgMode,
+            bgPhoto: bgPhoto ? { ...bgPhoto } : null,
+            thumbUrl,
+          }
+        : p
+    )
+  }
+
+  const loadSnapshotIntoWorkspace = (pg: WetStudioPage) => {
+    setFrozenInk(null)
+    frozenInkRef.current = null
+    setSelectedId(null)
+    setEditingTextId(null)
+    setText(pg.text)
+    setImages(pg.images.map((im) => ({ ...im, textData: im.textData ? { ...im.textData } : undefined })))
+    setInkTransform({ ...pg.inkTransform })
+    setInkHidden(pg.inkHidden)
+    setBgMode(pg.bgMode)
+    setBgPhoto(pg.bgPhoto ? { ...pg.bgPhoto } : null)
+    undoStackRef.current = []
+    redoStackRef.current = []
+    setHistoryVersion((v) => v + 1)
+    controllerRef.current?.loadPageState({ text: pg.text, strokes: pg.freehandStrokes })
+  }
+
+  const handleSelectPage = (nextIdx: number) => {
+    if (nextIdx === activePageIdx || nextIdx < 0 || nextIdx >= pages.length) return
+    const updated = captureCurrentPageSnapshot(activePageIdx, pages)
+    setPages(updated)
+    setActivePageIdx(nextIdx)
+    loadSnapshotIntoWorkspace(updated[nextIdx])
+  }
+
+  const handleAddPage = () => {
+    const updated = captureCurrentPageSnapshot(activePageIdx, pages)
+    const blankPage: WetStudioPage = {
+      id: `page-${Date.now().toString(36)}`,
+      text: '',
+      freehandStrokes: [],
+      images: [],
+      inkTransform: { ...DEFAULT_INK_TRANSFORM },
+      inkHidden: false,
+      bgMode: 'paper',
+      bgPhoto: null,
+      thumbUrl: null,
+    }
+    const nextPages = [...updated, blankPage]
+    const nextIdx = nextPages.length - 1
+    setPages(nextPages)
+    setActivePageIdx(nextIdx)
+    loadSnapshotIntoWorkspace(blankPage)
+  }
+
+  const handleDuplicatePage = (idx: number) => {
+    const updated = captureCurrentPageSnapshot(activePageIdx, pages)
+    const src = updated[idx]
+    if (!src) return
+    const dup: WetStudioPage = {
+      ...src,
+      id: `page-${Date.now().toString(36)}`,
+      freehandStrokes: src.freehandStrokes.map((s) => ({
+        ...s,
+        segments: s.segments.map((seg: any) => ({ ...seg, from: { ...seg.from }, to: { ...seg.to } })),
+      })),
+      images: src.images.map((im) => ({
+        ...im,
+        id: `${im.id}-cp-${Math.random().toString(36).slice(2, 5)}`,
+        textData: im.textData ? { ...im.textData } : undefined,
+      })),
+      inkTransform: { ...src.inkTransform },
+      bgPhoto: src.bgPhoto ? { ...src.bgPhoto } : null,
+    }
+    const nextPages = [...updated.slice(0, idx + 1), dup, ...updated.slice(idx + 1)]
+    setPages(nextPages)
+    setActivePageIdx(idx + 1)
+    loadSnapshotIntoWorkspace(dup)
+  }
+
+  const handleDeletePage = (idx: number) => {
+    if (pages.length <= 1) return
+    const updated = captureCurrentPageSnapshot(activePageIdx, pages)
+    const nextPages = updated.filter((_, k) => k !== idx)
+    const nextIdx = Math.min(idx, nextPages.length - 1)
+    setPages(nextPages)
+    setActivePageIdx(nextIdx)
+    loadSnapshotIntoWorkspace(nextPages[nextIdx])
+  }
+
+  const handleExportMultiPagePdf = async () => {
+    const { jsPDF } = await import('jspdf')
+    const savedIdx = activePageIdx
+    const updated = captureCurrentPageSnapshot(savedIdx, pages)
+    setPages(updated)
+    const rect = frameRef.current?.getBoundingClientRect()
+    const aspect = rect && rect.height > 0 ? rect.width / rect.height : pageRef.current.width / Math.max(1, pageRef.current.height)
+    const pdfW = 297
+    const pdfH = Math.round((pdfW / aspect) * 100) / 100
+    const doc = new jsPDF({ orientation: pdfW >= pdfH ? 'landscape' : 'portrait', unit: 'mm', format: [pdfW, pdfH] })
+    try {
+      for (let i = 0; i < updated.length; i++) {
+        loadSnapshotIntoWorkspace(updated[i])
+        await new Promise((r) => setTimeout(r, 90))
+        const canvas = await composeExportCanvas(false, 2400)
+        if (i > 0) doc.addPage([pdfW, pdfH], pdfW >= pdfH ? 'landscape' : 'portrait')
+        doc.addImage(canvas.toDataURL('image/jpeg', 0.92), 'JPEG', 0, 0, pdfW, pdfH)
+      }
+    } finally {
+      loadSnapshotIntoWorkspace(updated[savedIdx])
+      setActivePageIdx(savedIdx)
+    }
+    doc.save(`${isSignature ? 'tackii-signatures' : 'tackii-wet-ink'}.pdf`)
+    toast(`Downloaded ${updated.length}-page PDF`)
+  }
+
   const studioBody = (
     <>
           <header className="ed-top">
@@ -1623,20 +2480,25 @@ export function WetInkStudio({
                 tone="ghost"
                 className="ed-top-secondary"
                 onClick={() => {
-                  unfreezeForRedraw(false)
+                  unfreezeForRedraw(false, true)
                   controllerRef.current?.replay()
                 }}
               >
                 Replay
               </Button>
-              <Button tone="ghost" className="ed-top-secondary" onClick={() => controllerRef.current?.dryNow()}>
+              <Button
+                tone="ghost"
+                className="ed-top-secondary ed-dry-toggle"
+                aria-pressed={dryNowOn}
+                onClick={handleToggleDryNow}
+              >
                 Dry now
               </Button>
               <Button
                 tone="ghost"
                 className="ed-top-secondary"
                 onClick={() => {
-                  unfreezeForRedraw(true)
+                  unfreezeForRedraw(true, true)
                   controllerRef.current?.clearSheet()
                 }}
               >
@@ -1657,6 +2519,27 @@ export function WetInkStudio({
                 {...pillProps('download')}
               >
                 <div className="tool-dl-menu">
+                  <div className="dl-res-row" role="group" aria-label="PNG export resolution">
+                    <span className="dl-res-label">PNG Size</span>
+                    <div className="dl-res-pills">
+                      <button
+                        type="button"
+                        className="dl-res-pill"
+                        aria-pressed={exportRes === 'hd'}
+                        onClick={() => setExportRes('hd')}
+                      >
+                        Full HD
+                      </button>
+                      <button
+                        type="button"
+                        className="dl-res-pill"
+                        aria-pressed={exportRes === '4k'}
+                        onClick={() => setExportRes('4k')}
+                      >
+                        4K
+                      </button>
+                    </div>
+                  </div>
                   <button
                     type="button"
                     className="tool-dl-item"
@@ -1709,6 +2592,21 @@ export function WetInkStudio({
                     </span>
                     <span className="tool-dl-sub">Stroke paths with timing &amp; pressure</span>
                   </button>
+                  {pages.length > 1 && (
+                    <button
+                      type="button"
+                      className="tool-dl-item"
+                      onClick={() => {
+                        setOpenPop(null)
+                        void handleExportMultiPagePdf()
+                      }}
+                    >
+                      <span className="tool-dl-title">
+                        <FileDown size={14} /> Printable PDF ({pages.length} pages)
+                      </span>
+                      <span className="tool-dl-sub">All sheets combined into one PDF</span>
+                    </button>
+                  )}
                 </div>
               </Popover>
 
@@ -1730,7 +2628,7 @@ export function WetInkStudio({
                       className="topbar-menu-item topbar-menu-phone"
                       onClick={() => {
                         setMoreOpen(false)
-                        unfreezeForRedraw(false)
+                        unfreezeForRedraw(false, true)
                         controllerRef.current?.replay()
                       }}
                     >
@@ -1739,13 +2637,14 @@ export function WetInkStudio({
                     <button
                       type="button"
                       role="menuitem"
-                      className="topbar-menu-item topbar-menu-phone"
+                      aria-pressed={dryNowOn}
+                      className={`topbar-menu-item topbar-menu-phone${dryNowOn ? ' is-active' : ''}`}
                       onClick={() => {
                         setMoreOpen(false)
-                        controllerRef.current?.dryNow()
+                        handleToggleDryNow()
                       }}
                     >
-                      <FastForward size={15} /> Dry instantly
+                      <FastForward size={15} /> Dry now
                     </button>
                     <button
                       type="button"
@@ -1753,7 +2652,7 @@ export function WetInkStudio({
                       className="topbar-menu-item topbar-menu-phone"
                       onClick={() => {
                         setMoreOpen(false)
-                        unfreezeForRedraw(true)
+                        unfreezeForRedraw(true, true)
                         controllerRef.current?.clearSheet()
                       }}
                     >
@@ -1778,151 +2677,165 @@ export function WetInkStudio({
 
           <div className="ed-body" data-tab={tab}>
             <section className="ed-text" aria-label={isSignature ? 'Signature input' : 'Calligraphy input'}>
-              <div className="wet-freehand-bar">
-                <button
-                  type="button"
-                  className="wet-freehand-toggle"
-                  aria-pressed={freehandOn}
-                  onClick={() => {
-                    const next = !freehandOn
-                    setFreehandOn(next)
-                    if (next) {
-                      unfreezeForRedraw(true)
-                      if (bgMode !== 'paper') setBgMode('paper')
-                    }
-                    controllerRef.current?.setFreehand(next)
-                  }}
-                >
-                  <PenTool size={12} aria-hidden="true" />
-                  <span>Freehand</span>
-                  <span className="wet-freehand-pill">{freehandOn ? 'On' : 'Off'}</span>
-                </button>
-                <Button
-                  tone="ghost"
-                  size="sm"
-                  disabled={freehandCount === 0}
-                  onClick={() => {
-                    unfreezeForRedraw(false)
-                    controllerRef.current?.undoStroke()
-                  }}
-                >
-                  <span className="ui-btn-icon" aria-hidden="true">
-                    <Undo2 size={13} />
-                  </span>
-                  Undo
-                </Button>
-                <Button
-                  tone="ghost"
-                  size="sm"
-                  onClick={handleAddTextLayer}
-                >
-                  <span className="ui-btn-icon" aria-hidden="true">
-                    <Type size={13} />
-                  </span>
-                  Text
-                </Button>
-                <Button
-                  tone="ghost"
-                  size="sm"
-                  onClick={() => overlayFileRef.current?.click()}
-                >
-                  <span className="ui-btn-icon" aria-hidden="true">
-                    <ImagePlus size={13} />
-                  </span>
-                  Image
-                </Button>
+              <div className="ed-toolbar">
+                <ToolButton
+                  label="Undo (Ctrl+Z)"
+                  icon={<Undo2 size={17} strokeWidth={1.8} />}
+                  aria-pressed={undefined}
+                  disabled={!canUndo}
+                  onClick={handleUndo}
+                />
+                <ToolButton
+                  label="Redo (Ctrl+Y)"
+                  icon={<Redo2 size={17} strokeWidth={1.8} />}
+                  aria-pressed={undefined}
+                  disabled={!canRedo}
+                  onClick={handleRedo}
+                />
                 <input ref={overlayFileRef} type="file" accept="image/*" style={{ display: 'none' }} onChange={handleOverlayFile} />
                 <input ref={bgFileRef} type="file" accept="image/*" style={{ display: 'none' }} onChange={handleBgFile} />
+                <div className="ed-toolbar-actions">
+                  <button
+                    type="button"
+                    className="ed-doodle-btn"
+                    draggable
+                    title="Click to add a floating handwritten text box, or drag it onto the sheet"
+                    onClick={() => handleAddTextLayer()}
+                    onDragStart={(e) => {
+                      e.dataTransfer.setData(TEXT_DRAG_MIME, '1')
+                      e.dataTransfer.effectAllowed = 'copy'
+                    }}
+                  >
+                    <Type size={14} aria-hidden="true" />
+                    Text
+                  </button>
+                  <button
+                    type="button"
+                    className="ed-doodle-btn"
+                    title="Upload an image onto the sheet"
+                    onClick={() => {
+                      pendingImgSpotRef.current = null
+                      overlayFileRef.current?.click()
+                    }}
+                  >
+                    <ImagePlus size={14} aria-hidden="true" />
+                    Image
+                  </button>
+                  <button
+                    type="button"
+                    className="ed-doodle-btn wet-draw-btn"
+                    aria-pressed={freehandOn}
+                    title={freehandOn ? 'Switch back to select & move mode' : 'Draw freehand on the sheet'}
+                    onClick={() => {
+                      const next = !freehandOn
+                      setFreehandOn(next)
+                      if (next) {
+                        unfreezeForRedraw(true)
+                        if (bgMode !== 'paper') setBgMode('paper')
+                      }
+                      controllerRef.current?.setFreehand(next)
+                    }}
+                  >
+                    <PenTool size={14} aria-hidden="true" />
+                    Draw
+                  </button>
+                </div>
               </div>
 
-              {(() => {
-                const selectedTextItem =
-                  selectedId && selectedId !== 'ink'
-                    ? images.find((im) => im.id === selectedId && im.kind === 'text' && im.textData) ?? null
-                    : null
-                return (
-                  <>
-                    {selectedTextItem && (
-                      <div className="ed-elem-bar">
-                        <span className="ed-elem-badge">
-                          <Type size={13} aria-hidden="true" />
-                          <span>Text box</span>
-                        </span>
-                        <div className="ed-elem-actions">
-                          <button
-                            type="button"
-                            className="ed-elem-action"
-                            onClick={() => {
-                              setSelectedId(null)
-                              setEditingTextId(null)
-                            }}
-                          >
-                            Main text
-                          </button>
-                          <button
-                            type="button"
-                            className="ed-elem-icon is-danger"
-                            aria-label="Delete text box"
-                            title="Delete text box"
-                            onClick={() => {
-                              pushHistory()
-                              setImages((prev) => prev.filter((x) => x.id !== selectedTextItem.id))
-                              setSelectedId(null)
-                              setEditingTextId(null)
-                            }}
-                          >
-                            <Trash2 size={14} aria-hidden="true" />
-                          </button>
-                        </div>
-                      </div>
-                    )}
-                    <textarea
-                      ref={textareaRef}
-                      className="ed-textarea"
-                      aria-label={
-                        selectedTextItem
-                          ? 'Edit selected text box'
-                          : isSignature
-                            ? 'Optional typed name or initials'
-                            : 'Type calligraphy text'
+              {selectedTextItem && (
+                <div className="ed-elem-bar">
+                  <span className="ed-elem-badge">
+                    <Type size={13} aria-hidden="true" />
+                    <span>Text box</span>
+                  </span>
+                  <div className="ed-elem-actions">
+                    <button
+                      type="button"
+                      className="ed-elem-action"
+                      onClick={() => {
+                        setSelectedId(null)
+                        setEditingTextId(null)
+                      }}
+                    >
+                      Main text
+                    </button>
+                    <button
+                      type="button"
+                      className="ed-elem-icon"
+                      aria-label="Rewrite text box"
+                      title="Rewrite with a fresh take"
+                      onClick={() =>
+                        updateTextLayer(
+                          selectedTextItem.id,
+                          { renderMode: 'wet-ink', seed: Math.floor(Math.random() * 10000) },
+                          true
+                        )
                       }
-                      value={selectedTextItem ? selectedTextItem.textData!.text : text}
-                      maxLength={240}
-                      placeholder={
-                        selectedTextItem
-                          ? 'Type words for this text box…'
-                          : isSignature
-                            ? 'Draw on the pad or type your name here…'
-                            : 'Type a word, quote, or note…'
-                      }
-                      onFocus={() => {
-                        if (selectedTextItem) {
-                          sliderSnapRef.current = captureCanvasSnapshot()
-                        }
+                    >
+                      <RotateCw size={14} aria-hidden="true" />
+                    </button>
+                    <button
+                      type="button"
+                      className="ed-elem-icon is-danger"
+                      aria-label="Delete text box"
+                      title="Delete text box"
+                      onClick={() => {
+                        pushHistory()
+                        setImages((prev) => prev.filter((x) => x.id !== selectedTextItem.id))
+                        setSelectedId(null)
+                        setEditingTextId(null)
                       }}
-                      onChange={(e) => {
-                        const val = e.target.value
-                        if (selectedTextItem) {
-                          if (sliderSnapRef.current) {
-                            pushHistory(sliderSnapRef.current)
-                            sliderSnapRef.current = null
-                          }
-                          updateTextLayer(selectedTextItem.id, { text: val })
-                          return
-                        }
-                        setText(val)
-                        unfreezeForRedraw(false)
-                        controllerRef.current?.setParams({ text: val }, { restart: true })
-                      }}
-                      onBlur={() => {
-                        if (selectedTextItem && !selectedTextItem.textData?.text.trim()) {
-                          updateTextLayer(selectedTextItem.id, { text: 'Text' })
-                        }
-                      }}
-                    />
-                  </>
-                )
-              })()}
+                    >
+                      <Trash2 size={14} aria-hidden="true" />
+                    </button>
+                  </div>
+                </div>
+              )}
+              <textarea
+                ref={textareaRef}
+                className="ed-textarea"
+                aria-label={
+                  selectedTextItem
+                    ? 'Edit selected text box'
+                    : isSignature
+                      ? 'Optional typed name or initials'
+                      : 'Type calligraphy text'
+                }
+                value={selectedTextItem ? selectedTextItem.textData!.text : text}
+                maxLength={240}
+                placeholder={
+                  selectedTextItem
+                    ? 'Type words for this text box…'
+                    : isSignature
+                      ? 'Draw on the pad or type your name here…'
+                      : 'Type a word, quote, or note…'
+                }
+                onFocus={() => {
+                  if (selectedTextItem) {
+                    sliderSnapRef.current = captureCanvasSnapshot()
+                  }
+                }}
+                onChange={(e) => {
+                  const val = e.target.value
+                  if (selectedTextItem) {
+                    if (sliderSnapRef.current) {
+                      pushHistory(sliderSnapRef.current)
+                      sliderSnapRef.current = null
+                    }
+                    updateTextLayer(selectedTextItem.id, { text: val }, false, true)
+                    return
+                  }
+                  setText(val)
+                  refreshInkInPlace((instant) => {
+                    controllerRef.current?.setParams({ text: val }, { restart: true, instant })
+                  })
+                }}
+                onBlur={() => {
+                  if (selectedTextItem && !selectedTextItem.textData?.text.trim()) {
+                    updateTextLayer(selectedTextItem.id, { text: 'Text' })
+                  }
+                }}
+              />
 
               {isSignature && (
                 <div className="wet-sig-cta-row">
@@ -1943,25 +2856,25 @@ export function WetInkStudio({
                   triggerClassName="ed-pill ed-pill-hand"
                   trigger={pill(
                     'Hand',
-                    handPreview ? (
+                    effectiveHandPreview ? (
                       <>
-                        <svg className="ed-pill-hand-svg" viewBox={handPreview.viewBox} style={{ color: inkColor }} aria-hidden="true">
+                        <svg className="ed-pill-hand-svg" viewBox={effectiveHandPreview.viewBox} style={{ color: effectiveInkColor }} aria-hidden="true">
                           <g fill="none" stroke="currentColor" strokeWidth={2.0} strokeLinecap="round" strokeLinejoin="round">
-                            {handPreview.paths.map((d, idx) => (
+                            {effectiveHandPreview.paths.map((d, idx) => (
                               <path key={idx} d={d} />
                             ))}
                           </g>
                         </svg>
-                        <span className="ed-pill-hand-style">{handObj.short}</span>
+                        <span className="ed-pill-hand-style">{effectiveHandObj.short}</span>
                       </>
                     ) : (
-                      handObj.short
+                      effectiveHandObj.short
                     )
                   )}
                   className="ed-popover"
                   {...pillProps('hand')}
                 >
-                  <Panel.Section title="Writing hand">
+                  <Panel.Section title={selectedTextItem ? 'Selected text hand' : 'Writing hand'}>
                     <div className="tool-pop-list">
                       {HANDS.map((h) => {
                         const hp = WRITER_PREVIEWS[h.id]
@@ -1970,15 +2883,20 @@ export function WetInkStudio({
                             key={h.id}
                             type="button"
                             className="tool-pop-item wet-hand-item"
-                            aria-pressed={hand === h.id}
+                            aria-pressed={effectiveHandId === h.id}
                             onClick={() => {
+                              if (selectedTextItem) {
+                                updateTextLayer(selectedTextItem.id, { hand: h.id, renderMode: 'wet-ink' }, true)
+                                return
+                              }
                               setHand(h.id)
-                              unfreezeForRedraw(false)
-                              controllerRef.current?.setParams({ letters: h.id }, { restart: true })
+                              refreshInkInPlace((instant) => {
+                                controllerRef.current?.setParams({ letters: h.id }, { restart: true, immediate: true, instant })
+                              })
                             }}
                           >
                             {hp && (
-                              <svg className="wet-hand-svg" viewBox={hp.viewBox} style={{ color: inkColor }} aria-hidden="true">
+                              <svg className="wet-hand-svg" viewBox={hp.viewBox} style={{ color: effectiveInkColor }} aria-hidden="true">
                                 <g fill="none" stroke="currentColor" strokeWidth={2.0} strokeLinecap="round" strokeLinejoin="round">
                                   {hp.paths.map((d, idx) => (
                                     <path key={idx} d={d} />
@@ -1993,15 +2911,20 @@ export function WetInkStudio({
                     </div>
                     <PopSlider
                       label="Letter height"
-                      valueText={`${letterSize.toFixed(1)} mm`}
+                      valueText={`${effectiveLetterSize.toFixed(1)} mm`}
                       min={4.5}
                       max={16}
                       step={0.5}
-                      value={letterSize}
+                      value={effectiveLetterSize}
                       onChange={(v) => {
+                        if (selectedTextItem) {
+                          updateTextLayer(selectedTextItem.id, { letterSize: v, renderMode: 'wet-ink' }, false, true)
+                          return
+                        }
                         setLetterSize(v)
-                        unfreezeForRedraw(false)
-                        controllerRef.current?.setParams({ letterSize: v }, { restart: true })
+                        refreshInkInPlace((instant) => {
+                          controllerRef.current?.setParams({ letterSize: v }, { restart: true, instant })
+                        })
                       }}
                     />
                   </Panel.Section>
@@ -2013,12 +2936,21 @@ export function WetInkStudio({
                   title="Random handwriting style"
                   aria-label="Random hand"
                   onClick={() => {
-                    const pool = HANDS.filter((h) => h.id !== hand)
+                    const pool = HANDS.filter((h) => h.id !== effectiveHandId)
                     const pick = pool[Math.floor(Math.random() * pool.length)] ?? HANDS[0]
-                    setHand(pick.id)
                     setDiceSpin((k) => k + 1)
-                    unfreezeForRedraw(false)
-                    controllerRef.current?.setParams({ letters: pick.id }, { restart: true, immediate: true })
+                    if (selectedTextItem) {
+                      updateTextLayer(
+                        selectedTextItem.id,
+                        { hand: pick.id, renderMode: 'wet-ink', seed: Math.floor(Math.random() * 10000) },
+                        true
+                      )
+                      return
+                    }
+                    setHand(pick.id)
+                    refreshInkInPlace((instant) => {
+                      controllerRef.current?.setParams({ letters: pick.id }, { restart: true, immediate: true, instant })
+                    })
                   }}
                 >
                   <Dices key={diceSpin} size={14} className={diceSpin ? 'ed-dice-spin' : undefined} aria-hidden="true" />
@@ -2027,56 +2959,75 @@ export function WetInkStudio({
                 <Popover
                   label="Pen and nib"
                   triggerClassName="ed-pill"
-                  trigger={pill('Pen', nibObj.label)}
+                  trigger={pill('Pen', effectiveNibObj.label)}
                   className="ed-popover"
                   {...pillProps('pen')}
                 >
-                  <Panel.Section title={isSignature ? 'Signature nib' : 'Nib hardware'}>
+                  <Panel.Section title={selectedTextItem ? 'Selected text nib' : isSignature ? 'Signature nib' : 'Nib hardware'}>
                     <div className="tool-pop-list">
                       {visibleNibs.map((n) => (
                         <button
                           key={n.id}
                           type="button"
                           className="tool-pop-item"
-                          aria-pressed={nibId === n.id}
+                          aria-pressed={effectiveNibId === n.id}
                           onClick={() => {
+                            if (selectedTextItem) {
+                              updateTextLayer(
+                                selectedTextItem.id,
+                                { nibId: n.id, nibWidth: n.nibWidth, flex: n.flex, renderMode: 'wet-ink' },
+                                true
+                              )
+                              return
+                            }
                             setNibId(n.id)
                             setNibWidth(n.nibWidth)
                             setFlex(n.flex)
-                            unfreezeForRedraw(false)
-                            controllerRef.current?.applyNibPreset(n.id)
+                            refreshInkInPlace((instant) => {
+                              controllerRef.current?.applyNibPreset(n.id, instant)
+                            })
                           }}
                         >
-                          <WetNibPreview nibId={n.id} color={inkColor} />
+                          <WetNibPreview nibId={n.id} color={effectiveInkColor} />
                           <span>{n.label}</span>
                         </button>
                       ))}
                     </div>
                     <PopSlider
                       label="Nib width"
-                      valueText={`${nibWidth.toFixed(2)} mm`}
+                      valueText={`${effectiveNibWidth.toFixed(2)} mm`}
                       min={0.25}
                       max={2.4}
                       step={0.05}
-                      value={nibWidth}
+                      value={effectiveNibWidth}
                       onChange={(v) => {
+                        if (selectedTextItem) {
+                          updateTextLayer(selectedTextItem.id, { nibWidth: v, renderMode: 'wet-ink' }, false, true)
+                          return
+                        }
                         setNibWidth(v)
-                        unfreezeForRedraw(false)
-                        controllerRef.current?.setParams({ nibWidth: v }, { restart: Boolean(text.trim()) && freehandCount === 0 })
+                        refreshInkInPlace((instant) => {
+                          controllerRef.current?.setParams({ nibWidth: v }, { restart: Boolean(text.trim()) && freehandCount === 0, instant })
+                        })
                       }}
                     />
                     {!isSignature && (
                       <PopSlider
                         label="Nib flex"
-                        valueText={flex.toFixed(2)}
+                        valueText={effectiveFlex.toFixed(2)}
                         min={0}
                         max={1.4}
                         step={0.05}
-                        value={flex}
+                        value={effectiveFlex}
                         onChange={(v) => {
+                          if (selectedTextItem) {
+                            updateTextLayer(selectedTextItem.id, { flex: v, renderMode: 'wet-ink' }, false, true)
+                            return
+                          }
                           setFlex(v)
-                          unfreezeForRedraw(false)
-                          controllerRef.current?.setParams({ flex: v }, { restart: Boolean(text.trim()) && freehandCount === 0 })
+                          refreshInkInPlace((instant) => {
+                            controllerRef.current?.setParams({ flex: v }, { restart: Boolean(text.trim()) && freehandCount === 0, instant })
+                          })
                         }}
                       />
                     )}
@@ -2091,16 +3042,16 @@ export function WetInkStudio({
                     <>
                       <span
                         className="ed-pill-dot"
-                        style={{ background: specialInkObj ? specialInkObj.swatch : inkColor }}
+                        style={{ background: effectiveSpecialInkObj ? effectiveSpecialInkObj.swatch : effectiveInkColor }}
                         aria-hidden="true"
                       />
-                      {inkLabel}
+                      {effectiveInkLabel}
                     </>
                   )}
                   className="ed-popover"
                   {...pillProps('ink')}
                 >
-                  <Panel.Section title={isSignature ? 'Signature ink' : 'Ink & finishes'}>
+                  <Panel.Section title={selectedTextItem ? 'Selected text ink' : isSignature ? 'Signature ink' : 'Ink & finishes'}>
                     {!isSignature && <div className="tool-ink-section-label">Standard inks</div>}
                     <div className="ri-swatches">
                       {visibleInks.map((c) => (
@@ -2108,12 +3059,17 @@ export function WetInkStudio({
                           key={c.id}
                           label={c.label}
                           color={c.color}
-                          selected={specialInkId === null && inkColor.toLowerCase() === c.color.toLowerCase()}
+                          selected={effectiveSpecialInkId === null && effectiveInkColor.toLowerCase() === c.color.toLowerCase()}
                           onClick={() => {
+                            if (selectedTextItem) {
+                              updateTextLayer(selectedTextItem.id, { color: c.color, specialInkId: null }, true)
+                              return
+                            }
                             setInkColor(c.color)
                             setSpecialInkId(null)
-                            unfreezeForRedraw(false)
-                            controllerRef.current?.applyInk(c.color, null)
+                            refreshInkInPlace((instant) => {
+                              controllerRef.current?.applyInk(c.color, null, instant)
+                            })
                           }}
                         />
                       ))}
@@ -2124,20 +3080,40 @@ export function WetInkStudio({
                         className="ri-color-input"
                         tabIndex={-1}
                         aria-hidden="true"
-                        value={inkColor}
+                        value={effectiveInkColor}
                         onChange={(e) => {
+                          if (selectedTextItem) {
+                            updateTextLayer(selectedTextItem.id, { color: e.target.value }, true)
+                            return
+                          }
                           setInkColor(e.target.value)
-                          unfreezeForRedraw(false)
-                          controllerRef.current?.applyInk(e.target.value, specialInkId)
+                          refreshInkInPlace((instant) => {
+                            controllerRef.current?.applyInk(e.target.value, specialInkId, instant)
+                          })
                         }}
                       />
                     </div>
+                    <ColorPickerBar
+                      color={effectiveInkColor}
+                      onPickStart={() => setOpenPop(null)}
+                      onChange={(hex) => {
+                        if (selectedTextItem) {
+                          updateTextLayer(selectedTextItem.id, { color: hex, specialInkId: null }, true)
+                          return
+                        }
+                        setInkColor(hex)
+                        setSpecialInkId(null)
+                        refreshInkInPlace((instant) => {
+                          controllerRef.current?.applyInk(hex, null, instant)
+                        })
+                      }}
+                    />
                     {!isSignature && (
                       <>
                         <div className="tool-ink-section-label">Special wet finishes</div>
                         <div className="tool-pop-list">
                           {WET_SPECIAL_INKS.map((sp) => {
-                            const active = specialInkId === sp.id
+                            const active = effectiveSpecialInkId === sp.id
                             return (
                               <button
                                 key={sp.id}
@@ -2146,9 +3122,18 @@ export function WetInkStudio({
                                 aria-pressed={active}
                                 onClick={() => {
                                   const nextSpecial = active ? null : sp.id
+                                  if (selectedTextItem) {
+                                    updateTextLayer(
+                                      selectedTextItem.id,
+                                      { specialInkId: nextSpecial, renderMode: 'wet-ink' },
+                                      true
+                                    )
+                                    return
+                                  }
                                   setSpecialInkId(nextSpecial)
-                                  unfreezeForRedraw(false)
-                                  controllerRef.current?.applyInk(inkColor, nextSpecial)
+                                  refreshInkInPlace((instant) => {
+                                    controllerRef.current?.applyInk(inkColor, nextSpecial, instant)
+                                  })
                                 }}
                               >
                                 <span className="tool-pop-dot" style={{ background: sp.swatch }} aria-hidden="true" />
@@ -2168,7 +3153,7 @@ export function WetInkStudio({
                     triggerClassName="ed-pill"
                     trigger={pill(
                       'Paper',
-                      bgMode === 'transparent' ? 'Transparent' : bgMode === 'photo' ? 'Photo' : paperPreset
+                      bgMode === 'transparent' ? 'Transparent' : isSolidBg ? 'Color' : bgMode === 'photo' ? 'Photo' : paperPreset
                     )}
                     className="ed-popover"
                     {...pillProps('paper')}
@@ -2184,7 +3169,7 @@ export function WetInkStudio({
                             onClick={() => {
                               setBgMode('paper')
                               setPaperPreset(p.name)
-                              unfreezeForRedraw(false)
+                              unfreezeForRedraw(false, false)
                               controllerRef.current?.applyPaperPreset(p.name)
                             }}
                           >
@@ -2200,15 +3185,24 @@ export function WetInkStudio({
                             setBgMode('transparent')
                           }}
                         >
-                          <span>Transparent (checkerboard)</span>
+                          <span>Transparent</span>
                         </button>
+                        <label className="tool-pop-item wet-color-item" data-active={isSolidBg || undefined}>
+                          <span>Solid color</span>
+                          <input
+                            type="color"
+                            value={bgColor}
+                            aria-label="Background color"
+                            onChange={(e) => applySolidBackground(e.target.value)}
+                          />
+                        </label>
                         <button
                           type="button"
                           className="tool-pop-item"
-                          aria-pressed={bgMode === 'photo'}
+                          aria-pressed={bgMode === 'photo' && !isSolidBg}
                           onClick={() => bgFileRef.current?.click()}
                         >
-                          <span>{bgPhoto ? 'Replace background photo…' : 'Upload photo background…'}</span>
+                          <span>{bgPhoto && !isSolidBg ? 'Replace photo' : 'Upload photo'}</span>
                         </button>
                         {bgPhoto && (
                           <button
@@ -2219,10 +3213,53 @@ export function WetInkStudio({
                               setBgMode('paper')
                             }}
                           >
-                            <span>Remove uploaded photo</span>
+                            <span>{isSolidBg ? 'Remove color' : 'Remove photo'}</span>
                           </button>
                         )}
                       </div>
+                      <span className="wet-quality-label">Canvas size</span>
+                      <div className="ri-ideas wet-size-chips" role="group" aria-label="Canvas size">
+                        {CANVAS_SIZES.map((sz) => (
+                          <button
+                            key={sz.id}
+                            type="button"
+                            className="ri-idea"
+                            aria-pressed={canvasSize === sz.id}
+                            title={sz.id === 'fit' ? (photoAspect && !isSolidBg ? 'Match the photo' : 'Fill the window') : undefined}
+                            onClick={() => changeCanvasSize(sz.id)}
+                          >
+                            {sz.label}
+                          </button>
+                        ))}
+                      </div>
+                      {canvasSize === 'custom' && (
+                        <div className="wet-size-custom">
+                          <label>
+                            <span>W</span>
+                            <input
+                              type="number"
+                              min={100}
+                              max={8000}
+                              value={customSize.w}
+                              aria-label="Canvas width in pixels"
+                              onChange={(e) => changeCanvasSize('custom', { ...customSize, w: Math.max(1, Number(e.target.value) || 1) })}
+                            />
+                          </label>
+                          <span aria-hidden="true">×</span>
+                          <label>
+                            <span>H</span>
+                            <input
+                              type="number"
+                              min={100}
+                              max={8000}
+                              value={customSize.h}
+                              aria-label="Canvas height in pixels"
+                              onChange={(e) => changeCanvasSize('custom', { ...customSize, h: Math.max(1, Number(e.target.value) || 1) })}
+                            />
+                          </label>
+                          <span>px</span>
+                        </div>
+                      )}
                       <div className="ri-ideas" style={{ marginTop: 4 }} role="group" aria-label="Paper ruling">
                         {RULINGS.map((r) => (
                           <button
@@ -2232,8 +3269,9 @@ export function WetInkStudio({
                             aria-pressed={ruling === r.id}
                             onClick={() => {
                               setRuling(r.id)
-                              unfreezeForRedraw(false)
-                              controllerRef.current?.setParams({ ruling: r.id }, { redraw: true })
+                              refreshInkInPlace(() => {
+                                controllerRef.current?.setParams({ ruling: r.id }, { redraw: true })
+                              })
                             }}
                           >
                             {r.label}
@@ -2249,8 +3287,9 @@ export function WetInkStudio({
                             value={qualityLevel}
                             onChange={(next) => {
                               setQualityLevel(next)
-                              unfreezeForRedraw(false)
-                              controllerRef.current?.setQuality(next, true)
+                              refreshInkInPlace(() => {
+                                controllerRef.current?.setQuality(next, true)
+                              })
                             }}
                             options={WET_QUALITY_OPTIONS.map((q) => ({ value: q.id, label: q.label }))}
                           />
@@ -2288,7 +3327,7 @@ export function WetInkStudio({
                             setBgMode('transparent')
                           }}
                         >
-                          <span>Transparent (checkerboard)</span>
+                          <span>Transparent</span>
                         </button>
                         <button
                           type="button"
@@ -2296,7 +3335,7 @@ export function WetInkStudio({
                           aria-pressed={bgMode === 'photo'}
                           onClick={() => bgFileRef.current?.click()}
                         >
-                          <span>{bgPhoto ? 'Replace background photo…' : 'Upload photo background…'}</span>
+                          <span>{bgPhoto ? 'Replace photo' : 'Upload photo'}</span>
                         </button>
                         {bgPhoto && (
                           <button
@@ -2307,7 +3346,7 @@ export function WetInkStudio({
                               setBgMode('paper')
                             }}
                           >
-                            <span>Remove uploaded photo</span>
+                            <span>Remove photo</span>
                           </button>
                         )}
                       </div>
@@ -2315,22 +3354,25 @@ export function WetInkStudio({
                   </Popover>
                 )}
 
-                <div className="ed-speed-group" role="group" aria-label="Writing speed">
-                  <span className="ed-speed-label">Speed</span>
-                  <ChipTrack
-                    variant="segment"
-                    className="ed-speed-track"
-                    label="Writing speed"
-                    value={speedId}
-                    onChange={(next) => {
-                      setSpeedId(next)
-                      controllerRef.current?.setParams({ speed: Number(next) })
-                    }}
-                    options={SPEED_OPTIONS}
-                  />
+                <div className="ed-settings-end">
+                  <div className="ed-speed-group" role="group" aria-label="Writing speed">
+                    <span className="ed-speed-label">Speed</span>
+                    <ChipTrack
+                      variant="segment"
+                      className="ed-speed-track"
+                      label="Writing speed"
+                      value={speedId}
+                      onChange={(next) => {
+                        setSpeedId(next)
+                        controllerRef.current?.setParams({ speed: speedMultiplier(next) })
+                      }}
+                      options={SPEED_OPTIONS}
+                    />
+                  </div>
                 </div>
               </div>
 
+              <div className="tool-stage-layout">
               <div
                 className="tool-ed-stage"
                 onClick={() => {
@@ -2338,43 +3380,48 @@ export function WetInkStudio({
                   setEditingTextId(null)
                 }}
               >
-                <div ref={stageScrollRef} className="tool-stage-scroll">
+                <div
+                  ref={stageScrollRef}
+                  className="tool-stage-scroll"
+                  data-panning={isPanning || undefined}
+                  onPointerDown={handleStagePointerDown}
+                  onPointerMove={handleStagePointerMove}
+                  onPointerUp={finishStagePan}
+                  onPointerCancel={finishStagePan}
+                  onMouseDown={(e) => {
+                    if (e.button === 1) e.preventDefault()
+                  }}
+                  onClickCapture={(e) => {
+                    if (justPannedRef.current) {
+                      justPannedRef.current = false
+                      e.stopPropagation()
+                      e.preventDefault()
+                    }
+                  }}
+                >
                   <div
                     ref={frameRef}
-                    className={`wet-canvas-frame${!freehandOn ? ' is-type-mode' : ''}${hasInk ? ' has-ink' : ''}${bgMode === 'transparent' ? ' bg-checker' : ''}`}
-                    style={
-                      zoom === 1
-                        ? undefined
-                        : {
-                            width: `${Math.round(zoom * 100)}%`,
-                            height: `${Math.round(zoom * 100)}%`,
-                            maxWidth: 'none',
-                            maxHeight: 'none',
-                            flexShrink: 0,
-                          }
-                    }
+                    className={`wet-canvas-frame${!freehandOn ? ' is-type-mode' : ''}${hasInk ? ' has-ink' : ''}${bgMode === 'transparent' ? ' bg-checker' : ''}${bgMode === 'photo' && bgPhoto ? ' has-bg-photo' : ''}${frameAspect ? ' is-sized' : ''}`}
+                    style={(() => {
+                      const pct = `${Math.round(zoom * 100)}%`
+                      const unclamped = zoom === 1 ? {} : { maxWidth: 'none', maxHeight: 'none', flexShrink: 0 }
+                      if (frameAspect) {
+                        const el = stageScrollRef.current
+                        const boxAspect = el && el.clientHeight > 0 ? el.clientWidth / el.clientHeight : 1.25
+                        const wide = frameAspect >= boxAspect
+                        return {
+                          aspectRatio: `${frameAspect}`,
+                          width: wide ? pct : 'auto',
+                          height: wide ? 'auto' : pct,
+                          ...unclamped,
+                        }
+                      }
+                      return zoom === 1 ? undefined : { width: pct, height: pct, ...unclamped }
+                    })()}
                     onClick={(e) => {
                       e.stopPropagation()
                       if (freehandOn) return
-                      const baseBox = frozenInk?.boxPct ?? textBoxPct
-                      if (!baseBox) {
-                        setSelectedId(null)
-                        return
-                      }
-                      const rect = frameRef.current?.getBoundingClientRect()
-                      if (!rect) return
-                      const xPct = ((e.clientX - rect.left) / Math.max(1, rect.width)) * 100
-                      const yPct = ((e.clientY - rect.top) / Math.max(1, rect.height)) * 100
-                      const cx = baseBox.left + baseBox.width / 2 + inkTransform.dxPct
-                      const cy = baseBox.top + baseBox.height / 2 + inkTransform.dyPct
-                      const hw = (baseBox.width * inkTransform.scale) / 2
-                      const hh = (baseBox.height * inkTransform.scale) / 2
-                      const inBox =
-                        xPct >= cx - hw - 5 &&
-                        xPct <= cx + hw + 5 &&
-                        yPct >= cy - hh - 6 &&
-                        yPct <= cy + hh + 6
-                      if (inBox) {
+                      if (inkHitAt(e.clientX, e.clientY)) {
                         ensureInkFrozen()
                         setSelectedId('ink')
                       } else {
@@ -2388,16 +3435,62 @@ export function WetInkStudio({
                         requestAnimationFrame(() => textareaRef.current?.focus())
                       }
                     }}
+                    onDragOver={(e) => {
+                      if (e.dataTransfer.types.includes(TEXT_DRAG_MIME)) {
+                        e.preventDefault()
+                        e.dataTransfer.dropEffect = 'copy'
+                      }
+                    }}
+                    onDrop={(e) => {
+                      if (!e.dataTransfer.types.includes(TEXT_DRAG_MIME) || !frameRef.current) return
+                      e.preventDefault()
+                      const rect = frameRef.current.getBoundingClientRect()
+                      const xPct = ((e.clientX - rect.left) / Math.max(1, rect.width)) * 100
+                      const yPct = ((e.clientY - rect.top) / Math.max(1, rect.height)) * 100
+                      handleAddTextLayer({ xPct, yPct })
+                    }}
                     onContextMenu={(e) => {
                       e.preventDefault()
                       e.stopPropagation()
-                      if (!freehandOn && (frozenInk || textBoxPct)) {
-                        ensureInkFrozen()
-                        setSelectedId((prev) => prev ?? 'ink')
+                      const rect = frameRef.current?.getBoundingClientRect()
+                      const xPct = rect ? ((e.clientX - rect.left) / Math.max(1, rect.width)) * 100 : 50
+                      const yPct = rect ? ((e.clientY - rect.top) / Math.max(1, rect.height)) * 100 : 50
+                      let targetId: 'ink' | string | null = null
+                      for (let k = images.length - 1; k >= 0; k--) {
+                        const im = images[k]
+                        if (im.hidden) continue
+                        const approxH =
+                          im.widthPct *
+                          (im.naturalHeight / Math.max(1, im.naturalWidth)) *
+                          (pageRef.current.width / Math.max(1, pageRef.current.height))
+                        if (
+                          Math.abs(xPct - im.xPct) <= im.widthPct / 2 + 2 &&
+                          Math.abs(yPct - im.yPct) <= approxH / 2 + 3
+                        ) {
+                          targetId = im.id
+                          break
+                        }
                       }
+                      if (!targetId && !freehandOn && (frozenInk || textBoxPct)) {
+                        const baseBox = frozenInk?.boxPct ?? textBoxPct
+                        if (baseBox) {
+                          const cx = baseBox.left + baseBox.width / 2 + inkTransform.dxPct
+                          const cy = baseBox.top + baseBox.height / 2 + inkTransform.dyPct
+                          const hw = (baseBox.width * inkTransform.scale) / 2
+                          const hh = (baseBox.height * inkTransform.scale) / 2
+                          if (xPct >= cx - hw - 4 && xPct <= cx + hw + 4 && yPct >= cy - hh - 4 && yPct <= cy + hh + 4) {
+                            ensureInkFrozen()
+                            targetId = 'ink'
+                          }
+                        }
+                      }
+                      if (targetId) setSelectedId(targetId)
                       setCtxMenu({
                         x: Math.min(e.clientX, window.innerWidth - 220),
                         y: Math.min(e.clientY, window.innerHeight - 280),
+                        xPct,
+                        yPct,
+                        targetId,
                       })
                     }}
                   >
@@ -2414,55 +3507,73 @@ export function WetInkStudio({
                       <img className="wet-bg-layer" src={paperBgUrl} alt="" aria-hidden="true" />
                     )}
 
-                    <canvas
-                      ref={webglRef}
-                      className="wet-canvas"
-                      style={{
-                        display: backend === 'webgl' ? 'block' : 'none',
-                        opacity: frozenInk || inkHidden || bgMode !== 'paper' ? 0 : 1,
-                        pointerEvents: freehandOn && !frozenInk && !inkHidden && bgMode === 'paper' ? 'auto' : 'none',
-                      }}
-                      aria-label="Wet ink simulation canvas"
-                    />
-                    <canvas
-                      ref={svgCanvasRef}
-                      className="wet-canvas"
-                      style={{
-                        display: backend === 'svg' ? 'block' : 'none',
-                        opacity: frozenInk || inkHidden || bgMode !== 'paper' ? 0 : 1,
-                        pointerEvents: freehandOn && !frozenInk && !inkHidden && bgMode === 'paper' ? 'auto' : 'none',
-                      }}
-                      aria-label="Wet ink preview canvas"
-                    />
+                    {(() => {
+                      const hasLiveTransform =
+                        Math.abs(inkTransform.dxPct) > 0.01 ||
+                        Math.abs(inkTransform.dyPct) > 0.01 ||
+                        Math.abs(inkTransform.scale - 1) > 0.005 ||
+                        Math.abs(inkTransform.rotation) > 0.1
+                      const liveDx =
+                        pendingAnchorRef.current && textBoxPct
+                          ? pendingAnchorRef.current.cx - (textBoxPct.left + textBoxPct.width / 2)
+                          : inkTransform.dxPct
+                      const liveDy =
+                        pendingAnchorRef.current && textBoxPct
+                          ? pendingAnchorRef.current.cy - (textBoxPct.top + textBoxPct.height / 2)
+                          : inkTransform.dyPct
+                      const liveTransform =
+                        hasLiveTransform || Math.abs(liveDx) > 0.01 || Math.abs(liveDy) > 0.01
+                          ? `translate(${liveDx}%, ${liveDy}%) scale(${inkTransform.scale}) rotate(${inkTransform.rotation}deg)`
+                          : undefined
+                      return (
+                        <>
+                          <canvas
+                            ref={webglRef}
+                            className="wet-canvas"
+                            style={{
+                              display: backend === 'webgl' ? 'block' : 'none',
+                              opacity: frozenInk || inkHidden ? 0 : inkTransform.opacity,
+                              transform: liveTransform,
+                              transformOrigin: 'center center',
+                              pointerEvents: freehandOn && !frozenInk && !inkHidden && bgMode === 'paper' ? 'auto' : 'none',
+                            }}
+                            aria-label="Wet ink simulation canvas"
+                          />
+                          <canvas
+                            ref={svgCanvasRef}
+                            className="wet-canvas"
+                            style={{
+                              display: backend === 'svg' ? 'block' : 'none',
+                              opacity: frozenInk || inkHidden ? 0 : inkTransform.opacity,
+                              transform: liveTransform,
+                              transformOrigin: 'center center',
+                              pointerEvents: freehandOn && !frozenInk && !inkHidden && bgMode === 'paper' ? 'auto' : 'none',
+                            }}
+                            aria-label="Wet ink preview canvas"
+                          />
+                        </>
+                      )
+                    })()}
 
                     {images
                       .filter((im) => !im.hidden && im.zOrder === 'behind')
                       .map((im) => (
-                        <img
+                        <CroppedOverlayImage
                           key={im.id}
-                          className="wet-img-layer is-behind"
-                          src={im.src}
-                          alt={im.name}
-                          draggable={false}
-                          style={{
-                            left: `${im.xPct}%`,
-                            top: `${im.yPct}%`,
-                            width: `${im.widthPct}%`,
-                            transform: `translate(-50%, -50%) rotate(${im.rotation}deg)`,
-                            opacity: editingTextId === im.id ? 0 : im.opacity,
-                            cursor: freehandOn ? undefined : 'grab',
-                            pointerEvents: freehandOn ? 'none' : 'auto',
-                          }}
+                          item={im}
+                          isCropping={!freehandOn && selectedId === im.id && croppingId === im.id}
+                          isEditingText={editingTextId === im.id}
+                          disabled={freehandOn}
                           onClick={(e) => {
                             e.stopPropagation()
                             if (!freehandOn) setSelectedId(im.id)
                           }}
                           onDoubleClick={(e) => {
                             e.stopPropagation()
-                            if (!freehandOn && im.kind === 'text') {
-                              setSelectedId(im.id)
-                              setEditingTextId(im.id)
-                            }
+                            if (freehandOn) return
+                            setSelectedId(im.id)
+                            if (im.kind === 'text') setEditingTextId(im.id)
+                            else setCroppingId(im.id)
                           }}
                         />
                       ))}
@@ -2527,31 +3638,22 @@ export function WetInkStudio({
                     {images
                       .filter((im) => !im.hidden && im.zOrder === 'front')
                       .map((im) => (
-                        <img
+                        <CroppedOverlayImage
                           key={im.id}
-                          className="wet-img-layer is-front"
-                          src={im.src}
-                          alt={im.name}
-                          draggable={false}
-                          style={{
-                            left: `${im.xPct}%`,
-                            top: `${im.yPct}%`,
-                            width: `${im.widthPct}%`,
-                            transform: `translate(-50%, -50%) rotate(${im.rotation}deg)`,
-                            opacity: editingTextId === im.id ? 0 : im.opacity,
-                            cursor: freehandOn ? undefined : 'grab',
-                            pointerEvents: freehandOn ? 'none' : 'auto',
-                          }}
+                          item={im}
+                          isCropping={!freehandOn && selectedId === im.id && croppingId === im.id}
+                          isEditingText={editingTextId === im.id}
+                          disabled={freehandOn}
                           onClick={(e) => {
                             e.stopPropagation()
                             if (!freehandOn) setSelectedId(im.id)
                           }}
                           onDoubleClick={(e) => {
                             e.stopPropagation()
-                            if (!freehandOn && im.kind === 'text') {
-                              setSelectedId(im.id)
-                              setEditingTextId(im.id)
-                            }
+                            if (freehandOn) return
+                            setSelectedId(im.id)
+                            if (im.kind === 'text') setEditingTextId(im.id)
+                            else setCroppingId(im.id)
                           }}
                         />
                       ))}
@@ -2658,9 +3760,16 @@ export function WetInkStudio({
                               onContextMenu={(e) => {
                                 e.preventDefault()
                                 e.stopPropagation()
+                                const rect = frameRef.current?.getBoundingClientRect()
+                                const xPct = rect ? ((e.clientX - rect.left) / Math.max(1, rect.width)) * 100 : 50
+                                const yPct = rect ? ((e.clientY - rect.top) / Math.max(1, rect.height)) * 100 : 50
+                                setSelectedId('ink')
                                 setCtxMenu({
                                   x: Math.min(e.clientX, window.innerWidth - 220),
                                   y: Math.min(e.clientY, window.innerHeight - 280),
+                                  xPct,
+                                  yPct,
+                                  targetId: 'ink',
                                 })
                               }}
                             >
@@ -2693,7 +3802,7 @@ export function WetInkStudio({
                             <div
                               className="canva-float-bar"
                               style={{
-                                left: `${Math.max(18, Math.min(82, cxPct))}%`,
+                                left: `${Math.max(24, Math.min(76, cxPct))}%`,
                                 top: `${barTopPct}%`,
                                 transform: placeAbove ? 'translate(-50%, -100%)' : 'translate(-50%, 0)',
                               }}
@@ -2724,8 +3833,9 @@ export function WetInkStudio({
                               >
                                 Center
                               </button>
+                              <span className="selection-sep" aria-hidden="true" />
                               <label className="canva-float-btn" title="Ink opacity">
-                                <span>{Math.round(inkTransform.opacity * 100)}%</span>
+                                <span className="canva-float-label">Opacity</span>
                                 <input
                                   type="range"
                                   min={0.2}
@@ -2733,7 +3843,8 @@ export function WetInkStudio({
                                   step={0.05}
                                   value={inkTransform.opacity}
                                   aria-label="Ink opacity"
-                                  style={{ width: 46, accentColor: 'var(--accent)', cursor: 'pointer' }}
+                                  className="float-range"
+                                  style={{ '--fill': `${((inkTransform.opacity - 0.2) / 0.8) * 100}%` } as React.CSSProperties}
                                   onPointerDown={() => {
                                     sliderSnapRef.current = captureCanvasSnapshot()
                                   }}
@@ -2746,8 +3857,11 @@ export function WetInkStudio({
                                     setInkTransform((t) => ({ ...t, opacity: Number(e.target.value) }))
                                   }}
                                 />
+                                <span className="canva-float-value">{Math.round(inkTransform.opacity * 100)}%</span>
                               </label>
                               {isDirty && (
+                                <>
+                                <span className="selection-sep" aria-hidden="true" />
                                 <button
                                   type="button"
                                   className="canva-float-btn"
@@ -2758,6 +3872,7 @@ export function WetInkStudio({
                                 >
                                   Reset
                                 </button>
+                                </>
                               )}
                             </div>
                           </>
@@ -2771,7 +3886,12 @@ export function WetInkStudio({
                         const imgItem = images.find((im) => im.id === selectedId)
                         if (!imgItem) return null
 
-                        const startImgDrag = (ev: React.PointerEvent, mode: 'move' | 'resize' | 'rotate') => {
+                        const croppingImg = imgItem.kind !== 'text' && croppingId === imgItem.id
+
+                        const startImgDrag = (
+                          ev: React.PointerEvent,
+                          mode: 'move' | 'resize' | 'rotate' | 'crop-pan' | 'crop-n' | 'crop-s' | 'crop-e' | 'crop-w'
+                        ) => {
                           if (ev.button !== 0 || !frameRef.current) return
                           ev.preventDefault()
                           ev.stopPropagation()
@@ -2780,7 +3900,7 @@ export function WetInkStudio({
                           let moved = false
                           const startClientX = ev.clientX
                           const startClientY = ev.clientY
-                          const startItem = { ...imgItem }
+                          const startItem = { ...imgItem, crop: imgItem.crop ? { ...imgItem.crop } : undefined }
                           const centerPxX = rect.left + (startItem.xPct / 100) * rect.width
                           const centerPxY = rect.top + (startItem.yPct / 100) * rect.height
                           const startDist = Math.hypot(startClientX - centerPxX, startClientY - centerPxY)
@@ -2804,12 +3924,24 @@ export function WetInkStudio({
                               setImages((prev) =>
                                 prev.map((x) => (x.id === imgItem.id ? { ...x, widthPct: nextW } : x))
                               )
-                            } else {
+                            } else if (mode === 'rotate') {
                               const rawDeg = (Math.atan2(m.clientY - centerPxY, m.clientX - centerPxX) * 180) / Math.PI - 90
                               const angle = snapAngle(rawDeg)
                               setRotatingDeg(angle)
                               setImages((prev) =>
                                 prev.map((x) => (x.id === imgItem.id ? { ...x, rotation: angle } : x))
+                              )
+                            } else {
+                              const patch = computeCroppedItemDrag({
+                                mode,
+                                dxPx: m.clientX - startClientX,
+                                dyPx: m.clientY - startClientY,
+                                rectWidth: rect.width,
+                                rectHeight: rect.height,
+                                item: startItem,
+                              })
+                              setImages((prev) =>
+                                prev.map((x) => (x.id === imgItem.id ? { ...x, ...patch } : x))
                               )
                             }
                           }
@@ -2824,9 +3956,13 @@ export function WetInkStudio({
                           window.addEventListener('pointerup', onUp)
                         }
 
+                        const croppedAR =
+                          imgItem.kind === 'text'
+                            ? imgItem.naturalWidth / Math.max(1, imgItem.naturalHeight)
+                            : getCroppedAspect(imgItem.naturalWidth, imgItem.naturalHeight, imgItem.crop)
                         const approxHPct =
                           imgItem.widthPct *
-                          (imgItem.naturalHeight / Math.max(1, imgItem.naturalWidth)) *
+                          (1 / croppedAR) *
                           (pageRef.current.width / Math.max(1, pageRef.current.height))
                         const placeAbove = imgItem.yPct - approxHPct / 2 > 14
                         const barTopPct = placeAbove
@@ -2841,73 +3977,57 @@ export function WetInkStudio({
                                 left: `${imgItem.xPct}%`,
                                 top: `${imgItem.yPct}%`,
                                 width: `${imgItem.widthPct}%`,
-                                aspectRatio: `${imgItem.naturalWidth} / ${imgItem.naturalHeight}`,
+                                aspectRatio: `${croppedAR}`,
                                 transform: `translate(-50%, -50%) rotate(${imgItem.rotation}deg)`,
+                                cursor: croppingImg ? 'move' : undefined,
                               }}
                               onClick={(e) => e.stopPropagation()}
                               onDoubleClick={(e) => {
                                 e.stopPropagation()
                                 if (imgItem.kind === 'text') setEditingTextId(imgItem.id)
+                                else setCroppingId(imgItem.id)
+                              }}
+                              onContextMenu={(e) => {
+                                e.preventDefault()
+                                e.stopPropagation()
+                                const rect = frameRef.current?.getBoundingClientRect()
+                                const xPct = rect ? ((e.clientX - rect.left) / Math.max(1, rect.width)) * 100 : imgItem.xPct
+                                const yPct = rect ? ((e.clientY - rect.top) / Math.max(1, rect.height)) * 100 : imgItem.yPct
+                                setSelectedId(imgItem.id)
+                                setCtxMenu({
+                                  x: Math.min(e.clientX, window.innerWidth - 220),
+                                  y: Math.min(e.clientY, window.innerHeight - 280),
+                                  xPct,
+                                  yPct,
+                                  targetId: imgItem.id,
+                                })
                               }}
                               onPointerDown={(e) => {
-                                if (imgItem.kind === 'text' && editingTextId === imgItem.id) return
-                                startImgDrag(e, 'move')
+                                startImgDrag(e, croppingImg ? 'crop-pan' : 'move')
                               }}
                             >
-                              {imgItem.kind === 'text' && editingTextId === imgItem.id && imgItem.textData && (
-                                <textarea
-                                  ref={inlineTextRef}
-                                  className="canva-text-inline-input"
-                                  aria-label="Edit floating text"
-                                  value={imgItem.textData.text}
-                                  style={{
-                                    color: imgItem.textData.color,
-                                    fontFamily:
-                                      (TEXT_FONT_OPTIONS.find((f) => f.id === imgItem.textData?.font) ??
-                                        TEXT_FONT_OPTIONS[0]).family,
-                                    fontSize: `${Math.max(15, Math.min(26, Math.round(imgItem.widthPct * 0.72)))}px`,
-                                    fontWeight: imgItem.textData.font === 'hand' ? 700 : imgItem.textData.font === 'sans' ? 600 : 500,
-                                  }}
-                                  onClick={(e) => e.stopPropagation()}
-                                  onPointerDown={(e) => e.stopPropagation()}
-                                  onFocus={() => {
-                                    sliderSnapRef.current = captureCanvasSnapshot()
-                                  }}
-                                  onChange={(e) => {
-                                    if (sliderSnapRef.current) {
-                                      pushHistory(sliderSnapRef.current)
-                                      sliderSnapRef.current = null
-                                    }
-                                    updateTextLayer(imgItem.id, { text: e.target.value })
-                                  }}
-                                  onKeyDown={(e) => {
-                                    if (e.key === 'Escape' || ((e.ctrlKey || e.metaKey) && e.key === 'Enter')) {
-                                      e.preventDefault()
-                                      e.stopPropagation()
-                                      if (!imgItem.textData?.text.trim()) {
-                                        updateTextLayer(imgItem.id, { text: 'Text' })
-                                      }
-                                      setEditingTextId(null)
-                                    }
-                                  }}
-                                  onBlur={() => {
-                                    if (!imgItem.textData?.text.trim()) {
-                                      updateTextLayer(imgItem.id, { text: 'Text' })
-                                    }
-                                    setEditingTextId(null)
-                                  }}
-                                />
-                              )}
+                              {croppingImg && <div className="canva-crop-grid" aria-hidden="true" />}
                               {(['nw', 'ne', 'sw', 'se'] as const).map((corner) => (
                                 <button
                                   key={corner}
                                   type="button"
                                   className="wet-select-handle"
                                   data-corner={corner}
-                                  aria-label="Resize image"
+                                  aria-label="Resize"
                                   onPointerDown={(e) => startImgDrag(e, 'resize')}
                                 />
                               ))}
+                              {imgItem.kind !== 'text' &&
+                                (['n', 's', 'e', 'w'] as const).map((edge) => (
+                                  <button
+                                    key={edge}
+                                    type="button"
+                                    className="canva-edge-handle"
+                                    data-edge={edge}
+                                    aria-label={`Crop ${edge === 'n' ? 'top' : edge === 's' ? 'bottom' : edge === 'e' ? 'right' : 'left'}`}
+                                    onPointerDown={(e) => startImgDrag(e, `crop-${edge}`)}
+                                  />
+                                ))}
                               <div className="canva-rotate-stem" aria-hidden="true" />
                               <button
                                 type="button"
@@ -2927,7 +4047,7 @@ export function WetInkStudio({
                             <div
                               className="canva-float-bar"
                               style={{
-                                left: `${Math.max(32, Math.min(68, imgItem.xPct))}%`,
+                                left: `${Math.max(28, Math.min(72, imgItem.xPct))}%`,
                                 top: `${barTopPct}%`,
                                 transform: placeAbove ? 'translate(-50%, -100%)' : 'translate(-50%, 0)',
                               }}
@@ -2944,18 +4064,42 @@ export function WetInkStudio({
                                   >
                                     Edit
                                   </button>
+                                  {(imgItem.textData.renderMode ?? 'wet-ink') !== 'font' && (
+                                    <button
+                                      type="button"
+                                      className="canva-float-btn"
+                                      title="Fresh handwritten take"
+                                      onClick={() =>
+                                        updateTextLayer(
+                                          imgItem.id,
+                                          { seed: Math.floor(Math.random() * 10000) },
+                                          true
+                                        )
+                                      }
+                                    >
+                                      Rewrite
+                                    </button>
+                                  )}
                                   <button
                                     type="button"
                                     className="canva-float-btn"
-                                    title="Switch text font"
+                                    title="Switch style: Wet Ink, Serif, or Clean"
                                     onClick={() => {
-                                      const idx = TEXT_FONT_OPTIONS.findIndex((f) => f.id === imgItem.textData?.font)
-                                      const nextFont = TEXT_FONT_OPTIONS[(idx + 1) % TEXT_FONT_OPTIONS.length].id
-                                      updateTextLayer(imgItem.id, { font: nextFont }, true)
+                                      const curMode = imgItem.textData?.renderMode ?? 'wet-ink'
+                                      if (curMode !== 'font') {
+                                        updateTextLayer(imgItem.id, { renderMode: 'font', font: 'serif' }, true)
+                                      } else if (imgItem.textData?.font === 'serif') {
+                                        updateTextLayer(imgItem.id, { renderMode: 'font', font: 'sans' }, true)
+                                      } else {
+                                        updateTextLayer(imgItem.id, { renderMode: 'wet-ink', font: 'hand' }, true)
+                                      }
                                     }}
                                   >
-                                    {(TEXT_FONT_OPTIONS.find((f) => f.id === imgItem.textData?.font) ??
-                                      TEXT_FONT_OPTIONS[0]).label}
+                                    {(imgItem.textData.renderMode ?? 'wet-ink') !== 'font'
+                                      ? 'Wet Ink'
+                                      : imgItem.textData.font === 'serif'
+                                        ? 'Serif'
+                                        : 'Clean'}
                                   </button>
                                   <label className="canva-float-btn" title="Text color">
                                     <span
@@ -2975,27 +4119,71 @@ export function WetInkStudio({
                                             pushHistory(sliderSnapRef.current)
                                             sliderSnapRef.current = null
                                           }
-                                          updateTextLayer(imgItem.id, { color: e.target.value }, !rec)
+                                          updateTextLayer(
+                                            imgItem.id,
+                                            { color: e.target.value, specialInkId: null },
+                                            !rec
+                                          )
                                         }}
                                       />
                                     </span>
                                   </label>
                                 </>
+                              ) : croppingImg ? (
+                                <>
+                                  <button
+                                    type="button"
+                                    className="canva-float-btn"
+                                    style={{ fontWeight: 600 }}
+                                    onClick={() => setCroppingId(null)}
+                                  >
+                                    Done
+                                  </button>
+                                  {hasImageCrop(imgItem.crop) && (
+                                    <button
+                                      type="button"
+                                      className="canva-float-btn"
+                                      onClick={() => {
+                                        pushHistory()
+                                        setImages((prev) =>
+                                          prev.map((x) => (x.id === imgItem.id ? { ...x, crop: undefined } : x))
+                                        )
+                                      }}
+                                    >
+                                      Reset crop
+                                    </button>
+                                  )}
+                                </>
                               ) : (
-                                <button
-                                  type="button"
-                                  className="canva-float-btn"
-                                  onClick={() => {
-                                    ensureInkFrozen()
-                                    pushHistory()
-                                    setBgPhoto({ src: imgItem.src, name: imgItem.name })
-                                    setBgMode('photo')
-                                    setImages((prev) => prev.filter((x) => x.id !== imgItem.id))
-                                    setSelectedId(null)
-                                  }}
-                                >
-                                  Make background
-                                </button>
+                                <>
+                                  <button
+                                    type="button"
+                                    className="canva-float-btn"
+                                    onClick={() => setCroppingId(imgItem.id)}
+                                  >
+                                    Crop
+                                  </button>
+                                  <button
+                                    type="button"
+                                    className="canva-float-btn"
+                                    onClick={() => {
+                                      ensureInkFrozen()
+                                      pushHistory()
+                                      const c = normalizeImageCrop(imgItem.crop)
+                                      setBgPhoto({
+                                        src: imgItem.src,
+                                        name: imgItem.name,
+                                        width: Math.max(1, Math.round(imgItem.naturalWidth * (1 - c.left - c.right))),
+                                        height: Math.max(1, Math.round(imgItem.naturalHeight * (1 - c.top - c.bottom))),
+                                      })
+                                      setBgMode('photo')
+                                      setImages((prev) => prev.filter((x) => x.id !== imgItem.id))
+                                      setSelectedId(null)
+                                    }}
+                                  >
+                                    Make background
+                                  </button>
+                                </>
                               )}
                               <button
                                 type="button"
@@ -3013,8 +4201,9 @@ export function WetInkStudio({
                               >
                                 {imgItem.zOrder === 'front' ? 'Send behind ink' : 'Bring in front'}
                               </button>
+                              <span className="selection-sep" aria-hidden="true" />
                               <label className="canva-float-btn" title="Image opacity">
-                                <span>{Math.round(imgItem.opacity * 100)}%</span>
+                                <span className="canva-float-label">Opacity</span>
                                 <input
                                   type="range"
                                   min={0.15}
@@ -3022,7 +4211,8 @@ export function WetInkStudio({
                                   step={0.05}
                                   value={imgItem.opacity}
                                   aria-label="Image opacity"
-                                  style={{ width: 46, accentColor: 'var(--accent)', cursor: 'pointer' }}
+                                  className="float-range"
+                                  style={{ '--fill': `${((imgItem.opacity - 0.15) / 0.85) * 100}%` } as React.CSSProperties}
                                   onPointerDown={() => {
                                     sliderSnapRef.current = captureCanvasSnapshot()
                                   }}
@@ -3037,7 +4227,9 @@ export function WetInkStudio({
                                     )
                                   }}
                                 />
+                                <span className="canva-float-value">{Math.round(imgItem.opacity * 100)}%</span>
                               </label>
+                              <span className="selection-sep" aria-hidden="true" />
                               <button
                                 type="button"
                                 className="canva-float-btn"
@@ -3048,6 +4240,7 @@ export function WetInkStudio({
                               <button
                                 type="button"
                                 className="canva-float-btn is-danger"
+                                title="Delete"
                                 aria-label="Delete image"
                                 onClick={() => {
                                   pushHistory()
@@ -3104,6 +4297,11 @@ export function WetInkStudio({
                     pushHistory()
                     setImages((prev) => moveImageInkLayer(prev, id, 'down'))
                   }}
+                  onReorder={(fromId, toIndex) => {
+                    if (fromId === 'ink' || hasInk) ensureInkFrozen()
+                    pushHistory()
+                    setImages((prev) => reorderImageInkLayers(prev, hasInk, fromId, toIndex))
+                  }}
                   onToggleHide={(id) => {
                     pushHistory()
                     if (id === 'ink') {
@@ -3130,140 +4328,240 @@ export function WetInkStudio({
 
                 <SheetZoom zoom={zoom} onChange={setZoom} />
 
-                {ctxMenu && (
-                  <div
-                    className="sheet-ctx-menu"
-                    style={{ left: ctxMenu.x, top: ctxMenu.y }}
-                    onMouseDown={(e) => e.stopPropagation()}
-                    onClick={(e) => e.stopPropagation()}
-                    role="menu"
-                  >
-                    <button
-                      type="button"
-                      className="sheet-ctx-item"
-                      role="menuitem"
-                      onClick={() => {
-                        setCtxMenu(null)
-                        setTab('text')
-                        requestAnimationFrame(() => textareaRef.current?.focus())
-                      }}
+                {ctxMenu && (() => {
+                  const targetItem =
+                    ctxMenu.targetId && ctxMenu.targetId !== 'ink'
+                      ? images.find((im) => im.id === ctxMenu.targetId) ?? null
+                      : null
+                  const hasTarget = ctxMenu.targetId === 'ink' || Boolean(targetItem)
+                  return (
+                    <div
+                      className="sheet-ctx-menu"
+                      style={{ left: ctxMenu.x, top: ctxMenu.y }}
+                      onMouseDown={(e) => e.stopPropagation()}
+                      onClick={(e) => e.stopPropagation()}
+                      role="menu"
                     >
-                      <span>Edit text</span>
-                    </button>
-                    <button
-                      type="button"
-                      className="sheet-ctx-item"
-                      role="menuitem"
-                      onClick={() => {
-                        const pool = HANDS.filter((h) => h.id !== hand)
-                        const pick = pool[Math.floor(Math.random() * pool.length)] ?? HANDS[0]
-                        setCtxMenu(null)
-                        setHand(pick.id)
-                        setDiceSpin((k) => k + 1)
-                        unfreezeForRedraw(false)
-                        controllerRef.current?.setParams({ letters: pick.id }, { restart: true, immediate: true })
-                      }}
-                    >
-                      <span>Randomize hand</span>
-                    </button>
-                    <button
-                      type="button"
-                      className="sheet-ctx-item"
-                      role="menuitem"
-                      onClick={() => {
-                        const next = !freehandOn
-                        setCtxMenu(null)
-                        setFreehandOn(next)
-                        if (next) {
-                          unfreezeForRedraw(true)
-                          if (bgMode !== 'paper') setBgMode('paper')
-                        }
-                        controllerRef.current?.setFreehand(next)
-                      }}
-                    >
-                      <span>{freehandOn ? 'Turn Freehand Off' : 'Turn Freehand On'}</span>
-                    </button>
-                    {freehandCount > 0 && (
-                      <button
-                        type="button"
-                        className="sheet-ctx-item"
-                        role="menuitem"
-                        onClick={() => {
-                          setCtxMenu(null)
-                          unfreezeForRedraw(false)
-                          controllerRef.current?.undoStroke()
-                        }}
-                      >
-                        <span>Undo last stroke</span>
-                        <span className="sheet-ctx-kbd">Ctrl+Z</span>
-                      </button>
-                    )}
-                    <button
-                      type="button"
-                      className="sheet-ctx-item"
-                      role="menuitem"
-                      onClick={() => {
-                        setCtxMenu(null)
-                        handleAddTextLayer()
-                      }}
-                    >
-                      <span>Add text…</span>
-                    </button>
-                    <button
-                      type="button"
-                      className="sheet-ctx-item"
-                      role="menuitem"
-                      onClick={() => {
-                        setCtxMenu(null)
-                        overlayFileRef.current?.click()
-                      }}
-                    >
-                      <span>Add image…</span>
-                    </button>
-                    <button
-                      type="button"
-                      className="sheet-ctx-item"
-                      role="menuitem"
-                      onClick={() => {
-                        setCtxMenu(null)
-                        bgFileRef.current?.click()
-                      }}
-                    >
-                      <span>Upload background photo…</span>
-                    </button>
-                    {selectedId === 'ink' &&
-                      (inkTransform.dxPct !== 0 ||
-                        inkTransform.dyPct !== 0 ||
-                        inkTransform.scale !== 1 ||
-                        inkTransform.rotation !== 0 ||
-                        inkTransform.opacity !== 1) && (
-                        <button
-                          type="button"
-                          className="sheet-ctx-item"
-                          role="menuitem"
-                          onClick={() => {
-                            setCtxMenu(null)
-                            pushHistory()
-                            setInkTransform(DEFAULT_INK_TRANSFORM)
-                          }}
-                        >
-                          <span>Center &amp; reset text</span>
-                        </button>
+                      {hasTarget ? (
+                        <>
+                          {(ctxMenu.targetId === 'ink' || targetItem?.kind === 'text') ? (
+                            <button
+                              type="button"
+                              className="sheet-ctx-item"
+                              role="menuitem"
+                              onClick={() => {
+                                setCtxMenu(null)
+                                if (ctxMenu.targetId === 'ink') {
+                                  setSelectedId('ink')
+                                  setTab('text')
+                                  requestAnimationFrame(() => textareaRef.current?.focus())
+                                } else if (targetItem) {
+                                  setSelectedId(targetItem.id)
+                                  setEditingTextId(targetItem.id)
+                                }
+                              }}
+                            >
+                              <Pencil size={14} aria-hidden="true" />
+                              <span>Edit</span>
+                            </button>
+                          ) : targetItem ? (
+                            <button
+                              type="button"
+                              className="sheet-ctx-item"
+                              role="menuitem"
+                              onClick={() => {
+                                setCtxMenu(null)
+                                setSelectedId(targetItem.id)
+                                setCroppingId(targetItem.id)
+                              }}
+                            >
+                              <Crop size={14} aria-hidden="true" />
+                              <span>Crop image</span>
+                            </button>
+                          ) : null}
+                          <button
+                            type="button"
+                            className="sheet-ctx-item"
+                            role="menuitem"
+                            onClick={() => {
+                              const id = ctxMenu.targetId
+                              setCtxMenu(null)
+                              if (id) setSelectedId(id)
+                              requestAnimationFrame(() => handleDuplicateSelected())
+                            }}
+                          >
+                            <Copy size={14} aria-hidden="true" />
+                            <span>Duplicate</span>
+                          </button>
+                          {(ctxMenu.targetId === 'ink' ||
+                            (targetItem?.kind === 'text' && (targetItem.textData?.renderMode ?? 'wet-ink') !== 'font')) && (
+                            <button
+                              type="button"
+                              className="sheet-ctx-item"
+                              role="menuitem"
+                              onClick={() => {
+                                const id = ctxMenu.targetId
+                                setCtxMenu(null)
+                                if (id === 'ink') {
+                                  refreshInkInPlace(() => {
+                                    controllerRef.current?.replay()
+                                  })
+                                } else if (targetItem) {
+                                  updateTextLayer(
+                                    targetItem.id,
+                                    { seed: Math.floor(Math.random() * 10000) },
+                                    true
+                                  )
+                                }
+                              }}
+                            >
+                              <RotateCw size={14} aria-hidden="true" />
+                              <span>Rewrite</span>
+                            </button>
+                          )}
+                          <div className="sheet-ctx-sep" role="separator" />
+                          <button
+                            type="button"
+                            className="sheet-ctx-item"
+                            role="menuitem"
+                            onClick={() => {
+                              const id = ctxMenu.targetId
+                              setCtxMenu(null)
+                              if (!id) return
+                              if (id === 'ink') ensureInkFrozen()
+                              pushHistory()
+                              setImages((prev) => moveImageInkLayer(prev, id, 'up'))
+                            }}
+                          >
+                            <ArrowUpToLine size={14} aria-hidden="true" />
+                            <span>Bring to front</span>
+                          </button>
+                          <button
+                            type="button"
+                            className="sheet-ctx-item"
+                            role="menuitem"
+                            onClick={() => {
+                              const id = ctxMenu.targetId
+                              setCtxMenu(null)
+                              if (!id) return
+                              if (id === 'ink') ensureInkFrozen()
+                              pushHistory()
+                              setImages((prev) => moveImageInkLayer(prev, id, 'down'))
+                            }}
+                          >
+                            <ArrowDownToLine size={14} aria-hidden="true" />
+                            <span>Send to back</span>
+                          </button>
+                          {targetItem && (
+                            <>
+                              <div className="sheet-ctx-sep" role="separator" />
+                              <button
+                                type="button"
+                                className="sheet-ctx-item is-danger"
+                                role="menuitem"
+                                onClick={() => {
+                                  const id = targetItem.id
+                                  setCtxMenu(null)
+                                  pushHistory()
+                                  setImages((prev) => prev.filter((im) => im.id !== id))
+                                  if (selectedId === id) setSelectedId(null)
+                                }}
+                              >
+                                <Trash2 size={14} aria-hidden="true" />
+                                <span>Delete</span>
+                                <span className="sheet-ctx-kbd">Del</span>
+                              </button>
+                            </>
+                          )}
+                        </>
+                      ) : (
+                        <>
+                          <button
+                            type="button"
+                            className="sheet-ctx-item"
+                            role="menuitem"
+                            onClick={() => {
+                              const spot = { xPct: ctxMenu.xPct, yPct: ctxMenu.yPct }
+                              setCtxMenu(null)
+                              handleAddTextLayer(spot)
+                            }}
+                          >
+                            <Type size={14} aria-hidden="true" />
+                            <span>Add text here</span>
+                          </button>
+                          <button
+                            type="button"
+                            className="sheet-ctx-item"
+                            role="menuitem"
+                            onClick={() => {
+                              setCtxMenu(null)
+                              overlayFileRef.current?.click()
+                            }}
+                          >
+                            <ImagePlus size={14} aria-hidden="true" />
+                            <span>Add image here</span>
+                          </button>
+                          <div className="sheet-ctx-sep" role="separator" />
+                          <button
+                            type="button"
+                            className="sheet-ctx-item"
+                            role="menuitem"
+                            disabled={zoom >= 2 - 0.01}
+                            onClick={() => {
+                              setZoom(clampZoom(zoom + 0.15))
+                              setCtxMenu(null)
+                            }}
+                          >
+                            <ZoomIn size={14} aria-hidden="true" />
+                            <span>Zoom in</span>
+                          </button>
+                          <button
+                            type="button"
+                            className="sheet-ctx-item"
+                            role="menuitem"
+                            disabled={zoom <= 0.6 + 0.01}
+                            onClick={() => {
+                              setZoom(clampZoom(zoom - 0.15))
+                              setCtxMenu(null)
+                            }}
+                          >
+                            <ZoomOut size={14} aria-hidden="true" />
+                            <span>Zoom out</span>
+                          </button>
+                          <button
+                            type="button"
+                            className="sheet-ctx-item"
+                            role="menuitem"
+                            disabled={Math.abs(zoom - 1) < 0.01}
+                            onClick={() => {
+                              setZoom(1)
+                              setCtxMenu(null)
+                            }}
+                          >
+                            <Maximize2 size={14} aria-hidden="true" />
+                            <span>Reset zoom (100%)</span>
+                          </button>
+                        </>
                       )}
-                    <div className="sheet-ctx-sep" />
-                    <button
-                      type="button"
-                      className="sheet-ctx-item"
-                      role="menuitem"
-                      onClick={() => {
-                        setCtxMenu(null)
-                        void handleCopyPng()
-                      }}
-                    >
-                      <span>Copy Transparent PNG</span>
-                    </button>
-                  </div>
-                )}
+                    </div>
+                  )
+                })()}
+              </div>
+
+              <StudioPageRail
+                pages={pages.map((p, k) => ({
+                  id: p.id,
+                  paperColor: activePaperColor,
+                  thumbUrl: p.thumbUrl,
+                  hasText: k === activePageIdx ? hasInk : Boolean(p.text.trim() || p.freehandStrokes.length > 0),
+                  overlayCount: k === activePageIdx ? images.length : p.images.length,
+                }))}
+                activeIndex={activePageIdx}
+                onSelect={handleSelectPage}
+                onAddPage={handleAddPage}
+                onDuplicatePage={handleDuplicatePage}
+                onDeletePage={handleDeletePage}
+              />
               </div>
             </section>
           </div>

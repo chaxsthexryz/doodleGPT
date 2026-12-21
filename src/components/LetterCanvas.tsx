@@ -7,6 +7,7 @@ import {
   ClipboardCopy,
   ClipboardPaste,
   Copy,
+  Crop,
   ImagePlus,
   Maximize2,
   Minus,
@@ -24,7 +25,17 @@ import { LINE_HEIGHT_UNITS, flatToPolyline, layoutDrawingBlock, layoutHandwritin
 import { FREEHAND_WIDTH, pushIfFar, simplifyStroke } from '../utils/freehand'
 import { PEN_FILTER_IDS, penGroupAttrs, penLook, penStrokePath, resolvePenType } from '../utils/penTypes'
 import { clampToPage, pageAt, pageTop, sheetHeight, type Pagination } from '../utils/paginate'
-import { snapAngle, type LayerRowItem } from '../utils/canvasOverlays'
+import {
+  DEFAULT_IMAGE_CROP,
+  applyCropPanDelta,
+  applyEdgeCropDelta,
+  getCroppedAspect,
+  hasImageCrop,
+  normalizeImageCrop,
+  snapAngle,
+  type ImageCrop,
+  type LayerRowItem,
+} from '../utils/canvasOverlays'
 import { LayersPopover } from './ui/LayersPopover'
 
 /** dataTransfer types accepted on page drop: AI doodles and free-placed handwritten notes. */
@@ -67,8 +78,12 @@ interface LetterCanvasProps {
   onDeleteBlock?: (id: string) => void
   onDuplicateBlock?: (id: string) => void
   onReorderBlock?: (id: string, to: 'front' | 'back' | 'up' | 'down') => void
+  onReorderLayer?: (fromId: string, toIndex: number) => void
   onToggleBlockHidden?: (id: string) => void
   onUpdateImageOpacity?: (id: string, opacity: number) => void
+  onUpdateImage?: (id: string, patch: Partial<ImageBlock>) => void
+  letterOffset?: { x: number; y: number }
+  onUpdateLetterOffset?: (offset: { x: number; y: number }) => void
   /** Click on written text: focus that paragraph in the text area. */
   onFocusParagraph?: (id: string) => void
   /** select = move doodles; pen/eraser = the Draw toggle. */
@@ -99,7 +114,31 @@ const PAGE_DRAG_TYPE = 'application/x-tackii-page'
 const prefersReducedMotion = () => window.matchMedia('(prefers-reduced-motion: reduce)').matches
 
 type DragSession =
-  | { kind: 'move'; blockId: string; startX: number; startY: number; origX: number; origY: number; width: number; height: number; pushed?: boolean }
+  | {
+      kind: 'move'
+      blockId: string
+      startX: number
+      startY: number
+      origX: number
+      origY: number
+      width: number
+      height: number
+      boxOffX?: number
+      boxOffY?: number
+      pushed?: boolean
+    }
+  | {
+      kind: 'move-main'
+      startX: number
+      startY: number
+      origX: number
+      origY: number
+      minX: number
+      minY: number
+      maxX: number
+      maxY: number
+      pushed?: boolean
+    }
   | {
       kind: 'resize'
       blockId: string
@@ -114,6 +153,31 @@ type DragSession =
       origH: number
       lockHeight?: boolean
       aspectRatio?: number
+      pushed?: boolean
+    }
+  | {
+      kind: 'crop-edge'
+      blockId: string
+      edge: 'n' | 's' | 'e' | 'w'
+      startX: number
+      startY: number
+      origX: number
+      origY: number
+      origW: number
+      origH: number
+      origCrop: ImageCrop
+      rotDeg: number
+      pushed?: boolean
+    }
+  | {
+      kind: 'crop-pan'
+      blockId: string
+      startX: number
+      startY: number
+      boxW: number
+      boxH: number
+      origCrop: ImageCrop
+      rotDeg: number
       pushed?: boolean
     }
   | { kind: 'rotate'; blockId: string; cx: number; cy: number; pushed?: boolean }
@@ -131,6 +195,46 @@ type ContextMenuState =
 
 const EMPTY: BlockLayout = { strokes: [], totalPoints: 0 }
 const EMPTY_PATHS: string[] = []
+const DEFAULT_LETTER_OFFSET = { x: 0, y: 0 }
+
+function measureTightStrokesRect(
+  strokes: StrokePolyline[],
+  pad = 6
+): { x: number; y: number; w: number; h: number } | null {
+  let minX = Infinity
+  let minY = Infinity
+  let maxX = -Infinity
+  let maxY = -Infinity
+  for (const st of strokes) {
+    for (const [px, py] of st) {
+      if (px < minX) minX = px
+      if (py < minY) minY = py
+      if (px > maxX) maxX = px
+      if (py > maxY) maxY = py
+    }
+  }
+  if (!Number.isFinite(minX)) return null
+  return {
+    x: minX - pad,
+    y: minY - pad,
+    w: Math.max(28, maxX - minX + pad * 2),
+    h: Math.max(20, maxY - minY + pad * 2),
+  }
+}
+
+function getNoteVisualBox(
+  b: HandwritingBlock,
+  layout?: BlockLayout
+): { localX: number; localY: number; w: number; h: number } {
+  const tight = layout ? measureTightStrokesRect(layout.strokes, 6) : null
+  if (tight) return { localX: tight.x, localY: tight.y, w: tight.w, h: tight.h }
+  return {
+    localX: 0,
+    localY: 0,
+    w: Math.max(120, b.width || NOTE_DEFAULT_W),
+    h: Math.max(52, layout?.height ?? NOTE_DEFAULT_H),
+  }
+}
 
 /**
  * The letter as a stack of pages in one SVG ("tall sheet", see utils/paginate). Handwriting comes
@@ -166,8 +270,12 @@ export const LetterCanvas = React.memo<LetterCanvasProps>(({
   onDeleteBlock,
   onDuplicateBlock,
   onReorderBlock,
+  onReorderLayer,
   onToggleBlockHidden,
   onUpdateImageOpacity,
+  onUpdateImage,
+  letterOffset = DEFAULT_LETTER_OFFSET,
+  onUpdateLetterOffset,
   onFocusParagraph,
   tool = 'select',
   onAddFreehandStroke,
@@ -224,7 +332,25 @@ export const LetterCanvas = React.memo<LetterCanvasProps>(({
     pageTop: 0,
   })
   const [rotatingDeg, setRotatingDeg] = useState<number | null>(null)
+  const [croppingBlockId, setCroppingBlockId] = useState<string | null>(null)
   const wasAnimatingRef = useRef(false)
+
+  useEffect(() => {
+    if (croppingBlockId && selectedBlockId !== croppingBlockId) {
+      setCroppingBlockId(null)
+    }
+  }, [selectedBlockId, croppingBlockId])
+
+  useEffect(() => {
+    if (!croppingBlockId) return
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape' || e.key === 'Enter') {
+        setCroppingBlockId(null)
+      }
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [croppingBlockId])
   const currentPageRef = useRef(0)
   const [currentPage, setCurrentPage] = useState(0)
 
@@ -617,17 +743,88 @@ export const LetterCanvas = React.memo<LetterCanvasProps>(({
       onBlockTransformStart?.()
     }
 
-    if (drag.kind === 'move') {
-      let nextX = Math.round(Math.max(16, Math.min(W - Math.min(drag.width, 160) - 16, drag.origX + dx)))
-      let nextY = clampToPage(drag.origY + dy, drag.height, template, pageCount)
-      const pIdx = pageAt(nextY + drag.height / 2, template)
+    if (drag.kind === 'crop-pan') {
+      const rad = (drag.rotDeg * Math.PI) / 180
+      const ldx = dx * Math.cos(rad) + dy * Math.sin(rad)
+      const ldy = -dx * Math.sin(rad) + dy * Math.cos(rad)
+      const nextCrop = applyCropPanDelta({
+        ldx,
+        ldy,
+        boxW: drag.boxW,
+        boxH: drag.boxH,
+        origCrop: drag.origCrop,
+      })
+      onUpdateImage?.(drag.blockId, { crop: nextCrop })
+      return
+    }
+
+    if (drag.kind === 'crop-edge') {
+      const rad = (drag.rotDeg * Math.PI) / 180
+      const cos = Math.cos(rad)
+      const sin = Math.sin(rad)
+      const ldx = dx * cos + dy * sin
+      const ldy = -dx * sin + dy * cos
+      const res = applyEdgeCropDelta({
+        edge: drag.edge,
+        ldx,
+        ldy,
+        origW: drag.origW,
+        origH: drag.origH,
+        origCrop: drag.origCrop,
+        minSize: 48,
+      })
+      const worldDx = res.dCenterLocalX * cos - res.dCenterLocalY * sin
+      const worldDy = res.dCenterLocalX * sin + res.dCenterLocalY * cos
+      const origCx = drag.origX + drag.origW / 2
+      const origCy = drag.origY + drag.origH / 2
+      const nextX = Math.round(origCx + worldDx - res.nextW / 2)
+      const nextY = Math.round(origCy + worldDy - res.nextH / 2)
+      onUpdateImage?.(drag.blockId, {
+        x: nextX,
+        y: nextY,
+        width: Math.round(res.nextW),
+        height: Math.round(res.nextH),
+        crop: res.crop,
+      })
+      return
+    }
+
+    if (drag.kind === 'move-main') {
+      const boxW = drag.maxX - drag.minX
+      const minOffX = boxW <= W - 24 ? -drag.minX + 12 : -Math.round(W * 0.5)
+      const maxOffX = boxW <= W - 24 ? W - drag.maxX - 12 : Math.round(W * 0.5)
+      const minOffY = -drag.minY + 12
+      const maxOffY = tallH - drag.maxY - 12
+      let nextX = Math.round(Math.max(minOffX, Math.min(maxOffX, drag.origX + dx)))
+      let nextY = Math.round(Math.max(minOffY, Math.min(maxOffY, drag.origY + dy)))
+      const cx = (drag.minX + drag.maxX) / 2 + nextX
+      const cy = (drag.minY + drag.maxY) / 2 + nextY
+      const pIdx = pageAt(cy, template)
       const pTop = pageTop(pIdx, template)
-      const cx = nextX + drag.width / 2
-      const cy = nextY + drag.height / 2
       const snapX = Math.abs(cx - W / 2) <= 10 ? W / 2 : null
       const snapY = Math.abs(cy - (pTop + H / 2)) <= 10 ? pTop + H / 2 : null
-      if (snapX !== null) nextX = Math.round(snapX - drag.width / 2)
-      if (snapY !== null) nextY = Math.round(snapY - drag.height / 2)
+      if (snapX !== null) nextX = Math.round(snapX - (drag.minX + drag.maxX) / 2)
+      if (snapY !== null) nextY = Math.round(snapY - (drag.minY + drag.maxY) / 2)
+      setSnapGuides({ x: snapX, y: snapY, pageTop: pTop })
+      onUpdateLetterOffset?.({ x: nextX, y: nextY })
+      return
+    }
+
+    if (drag.kind === 'move') {
+      const offX = drag.boxOffX ?? 0
+      const offY = drag.boxOffY ?? 0
+      const minX = 16 - offX
+      const maxX = W - Math.min(drag.width, 160) - 16 - offX
+      let nextX = Math.round(Math.max(minX, Math.min(maxX, drag.origX + dx)))
+      let nextY = clampToPage(drag.origY + offY + dy, drag.height, template, pageCount) - offY
+      const pIdx = pageAt(nextY + offY + drag.height / 2, template)
+      const pTop = pageTop(pIdx, template)
+      const cx = nextX + offX + drag.width / 2
+      const cy = nextY + offY + drag.height / 2
+      const snapX = Math.abs(cx - W / 2) <= 10 ? W / 2 : null
+      const snapY = Math.abs(cy - (pTop + H / 2)) <= 10 ? pTop + H / 2 : null
+      if (snapX !== null) nextX = Math.round(snapX - drag.width / 2 - offX)
+      if (snapY !== null) nextY = Math.round(snapY - drag.height / 2 - offY)
       setSnapGuides({ x: snapX, y: snapY, pageTop: pTop })
       onUpdateBlockPosition?.(drag.blockId, nextX, nextY)
       return
@@ -762,6 +959,59 @@ export const LetterCanvas = React.memo<LetterCanvasProps>(({
   })
   const activeWritingId = mainQueued.find((b) => b.status === 'generating')?.id ?? mainQueued[0]?.id ?? null
 
+  const mainInkStats = useMemo(() => {
+    const perPage = new Map<number, { minX: number; minY: number; maxX: number; maxY: number }>()
+    let unionMinX = Infinity
+    let unionMinY = Infinity
+    let unionMaxX = -Infinity
+    let unionMaxY = -Infinity
+    let firstId: string | null = null
+    const addPt = (px: number, py: number) => {
+      if (px < unionMinX) unionMinX = px
+      if (py < unionMinY) unionMinY = py
+      if (px > unionMaxX) unionMaxX = px
+      if (py > unionMaxY) unionMaxY = py
+      const pIdx = pageAt(py, template)
+      const cur = perPage.get(pIdx)
+      if (!cur) perPage.set(pIdx, { minX: px, minY: py, maxX: px, maxY: py })
+      else {
+        if (px < cur.minX) cur.minX = px
+        if (py < cur.minY) cur.minY = py
+        if (px > cur.maxX) cur.maxX = px
+        if (py > cur.maxY) cur.maxY = py
+      }
+    }
+    for (const b of allBlocks) {
+      if (b.hidden || b.kind !== 'handwriting' || b.floating) continue
+      if (!firstId) firstId = b.id
+      const layout = layouts[b.id]
+      if (layout && layout.strokes.length > 0) {
+        for (const st of layout.strokes) {
+          for (const [px, py] of st) addPt(px, py)
+        }
+      } else {
+        for (const box of pages.blocks[b.id]?.boxes ?? []) {
+          addPt(box.x, box.y)
+          addPt(box.x + box.w, box.y + box.h)
+        }
+      }
+    }
+    if (!Number.isFinite(unionMinX)) return { pageBoxes: [] as Array<{ page: number; x: number; y: number; w: number; h: number }>, union: null as { minX: number; minY: number; maxX: number; maxY: number } | null, firstId }
+    const pad = 8
+    const pageBoxes = Array.from(perPage.entries())
+      .sort(([a], [b]) => a - b)
+      .map(([pIdx, b]) => ({
+        page: pIdx,
+        x: b.minX - pad + letterOffset.x,
+        y: b.minY - pad + letterOffset.y,
+        w: Math.max(40, b.maxX - b.minX + pad * 2),
+        h: Math.max(24, b.maxY - b.minY + pad * 2),
+      }))
+    return { pageBoxes, union: { minX: unionMinX, minY: unionMinY, maxX: unionMaxX, maxY: unionMaxY }, firstId }
+  }, [allBlocks, layouts, letterOffset.x, letterOffset.y, pages.blocks, template])
+
+  const selectedMainHandwriting = selectedBlockId === '__handwriting__' && mainInkStats.union !== null
+
   const selected =
     allBlocks.find(
       (b): b is DrawingBlock | HandwritingBlock | ImageBlock =>
@@ -772,14 +1022,17 @@ export const LetterCanvas = React.memo<LetterCanvasProps>(({
       ? { x: selected.x, y: selected.y, w: selected.width, h: selected.height, label: `Doodle: ${selected.prompt}`, actionLabel: 'Redraw doodle' }
       : selected.kind === 'image'
         ? { x: selected.x, y: selected.y, w: selected.width, h: selected.height, label: `Image: ${selected.name}`, actionLabel: '' }
-        : {
-            x: selected.x,
-            y: selected.y,
-            w: Math.max(120, selected.width || NOTE_DEFAULT_W),
-            h: Math.max(52, layouts[selected.id]?.height ?? NOTE_DEFAULT_H),
-            label: 'Text note',
-            actionLabel: 'Rewrite note',
-          }
+        : (() => {
+            const nb = getNoteVisualBox(selected, layouts[selected.id])
+            return {
+              x: selected.x + nb.localX,
+              y: selected.y + nb.localY,
+              w: nb.w,
+              h: nb.h,
+              label: 'Text note',
+              actionLabel: 'Rewrite note',
+            }
+          })()
     : null
   const interactive = !readOnly && tool === 'select'
   const pageList = Array.from({ length: pageCount }, (_, k) => k)
@@ -939,8 +1192,17 @@ export const LetterCanvas = React.memo<LetterCanvasProps>(({
               }
               if (b.kind === 'image') {
                 const isSelected = b.id === selectedBlockId
-                const ar = b.naturalWidth / Math.max(1, b.naturalHeight)
+                const crop = normalizeImageCrop(b.crop)
+                const visW = Math.max(0.15, 1 - crop.left - crop.right)
+                const visH = Math.max(0.15, 1 - crop.top - crop.bottom)
+                const fullW = b.width / visW
+                const fullH = b.height / visH
+                const imgX = -crop.left * fullW
+                const imgY = -crop.top * fullH
+                const ar = getCroppedAspect(b.naturalWidth, b.naturalHeight, crop)
                 const rot = b.rotation ?? 0
+                const isCropping = isSelected && croppingBlockId === b.id
+                const clipId = `img-crop-${b.id}`
                 return (
                   <g
                     key={b.id}
@@ -948,6 +1210,36 @@ export const LetterCanvas = React.memo<LetterCanvasProps>(({
                     transform={rot ? `translate(${b.x}, ${b.y}) rotate(${rot}, ${b.width / 2}, ${b.height / 2})` : `translate(${b.x}, ${b.y})`}
                     pointerEvents={interactive ? undefined : 'none'}
                   >
+                    <defs>
+                      <clipPath id={clipId}>
+                        <rect x={0} y={0} width={b.width} height={b.height} />
+                      </clipPath>
+                    </defs>
+                    {isCropping && (
+                      <image
+                        data-ui-only="true"
+                        href={b.dataUrl}
+                        x={imgX}
+                        y={imgY}
+                        width={fullW}
+                        height={fullH}
+                        preserveAspectRatio="none"
+                        opacity={(b.opacity ?? 1) * 0.32}
+                        pointerEvents="none"
+                      />
+                    )}
+                    <g clipPath={`url(#${clipId})`}>
+                      <image
+                        href={b.dataUrl}
+                        x={imgX}
+                        y={imgY}
+                        width={fullW}
+                        height={fullH}
+                        preserveAspectRatio="none"
+                        opacity={b.opacity ?? 1}
+                        pointerEvents="none"
+                      />
+                    </g>
                     {!readOnly && (
                       <rect
                         data-ui-only="true"
@@ -958,25 +1250,40 @@ export const LetterCanvas = React.memo<LetterCanvasProps>(({
                         rx={4}
                         className={`block-hit${isSelected ? ' is-selected' : ''}`}
                         fill="transparent"
+                        style={isCropping ? { cursor: 'move' } : undefined}
                         onPointerDown={(e) => {
                           if (e.button > 0) return
                           e.stopPropagation()
                           onSelectBlock?.(b.id)
                           const [sx, sy] = clientToSvg(e.clientX, e.clientY)
-                          dragRef.current = {
-                            kind: 'move',
-                            blockId: b.id,
-                            startX: sx,
-                            startY: sy,
-                            origX: b.x,
-                            origY: b.y,
-                            width: b.width,
-                            height: b.height,
+                          if (isCropping) {
+                            dragRef.current = {
+                              kind: 'crop-pan',
+                              blockId: b.id,
+                              startX: sx,
+                              startY: sy,
+                              boxW: b.width,
+                              boxH: b.height,
+                              origCrop: crop,
+                              rotDeg: rot,
+                            }
+                          } else {
+                            dragRef.current = {
+                              kind: 'move',
+                              blockId: b.id,
+                              startX: sx,
+                              startY: sy,
+                              origX: b.x,
+                              origY: b.y,
+                              width: b.width,
+                              height: b.height,
+                            }
                           }
                         }}
                         onDoubleClick={(e) => {
                           e.stopPropagation()
-                          onEditBlock?.(b.id)
+                          onSelectBlock?.(b.id)
+                          setCroppingBlockId(b.id)
                         }}
                         onContextMenu={(e) => {
                           e.preventDefault()
@@ -986,28 +1293,28 @@ export const LetterCanvas = React.memo<LetterCanvasProps>(({
                         }}
                       />
                     )}
-                    <image
-                      href={b.dataUrl}
-                      x={0}
-                      y={0}
-                      width={b.width}
-                      height={b.height}
-                      preserveAspectRatio="none"
-                      opacity={b.opacity ?? 1}
-                      pointerEvents="none"
-                    />
+                    {isCropping && (
+                      <g data-ui-only="true" pointerEvents="none">
+                        <line className="crop-grid-line" x1={b.width / 3} y1={0} x2={b.width / 3} y2={b.height} />
+                        <line className="crop-grid-line" x1={(b.width * 2) / 3} y1={0} x2={(b.width * 2) / 3} y2={b.height} />
+                        <line className="crop-grid-line" x1={0} y1={b.height / 3} x2={b.width} y2={b.height / 3} />
+                        <line className="crop-grid-line" x1={0} y1={(b.height * 2) / 3} x2={b.width} y2={(b.height * 2) / 3} />
+                        <path className="crop-bracket" d={`M 0 14 L 0 0 L 14 0`} />
+                        <path className="crop-bracket" d={`M ${b.width - 14} 0 L ${b.width} 0 L ${b.width} 14`} />
+                        <path className="crop-bracket" d={`M 0 ${b.height - 14} L 0 ${b.height} L 14 ${b.height}`} />
+                        <path className="crop-bracket" d={`M ${b.width - 14} ${b.height} L ${b.width} ${b.height} L ${b.width} ${b.height - 14}`} />
+                      </g>
+                    )}
                     {isSelected && (
                       <g data-ui-only="true">
                         {([0, 1] as const).flatMap((hy) =>
                           ([0, 1] as const).map((hx) => (
-                            <rect
+                            <circle
                               key={`${hx}${hy}`}
-                              className="block-handle"
-                              rx={2.5}
-                              x={-8 + hx * (b.width + 16) - HANDLE / 2}
-                              y={-8 + hy * (b.height + 16) - HANDLE / 2}
-                              width={HANDLE}
-                              height={HANDLE}
+                              className="block-handle is-circle"
+                              cx={-8 + hx * (b.width + 16)}
+                              cy={-8 + hy * (b.height + 16)}
+                              r={6.5}
                               style={{ cursor: hx === hy ? 'nwse-resize' : 'nesw-resize' }}
                               onPointerDown={(e) => {
                                 if (e.button > 0) return
@@ -1030,6 +1337,43 @@ export const LetterCanvas = React.memo<LetterCanvasProps>(({
                             />
                           ))
                         )}
+                        {(
+                          [
+                            { edge: 'n', x: b.width / 2 - 12, y: -11, w: 24, h: 6, cursor: 'ns-resize' },
+                            { edge: 's', x: b.width / 2 - 12, y: b.height + 5, w: 24, h: 6, cursor: 'ns-resize' },
+                            { edge: 'w', x: -11, y: b.height / 2 - 12, w: 6, h: 24, cursor: 'ew-resize' },
+                            { edge: 'e', x: b.width + 5, y: b.height / 2 - 12, w: 6, h: 24, cursor: 'ew-resize' },
+                          ] as const
+                        ).map((pillH) => (
+                          <rect
+                            key={pillH.edge}
+                            className="block-edge-handle"
+                            x={pillH.x}
+                            y={pillH.y}
+                            width={pillH.w}
+                            height={pillH.h}
+                            rx={3}
+                            style={{ cursor: pillH.cursor }}
+                            onPointerDown={(e) => {
+                              if (e.button > 0) return
+                              e.stopPropagation()
+                              const [sx, sy] = clientToSvg(e.clientX, e.clientY)
+                              dragRef.current = {
+                                kind: 'crop-edge',
+                                blockId: b.id,
+                                edge: pillH.edge,
+                                startX: sx,
+                                startY: sy,
+                                origX: b.x,
+                                origY: b.y,
+                                origW: b.width,
+                                origH: b.height,
+                                origCrop: crop,
+                                rotDeg: rot,
+                              }
+                            }}
+                          />
+                        ))}
                         <line
                           className="block-rotate-stem"
                           x1={b.width / 2}
@@ -1088,9 +1432,12 @@ export const LetterCanvas = React.memo<LetterCanvasProps>(({
                 const boxes = pages.blocks[b.id]?.boxes ?? []
                 const waiting = sliced.paths.length === 0 && boxes[0]
                 return (
-                  <g key={b.id} data-block-layer="true">
+                  <g
+                    key={b.id}
+                    data-block-layer="true"
+                    transform={letterOffset.x || letterOffset.y ? `translate(${letterOffset.x}, ${letterOffset.y})` : undefined}
+                  >
                     {interactive &&
-                      onFocusParagraph &&
                       boxes.map((box, i) => (
                         <rect
                           key={i}
@@ -1101,7 +1448,29 @@ export const LetterCanvas = React.memo<LetterCanvasProps>(({
                           width={box.w + 16}
                           height={box.h}
                           fill="transparent"
-                          onClick={() => onFocusParagraph(b.id)}
+                          onPointerDown={(e) => {
+                            if (e.button > 0) return
+                            e.stopPropagation()
+                            onSelectBlock?.('__handwriting__')
+                            if (mainInkStats.union) {
+                              const [sx, sy] = clientToSvg(e.clientX, e.clientY)
+                              dragRef.current = {
+                                kind: 'move-main',
+                                startX: sx,
+                                startY: sy,
+                                origX: letterOffset.x,
+                                origY: letterOffset.y,
+                                minX: mainInkStats.union.minX,
+                                minY: mainInkStats.union.minY,
+                                maxX: mainInkStats.union.maxX,
+                                maxY: mainInkStats.union.maxY,
+                              }
+                            }
+                          }}
+                          onDoubleClick={(e) => {
+                            e.stopPropagation()
+                            onFocusParagraph?.(b.id)
+                          }}
                         />
                       ))}
                     {waiting && b.status === 'error' && (
@@ -1144,24 +1513,29 @@ export const LetterCanvas = React.memo<LetterCanvasProps>(({
               }
 
               const isNote = b.kind === 'handwriting' && Boolean(b.floating)
-              const bw = isNote ? Math.max(120, b.width || NOTE_DEFAULT_W) : (b as DrawingBlock).width
-              const bh = isNote ? Math.max(52, layouts[b.id]?.height ?? NOTE_DEFAULT_H) : (b as DrawingBlock).height
+              const noteBox = isNote ? getNoteVisualBox(b, layouts[b.id]) : null
+              const localX = noteBox ? noteBox.localX : 0
+              const localY = noteBox ? noteBox.localY : 0
+              const bw = noteBox ? noteBox.w : (b as DrawingBlock).width
+              const bh = noteBox ? noteBox.h : (b as DrawingBlock).height
+              const resizeOrigW = isNote ? Math.max(120, b.width || NOTE_DEFAULT_W) : bw
+              const hitPad = isNote ? 5 : 8
               const isSelected = b.id === selectedBlockId
               const rot = b.rotation ?? 0
               return (
                 <g
                   key={b.id}
                   data-block-layer="true"
-                  transform={rot ? `translate(${b.x}, ${b.y}) rotate(${rot}, ${bw / 2}, ${bh / 2})` : `translate(${b.x}, ${b.y})`}
+                  transform={rot ? `translate(${b.x}, ${b.y}) rotate(${rot}, ${localX + bw / 2}, ${localY + bh / 2})` : `translate(${b.x}, ${b.y})`}
                   pointerEvents={interactive ? undefined : 'none'}
                 >
                   {!readOnly && (
                     <rect
                       data-ui-only="true"
-                      x={-8}
-                      y={-8}
-                      width={bw + 16}
-                      height={bh + 16}
+                      x={localX - hitPad}
+                      y={localY - hitPad}
+                      width={bw + hitPad * 2}
+                      height={bh + hitPad * 2}
                       rx={4}
                       className={`block-hit${isSelected ? ' is-selected' : ''}`}
                       fill="transparent"
@@ -1170,7 +1544,18 @@ export const LetterCanvas = React.memo<LetterCanvasProps>(({
                         e.stopPropagation()
                         onSelectBlock?.(b.id)
                         const [sx, sy] = clientToSvg(e.clientX, e.clientY)
-                        dragRef.current = { kind: 'move', blockId: b.id, startX: sx, startY: sy, origX: b.x, origY: b.y, width: bw, height: bh }
+                        dragRef.current = {
+                          kind: 'move',
+                          blockId: b.id,
+                          startX: sx,
+                          startY: sy,
+                          origX: b.x,
+                          origY: b.y,
+                          width: bw,
+                          height: bh,
+                          boxOffX: localX,
+                          boxOffY: localY,
+                        }
                       }}
                       onDoubleClick={(e) => {
                         e.stopPropagation()
@@ -1240,8 +1625,8 @@ export const LetterCanvas = React.memo<LetterCanvasProps>(({
                             key={`${hx}${hy}`}
                             className="block-handle"
                             rx={2.5}
-                            x={-8 + hx * (bw + 16) - HANDLE / 2}
-                            y={-8 + hy * (bh + 16) - HANDLE / 2}
+                            x={localX - hitPad + hx * (bw + hitPad * 2) - HANDLE / 2}
+                            y={localY - hitPad + hy * (bh + hitPad * 2) - HANDLE / 2}
                             width={HANDLE}
                             height={HANDLE}
                             style={{ cursor: isNote ? 'ew-resize' : hx === hy ? 'nwse-resize' : 'nesw-resize' }}
@@ -1258,7 +1643,7 @@ export const LetterCanvas = React.memo<LetterCanvasProps>(({
                                 startY: sy,
                                 origX: b.x,
                                 origY: b.y,
-                                origW: bw,
+                                origW: resizeOrigW,
                                 origH: bh,
                                 lockHeight: isNote,
                               }
@@ -1268,14 +1653,14 @@ export const LetterCanvas = React.memo<LetterCanvasProps>(({
                       )}
                       <line
                         className="block-rotate-stem"
-                        x1={bw / 2}
-                        y1={bh + 8}
-                        x2={bw / 2}
-                        y2={bh + 30}
+                        x1={localX + bw / 2}
+                        y1={localY + bh + hitPad}
+                        x2={localX + bw / 2}
+                        y2={localY + bh + hitPad + 22}
                       />
                       <g
                         className="block-rotate-handle"
-                        transform={`translate(${bw / 2}, ${bh + 44})`}
+                        transform={`translate(${localX + bw / 2}, ${localY + bh + hitPad + 36})`}
                         onPointerDown={(e) => {
                           if (e.button > 0) return
                           e.stopPropagation()
@@ -1283,8 +1668,8 @@ export const LetterCanvas = React.memo<LetterCanvasProps>(({
                           dragRef.current = {
                             kind: 'rotate',
                             blockId: b.id,
-                            cx: b.x + bw / 2,
-                            cy: b.y + bh / 2,
+                            cx: b.x + localX + bw / 2,
+                            cy: b.y + localY + bh / 2,
                             pushed: true,
                           }
                         }}
@@ -1296,7 +1681,7 @@ export const LetterCanvas = React.memo<LetterCanvasProps>(({
                         />
                       </g>
                       {rotatingDeg !== null && (
-                        <g transform={`translate(${bw / 2}, ${bh + 72})`} pointerEvents="none">
+                        <g transform={`translate(${localX + bw / 2}, ${localY + bh + hitPad + 64})`} pointerEvents="none">
                           <rect x={-24} y={-11} width={48} height={22} rx={11} fill="#18181b" />
                           <text
                             x={0}
@@ -1334,6 +1719,44 @@ export const LetterCanvas = React.memo<LetterCanvasProps>(({
                 rx={8}
                 pointerEvents="none"
               />
+            )}
+
+            {selectedMainHandwriting && interactive && mainInkStats.union && (
+              <g data-ui-only="true">
+                {mainInkStats.pageBoxes.map((pb) => (
+                  <rect
+                    key={pb.page}
+                    className="block-hit is-selected is-letter"
+                    x={pb.x}
+                    y={pb.y}
+                    width={pb.w}
+                    height={pb.h}
+                    rx={4}
+                    fill="transparent"
+                    onPointerDown={(e) => {
+                      if (e.button > 0) return
+                      e.stopPropagation()
+                      const u = mainInkStats.union!
+                      const [sx, sy] = clientToSvg(e.clientX, e.clientY)
+                      dragRef.current = {
+                        kind: 'move-main',
+                        startX: sx,
+                        startY: sy,
+                        origX: letterOffset.x,
+                        origY: letterOffset.y,
+                        minX: u.minX,
+                        minY: u.minY,
+                        maxX: u.maxX,
+                        maxY: u.maxY,
+                      }
+                    }}
+                    onDoubleClick={(e) => {
+                      e.stopPropagation()
+                      if (mainInkStats.firstId) onFocusParagraph?.(mainInkStats.firstId)
+                    }}
+                  />
+                ))}
+              </g>
             )}
 
             {tool === 'eraser' && drawing && (
@@ -1393,6 +1816,62 @@ export const LetterCanvas = React.memo<LetterCanvasProps>(({
             </span>
           ))}
 
+          {selectedMainHandwriting && interactive && mainInkStats.pageBoxes.length > 0 && (() => {
+            const anchorBox = mainInkStats.pageBoxes[0]
+            const hwIdx = allBlocks.findIndex((b) => b.kind === 'handwriting' && !b.floating)
+            const isAtFront = hwIdx === allBlocks.length - 1
+            const hasOffset = letterOffset.x !== 0 || letterOffset.y !== 0
+            return (
+              <div
+                className="selection-bar"
+                role="toolbar"
+                aria-label="Main handwriting"
+                style={{
+                  left: `${((anchorBox.x + anchorBox.w / 2) / W) * 100}%`,
+                  top:
+                    anchorBox.y < 76
+                      ? `${((anchorBox.y + anchorBox.h + 18) / tallH) * 100}%`
+                      : `${((anchorBox.y - 12) / tallH) * 100}%`,
+                  translate: anchorBox.y < 76 ? '-50% 0' : '-50% -100%',
+                }}
+              >
+                <button
+                  type="button"
+                  className="mini-btn"
+                  title={isAtFront ? 'Send behind overlays' : 'Bring in front of overlays'}
+                  onClick={() => onReorderBlock?.('__handwriting__', isAtFront ? 'back' : 'front')}
+                >
+                  <span>{isAtFront ? 'Behind layers' : 'In front'}</span>
+                </button>
+                {hasOffset && (
+                  <>
+                    <span className="selection-sep" aria-hidden="true" />
+                    <button
+                      type="button"
+                      className="mini-btn"
+                      title="Reset letter position"
+                      onClick={() => {
+                        onBlockTransformStart?.()
+                        onUpdateLetterOffset?.({ x: 0, y: 0 })
+                      }}
+                    >
+                      <span>Reset</span>
+                    </button>
+                  </>
+                )}
+                {mainInkStats.firstId && (
+                  <>
+                    <span className="selection-sep" aria-hidden="true" />
+                    <button type="button" className="mini-btn" onClick={() => onFocusParagraph?.(mainInkStats.firstId!)}>
+                      <Pencil size={14} aria-hidden="true" />
+                      <span>Edit</span>
+                    </button>
+                  </>
+                )}
+              </div>
+            )
+          })()}
+
           {selected && selectedBox && interactive && (() => {
             const selIdx = allBlocks.findIndex((b) => b.id === selected.id)
             const hwIdx = allBlocks.findIndex((b) => b.kind === 'handwriting' && !b.floating)
@@ -1436,37 +1915,90 @@ export const LetterCanvas = React.memo<LetterCanvasProps>(({
                   <span>{isBehindText ? 'In front' : 'Behind text'}</span>
                 </button>
                 {selected.kind === 'image' && (
-                  <label className="mini-btn" title="Image opacity" style={{ gap: 5 }}>
-                    <span style={{ fontVariantNumeric: 'tabular-nums' }}>
-                      {Math.round((selected.opacity ?? 1) * 100)}%
-                    </span>
-                    <input
-                      type="range"
-                      min={15}
-                      max={100}
-                      step={5}
-                      value={Math.round((selected.opacity ?? 1) * 100)}
-                      aria-label="Image opacity"
-                      style={{ width: 46, accentColor: 'var(--accent)', cursor: 'pointer' }}
-                      onChange={(e) => onUpdateImageOpacity?.(selected.id, Number(e.target.value) / 100)}
-                    />
-                  </label>
+                  <>
+                    {croppingBlockId === selected.id ? (
+                      <>
+                        <button
+                          type="button"
+                          className="mini-btn"
+                          style={{ fontWeight: 600 }}
+                          onClick={() => setCroppingBlockId(null)}
+                        >
+                          <span>Done</span>
+                        </button>
+                        {hasImageCrop(selected.crop) && (
+                          <button
+                            type="button"
+                            className="mini-btn"
+                            onClick={() => {
+                              onBlockTransformStart?.()
+                              const c = normalizeImageCrop(selected.crop)
+                              const visW = Math.max(0.15, 1 - c.left - c.right)
+                              const nextW = Math.round(selected.width)
+                              const nextH = Math.max(48, Math.round(nextW * (selected.naturalHeight / Math.max(1, selected.naturalWidth))))
+                              const dw = selected.width / visW
+                              void dw
+                              onUpdateImage?.(selected.id, {
+                                crop: { ...DEFAULT_IMAGE_CROP },
+                                height: nextH,
+                              })
+                            }}
+                          >
+                            <span>Reset crop</span>
+                          </button>
+                        )}
+                      </>
+                    ) : (
+                      <button
+                        type="button"
+                        className="mini-btn"
+                        title="Crop image"
+                        onClick={() => setCroppingBlockId(selected.id)}
+                      >
+                        <Crop size={14} aria-hidden="true" />
+                        <span>Crop</span>
+                      </button>
+                    )}
+                    <label className="mini-btn" title="Image opacity" style={{ gap: 6 }}>
+                      <span className="canva-float-label">Opacity</span>
+                      <input
+                        type="range"
+                        min={15}
+                        max={100}
+                        step={5}
+                        value={Math.round((selected.opacity ?? 1) * 100)}
+                        aria-label="Image opacity"
+                        className="float-range"
+                        style={{ '--fill': `${(((selected.opacity ?? 1) - 0.15) / 0.85) * 100}%` } as React.CSSProperties}
+                        onChange={(e) => onUpdateImageOpacity?.(selected.id, Number(e.target.value) / 100)}
+                      />
+                      <span className="canva-float-value">{Math.round((selected.opacity ?? 1) * 100)}%</span>
+                    </label>
+                  </>
                 )}
                 <span className="selection-sep" aria-hidden="true" />
-                <button type="button" className="mini-btn" onClick={() => onEditBlock?.(selected.id)}>
-                  <Pencil size={14} aria-hidden="true" />
-                  <span>Edit</span>
-                </button>
                 {selected.kind === 'image' ? (
-                  <button type="button" className="mini-btn" onClick={() => onDuplicateBlock?.(selected.id)} title="Duplicate image">
-                    <Copy size={14} aria-hidden="true" />
-                    <span>Duplicate</span>
-                  </button>
+                  <>
+                    <button type="button" className="mini-btn" onClick={() => onEditBlock?.(selected.id)}>
+                      <ImagePlus size={14} aria-hidden="true" />
+                      <span>Replace</span>
+                    </button>
+                    <button type="button" className="mini-btn" onClick={() => onDuplicateBlock?.(selected.id)} title="Duplicate image">
+                      <Copy size={14} aria-hidden="true" />
+                      <span>Duplicate</span>
+                    </button>
+                  </>
                 ) : (
-                  <button type="button" className="mini-btn" onClick={() => onRedrawBlock?.(selected.id)} title={selectedBox.actionLabel}>
-                    <RotateCw size={14} aria-hidden="true" />
-                    <span>{selected.kind === 'handwriting' ? 'Rewrite' : 'Redraw'}</span>
-                  </button>
+                  <>
+                    <button type="button" className="mini-btn" onClick={() => onEditBlock?.(selected.id)}>
+                      <Pencil size={14} aria-hidden="true" />
+                      <span>Edit</span>
+                    </button>
+                    <button type="button" className="mini-btn" onClick={() => onRedrawBlock?.(selected.id)} title={selectedBox.actionLabel}>
+                      <RotateCw size={14} aria-hidden="true" />
+                      <span>{selected.kind === 'handwriting' ? 'Rewrite' : 'Redraw'}</span>
+                    </button>
+                  </>
                 )}
                 <span className="selection-sep" aria-hidden="true" />
                 <button
@@ -1507,7 +2039,7 @@ export const LetterCanvas = React.memo<LetterCanvasProps>(({
                 id: '__handwriting__',
                 label: 'Handwriting',
                 kind: 'ink',
-                selected: selectedBlockId === null,
+                selected: selectedBlockId === '__handwriting__',
                 hidden: allHidden,
                 canMoveUp: idx > 0,
                 canMoveDown: idx < stack.length - 1,
@@ -1572,16 +2104,11 @@ export const LetterCanvas = React.memo<LetterCanvasProps>(({
               items={layerRows}
               backgroundLabel={customPaperUrl ? 'Uploaded Paper' : template.name}
               onSelect={(id) => {
-                if (id === '__handwriting__') {
-                  onSelectBlock?.(null)
-                  const firstHw = allBlocks.find((b) => b.kind === 'handwriting' && !b.floating)
-                  if (firstHw) onFocusParagraph?.(firstHw.id)
-                } else {
-                  onSelectBlock?.(id)
-                }
+                onSelectBlock?.(id)
               }}
               onMoveUp={(id) => onReorderBlock?.(id, 'up')}
               onMoveDown={(id) => onReorderBlock?.(id, 'down')}
+              onReorder={(fromId, toIndex) => onReorderLayer?.(fromId, toIndex)}
               onToggleHide={(id) => onToggleBlockHidden?.(id)}
               onDelete={(id) => {
                 if (id !== '__handwriting__') onDeleteBlock?.(id)
@@ -1732,18 +2259,34 @@ export const LetterCanvas = React.memo<LetterCanvasProps>(({
               </>
             ) : ctxMenu.kind === 'block' ? (
               <>
-                <button
-                  type="button"
-                  role="menuitem"
-                  className="sheet-ctx-item"
-                  onClick={() => {
-                    onEditBlock?.(ctxMenu.blockId)
-                    setCtxMenu(null)
-                  }}
-                >
-                  <Pencil size={14} aria-hidden="true" />
-                  <span>Edit</span>
-                </button>
+                {ctxMenu.blockKind === 'image' ? (
+                  <button
+                    type="button"
+                    role="menuitem"
+                    className="sheet-ctx-item"
+                    onClick={() => {
+                      onSelectBlock?.(ctxMenu.blockId)
+                      setCroppingBlockId(ctxMenu.blockId)
+                      setCtxMenu(null)
+                    }}
+                  >
+                    <Crop size={14} aria-hidden="true" />
+                    <span>Crop image</span>
+                  </button>
+                ) : (
+                  <button
+                    type="button"
+                    role="menuitem"
+                    className="sheet-ctx-item"
+                    onClick={() => {
+                      onEditBlock?.(ctxMenu.blockId)
+                      setCtxMenu(null)
+                    }}
+                  >
+                    <Pencil size={14} aria-hidden="true" />
+                    <span>Edit</span>
+                  </button>
+                )}
                 <button
                   type="button"
                   role="menuitem"

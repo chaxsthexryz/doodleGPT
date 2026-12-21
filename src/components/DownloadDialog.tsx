@@ -156,9 +156,9 @@ const FORMATS: ReadonlyArray<{ id: DownloadFormat; label: string; hint: string }
 ]
 
 const SIZES: ReadonlyArray<{ value: DownloadSize; label: string; pixels: number }> = [
-  { value: 'small', label: 'Small · 800 px', pixels: 800 },
-  { value: 'large', label: 'Large · 1600 px', pixels: 1600 },
-  { value: 'print', label: 'Print · 3200 px', pixels: 3200 },
+  { value: 'small', label: 'HD · 1280 px', pixels: 1280 },
+  { value: 'large', label: 'Full HD · 1920 px', pixels: 1920 },
+  { value: 'print', label: '4K · 3840 px', pixels: 3840 },
 ]
 
 export function DownloadDialog({

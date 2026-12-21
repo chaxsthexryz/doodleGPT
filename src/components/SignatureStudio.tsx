@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Check, Copy, Download, FileCode2, PenTool, RotateCw, Sparkles, Type, X } from 'lucide-react'
 import { WET_INK_HANDOFF_KEY, copyCanvasPngToClipboard, downloadBlob } from '../utils/wetInkExport'
-import { THUMB_PAGE, WetInkSignatureRenderer, type WetSignatureBitmap } from '../utils/wetInkThumbRenderer'
+import { THUMB_PAGE, WetInkSignatureRenderer, renderHighResSignature, type WetSignatureBitmap } from '../utils/wetInkThumbRenderer'
 import { SIGNATURE_INK_IDS, WET_STANDARD_INKS, applyWetInkToSettings, applyWetNibToSettings } from '../utils/wetInkPresets'
 import { outlinePathsFromPerformance } from '../vendor/wet-ink/export/pen-svg.js'
 import { layOutHandwriting } from '../vendor/wet-ink/hand/handwriting.js'
@@ -10,6 +10,7 @@ import { performPaths } from '../vendor/wet-ink/hand/pen-motion.js'
 import { DEFAULT_PARAMETERS } from '../vendor/wet-ink/presets/default-parameters.js'
 import { Button } from './ui/Button'
 import { ChipTrack } from './ui/Chip'
+import { ColorPickerBar } from './ui/ColorPickerBar'
 import { Swatch } from './ui/Swatch'
 import { toast } from './ui/Toast'
 import { WetInkStudio } from './WetInkStudio'
@@ -104,10 +105,10 @@ async function rasterizeSignatureCanvas(
   }
 }
 
-const SPEED_OPTIONS: Array<{ value: '0.5' | '1' | '2'; label: string }> = [
-  { value: '0.5', label: '0.5×' },
+const SPEED_OPTIONS: Array<{ value: '1' | '2' | '3'; label: string }> = [
   { value: '1', label: '1×' },
   { value: '2', label: '2×' },
+  { value: '3', label: '3×' },
 ]
 
 const SIGNATURE_STARTER_NAMES = [
@@ -148,7 +149,8 @@ export function SignatureStudio() {
   const [debouncedName, setDebouncedName] = useState(starterName)
   const [inkColor, setInkColor] = useState('#17171c')
   const [weightId, setWeightId] = useState<'fine' | 'normal' | 'bold'>('bold')
-  const [speedId, setSpeedId] = useState<'0.5' | '1' | '2'>('2')
+  const [speedId, setSpeedId] = useState<'1' | '2' | '3'>('3')
+  const [exportRes, setExportRes] = useState<'hd' | '4k'>('hd')
   const [slantOffset, setSlantOffset] = useState(0)
   const [debouncedSlant, setDebouncedSlant] = useState(0)
   const [seeds, setSeeds] = useState<Record<string, number>>(initialSeeds)
@@ -553,16 +555,18 @@ export function SignatureStudio() {
 
   const getExportCanvas = async (styleId: string): Promise<HTMLCanvasElement | null> => {
     const data = cardGeoMap[styleId]
-    if (!data?.perf) return null
-    const expectedKey = `${data.geoKey}|${inkColor}`
-    const liveWet = wetBitmaps[styleId]
-    if (liveWet && liveWet.key === expectedKey) {
-      return liveWet.bitmap.canvas
+    if (!data?.perf || !data.settings) return null
+    const targetWidth = exportRes === '4k' ? 3840 : 2400
+    if (wetAvailable && wetRendererRef.current?.available) {
+      const runSettings = { ...data.settings }
+      applyWetInkToSettings(runSettings, inkColor, null)
+      const hiRes = renderHighResSignature(data.perf, runSettings, data.cardSeed, targetWidth)
+      if (hiRes?.canvas) return hiRes.canvas
     }
     const outlined = computeSvgOutline(styleId)
     if (!outlined.paths.length || !outlined.bounds) return null
     const { svg, width, height } = buildSignatureSvg(outlined.paths, outlined.bounds, inkColor, data.nibWidth)
-    return rasterizeSignatureCanvas(svg, width, height, 2000)
+    return rasterizeSignatureCanvas(svg, width, height, targetWidth)
   }
 
   const handleSavePng = async (styleId: string) => {
@@ -750,6 +754,7 @@ export function SignatureStudio() {
                         onChange={(e) => setInkColor(e.target.value)}
                       />
                     </div>
+                    <ColorPickerBar color={inkColor} onChange={setInkColor} compact />
                   </div>
 
                   <div className="sig-ctrl-group" role="group" aria-label="Nib thickness">
@@ -761,6 +766,21 @@ export function SignatureStudio() {
                       value={weightId}
                       onChange={setWeightId}
                       options={WEIGHT_OPTIONS.map((w) => ({ value: w.id, label: w.label }))}
+                    />
+                  </div>
+
+                  <div className="sig-ctrl-group" role="group" aria-label="Export resolution">
+                    <span className="sig-ctrl-label">Export</span>
+                    <ChipTrack
+                      variant="segment"
+                      className="sig-weight-pills"
+                      label="Export resolution"
+                      value={exportRes}
+                      onChange={setExportRes}
+                      options={[
+                        { value: 'hd', label: 'Full HD' },
+                        { value: '4k', label: '4K' },
+                      ]}
                     />
                   </div>
 
@@ -798,7 +818,7 @@ export function SignatureStudio() {
                 className="sig-gallery"
                 role="list"
                 aria-label="Signature style gallery"
-                style={{ '--sig-write-dur': `${Math.round(680 / Number(speedId))}ms` } as React.CSSProperties}
+                style={{ '--sig-write-dur': `${Math.round(680 / (Number(speedId) === 1 ? 0.5 : Number(speedId) === 2 ? 1 : 2))}ms` } as React.CSSProperties}
               >
                 {SIGNATURE_GALLERY_STYLES.map((style, index) => {
                   const rendered = cardGeoMap[style.id]
