@@ -17,6 +17,7 @@ export interface WetSheetStyle {
   canvasSize: CanvasSizeId
   customSize: { w: number; h: number }
   bgColor: string
+  wrapWidthMm?: number | null
 }
 
 export interface SerializedStrokeSegment {
@@ -160,6 +161,7 @@ function readStyle(raw: unknown): WetSheetStyle | null {
       h: Math.max(100, Math.min(8000, Math.round(raw.customSize.h))),
     },
     bgColor: raw.bgColor,
+    wrapWidthMm: isFiniteNum(raw.wrapWidthMm) ? Math.max(18, Math.min(400, raw.wrapWidthMm)) : null,
   }
 }
 

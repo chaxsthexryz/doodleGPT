@@ -2620,5 +2620,237 @@
   display: none;
 }
 
+/* ---------- Cursive editor page (.cursive-ed is only on /cursive-generator/) ---------- */
+
+.cursive-ed .ed-page {
+  padding-top: 24px;
+}
+
+.cursive-ed .ed-hero-lede {
+  max-width: none;
+  margin-top: 4px;
+}
+
+.cursive-ed .ed-card {
+  --ed-body-h: clamp(440px, calc(100dvh - 290px), 860px);
+  margin-top: 14px;
+}
+
+.cursive-ed .ed-elem-panel {
+  padding: 12px;
+}
+
+.cursive-ed .cursive-input-wrap {
+  padding-bottom: 8px;
+}
+
+.cursive-ed .cursive-input {
+  display: block;
+  min-height: 66px;
+  background: var(--color-bg);
+  border-color: rgba(29, 29, 32, 0.28);
+  font-size: 15px;
+  line-height: 1.45;
+}
+
+.cursive-ed .cursive-input:hover {
+  border-color: rgba(29, 29, 32, 0.5);
+}
+
+.cursive-ed .cursive-input:focus {
+  border-color: var(--color-primary);
+}
+
+.cursive-note {
+  margin: 6px 0 0;
+  font-size: var(--text-xs);
+  line-height: 1.4;
+  color: var(--color-muted);
+}
+
+.cursive-note:empty {
+  display: none;
+}
+
+.cursive-ed .cursive-style-card {
+  height: 50px;
+  padding: 0 12px;
+}
+
+.cursive-ed .cursive-style-svg {
+  flex: 1 1 0;
+  width: 0;
+  max-width: none;
+  height: 32px;
+}
+
+.cursive-ed .cursive-style-meta {
+  flex: none;
+}
+
+.cursive-fit {
+  width: 100%;
+  margin-top: 12px;
+}
+
+/* The paper sits at the top of the stage and is as large as the stage allows; long pages scroll. */
+.cursive-ed .stage-bar-dock ~ .tool-stage-scroll {
+  align-items: flex-start;
+  padding-bottom: 52px;
+}
+
+.cursive-ed .cursive-stage-card {
+  position: relative;
+  flex: none;
+  width: calc(min(100%, max(640px, (var(--ed-body-h) - 160px) * var(--aspect))) * var(--zoom));
+}
+
+.cursive-ed .cursive-stage-svg {
+  max-height: none;
+}
+
+.cursive-ed .ed-pill-size {
+  width: 90px;
+}
+
+@media (min-width: 1181px) and (max-width: 1380px) {
+  .cursive-ed .ed-settings .ed-pill-hand {
+    width: 150px;
+  }
+  .cursive-ed .ed-settings .ed-pill-pen {
+    width: 126px;
+  }
+  .cursive-ed .ed-settings .ed-pill-ink {
+    width: 124px;
+  }
+  .cursive-ed .ed-settings .ed-pill-paper {
+    width: 158px;
+  }
+}
+
+.cursive-ed .ri-swatch-custom input {
+  display: block;
+  width: 22px;
+  height: 22px;
+  padding: 0;
+  border: 1px solid var(--color-border);
+  border-radius: 999px;
+  background: none;
+  overflow: hidden;
+  cursor: pointer;
+}
+
+.cursive-ed .ri-swatch-custom input::-webkit-color-swatch-wrapper {
+  padding: 0;
+}
+
+.cursive-ed .ri-swatch-custom input::-webkit-color-swatch {
+  border: 0;
+  border-radius: 999px;
+}
+
+/* Phone: one column with the text box, the pills and the paper on the first screen, no tabs. */
+@media (max-width: 767px) {
+  .cursive-ed .ed-page {
+    padding: 0 0 24px;
+  }
+
+  .cursive-ed .ed-hero {
+    display: block;
+    padding: 10px 14px 0;
+  }
+
+  .cursive-ed .ed-hero-title {
+    font-size: 20px;
+    line-height: 1.25;
+  }
+
+  .cursive-ed .ed-hero-lede {
+    display: none;
+  }
+
+  .cursive-ed .ed-card {
+    margin-top: 0;
+  }
+
+  .cursive-ed .ed-body {
+    display: flex;
+    flex-direction: column;
+    height: auto;
+  }
+
+  .cursive-ed .ed-text,
+  .cursive-ed .ed-preview {
+    display: contents;
+  }
+
+  .cursive-ed .cursive-input-wrap {
+    order: 1;
+    padding: 10px 12px 8px;
+    border-bottom: 0;
+  }
+
+  .cursive-ed .cursive-input {
+    font-size: 16px;
+  }
+
+  .cursive-ed .ed-settings {
+    order: 2;
+    flex-wrap: nowrap;
+    height: 56px;
+    min-height: 0;
+    padding: 0 12px;
+    overflow-x: auto;
+    overflow-y: hidden;
+    border-top: 1px solid var(--color-border);
+  }
+
+  .cursive-ed .ed-settings .ed-pill {
+    height: 44px;
+  }
+
+  .cursive-ed .ed-settings .ed-pill-dice {
+    width: 44px;
+  }
+
+  .cursive-ed .tool-stage-layout {
+    order: 3;
+    flex: none;
+  }
+
+  .cursive-ed .stage-bar-dock ~ .tool-stage-scroll {
+    padding: 14px 12px 56px;
+    max-height: 72dvh;
+  }
+
+  .cursive-ed .ed-toolbar {
+    order: 4;
+    border-top: 1px solid var(--color-border);
+  }
+
+  .cursive-ed .ed-toolbar .ed-doodle-btn {
+    height: 44px;
+    padding: 0 14px;
+  }
+
+  .cursive-ed .ed-elem-panel {
+    order: 5;
+  }
+
+  .cursive-ed .ed-elem-action,
+  .cursive-ed .cursive-fit {
+    height: 44px;
+  }
+
+  .cursive-ed .ed-elem-icon {
+    width: 44px;
+    height: 44px;
+  }
+
+  .cursive-ed .cursive-style-card {
+    height: 56px;
+  }
+}
+
 
 

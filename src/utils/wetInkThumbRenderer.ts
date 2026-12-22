@@ -57,6 +57,8 @@ export class WetInkSignatureRenderer {
   private canvasW: number
   private canvasH: number
   private simDetail: number
+  private readonly basePage: { width: number; height: number }
+  private readonly basePxPerMm: number
   private canvas: HTMLCanvasElement | null = null
   private gl: WebGL2RenderingContext | null = null
   private simulation: InkSimulation | null = null
@@ -77,6 +79,8 @@ export class WetInkSignatureRenderer {
     this.canvasW = opts?.canvasW ?? CANVAS_W
     this.canvasH = opts?.canvasH ?? CANVAS_H
     this.simDetail = opts?.simDetail ?? SIM_DETAIL
+    this.basePage = { ...this.page }
+    this.basePxPerMm = this.canvasW / Math.max(1, this.page.width)
     const smooth = PAPER_PRESETS.find((p: { name: string }) => p.name === 'Smooth notebook')?.values ?? {}
     this.smoothPaper = smooth
 
@@ -166,6 +170,26 @@ export class WetInkSignatureRenderer {
     simulation.makePaper({ ...DEFAULT_PARAMETERS, ...this.smoothPaper, ruling: 'none' })
   }
 
+  /** Expands the offscreen sheet when a floating text block is wider or taller than the default sheet, keeping pixel density steady. */
+  private ensureBoundsForBox(box: ReturnType<typeof penDownBox>, nib: number): void {
+    const { gl, canvas, workCanvas, simulation } = this
+    if (!gl || !canvas || !workCanvas || !simulation) return
+    const w = Math.max(1, box.right - box.left)
+    const h = Math.max(1, box.top - box.bottom)
+    const margin = Math.max(3, nib * 2.5)
+    const needW = Math.max(this.basePage.width, Math.ceil(w + margin * 2))
+    const needH = Math.max(this.basePage.height, Math.ceil(h + margin * 2))
+    if (Math.abs(needW - this.page.width) < 1 && Math.abs(needH - this.page.height) < 1) return
+    this.page = { width: needW, height: needH }
+    const most = Math.min(8192, gl.getParameter(gl.MAX_TEXTURE_SIZE))
+    const pxPerMm = Math.min(this.basePxPerMm, most / Math.max(needW, needH))
+    this.canvasW = canvas.width = workCanvas.width = Math.round(needW * pxPerMm)
+    this.canvasH = canvas.height = workCanvas.height = Math.round(needH * pxPerMm)
+    const cellsPerMm = Math.min(pxPerMm, 40, Math.sqrt(4.2e6 / Math.max(1, needW * needH)))
+    simulation.setSheet(this.page, cellsPerMm * 148)
+    simulation.makePaper({ ...DEFAULT_PARAMETERS, ...this.smoothPaper, ruling: 'none' })
+  }
+
   /** With `targetLongEdge` the picture's long side is exactly that many pixels, drawn at that size and never enlarged. */
   render(performancePlan: any, settings: Record<string, any>, seed: number, targetLongEdge = 0): WetSignatureBitmap | null {
     this.activeLiveId += 1
@@ -186,9 +210,11 @@ export class WetInkSignatureRenderer {
 
     const box = penDownBox(performancePlan)
     if (box.right < box.left) return null
+    this.ensureBoundsForBox(box, Number(settings.nibWidth || 0.8))
     const midX = (box.left + box.right) / 2
     const midY = (box.bottom + box.top) / 2
     if (targetLongEdge) this.fitSheet(box, Number(runSettings.nibWidth), targetLongEdge)
+    else this.ensureBoundsForBox(box, Number(runSettings.nibWidth))
 
     const simulation = this.simulation
     simulation.clear()
@@ -322,6 +348,7 @@ export class WetInkSignatureRenderer {
 
     const box = penDownBox(performancePlan)
     if (box.right < box.left) return null
+    this.ensureBoundsForBox(box, Number(settings.nibWidth || 0.8))
 
     const target = Number(performancePlan.highlightFrom || performancePlan.duration || 0)
     if (target <= 0) return null

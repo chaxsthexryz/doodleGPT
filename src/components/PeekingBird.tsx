@@ -24,12 +24,23 @@ interface LayoutState {
 const SENT_FLAG_KEY = 'tackii.bird.sent'
 const DISMISSED_AT_KEY = 'tackii.bird.dismissedAt'
 const SESSION_SHOWN_KEY = 'tackii.bird.shown'
-const DISMISS_COOLDOWN_MS = 10 * 24 * 60 * 60 * 1000
+const DISMISS_COOLDOWN_MS = 3 * 24 * 60 * 60 * 1000
 const EXPORT_COMPLETE_EVENT = 'tackii:export-complete'
 const FEEDBACK_EMAIL = 'contact@tackii.com'
 const LINE1_FULL = "How's the experience?"
 const LINE2_FULL = 'Have any feedback?'
 const TYPE_INTERVAL_MS = 34
+
+type BirdTriggerSource = 'active_timer' | 'download' | 'bird_click' | 'header_click'
+
+function trackBirdEvent(event: string, props: Record<string, string | number | boolean>) {
+  try {
+    const ph = (window as unknown as { posthog?: { capture?: (e: string, p?: Record<string, unknown>) => void } }).posthog
+    ph?.capture?.(event, props)
+  } catch {
+    // PostHog is optional on pages where analytics isn't initialized yet
+  }
+}
 
 const MOODS: Array<{ value: Exclude<Mood, ''>; icon: typeof Smile }> = [
   { value: 'Love it', icon: Smile },
@@ -339,6 +350,19 @@ export function PeekingBird({ initialOpenFeedback = false }: { initialOpenFeedba
   isOpenRef.current = isOpen
   const hiddenOnPageRef = useRef(false)
   hiddenOnPageRef.current = hiddenOnPage
+  const triggerSourceRef = useRef<BirdTriggerSource>('bird_click')
+  const activeSecondsRef = useRef(0)
+  const sentRef = useRef(sent)
+  sentRef.current = sent
+
+  const emitBirdMetric = useCallback((event: string, extra?: Record<string, string | number | boolean>) => {
+    trackBirdEvent(event, {
+      trigger: triggerSourceRef.current,
+      tool: typeof window !== 'undefined' ? window.location.pathname : '/',
+      active_seconds: activeSecondsRef.current,
+      ...extra,
+    })
+  }, [])
   const modeRef = useRef(layout.mode)
   modeRef.current = layout.mode
   const adjustingRef = useRef(false)
@@ -396,10 +420,12 @@ export function PeekingBird({ initialOpenFeedback = false }: { initialOpenFeedba
       return true
     }
 
-    const showCloud = () => {
+    const showCloud = (trigger: BirdTriggerSource = 'active_timer') => {
       if (!canAutoShow()) return
+      triggerSourceRef.current = trigger
       cloudTriggeredRef.current = true
       if (!isDemo) writeStorage(window.sessionStorage, SESSION_SHOWN_KEY, '1')
+      emitBirdMetric('feedback_prompt_shown')
       setPeeking(true)
       setDucked(false)
       setCloudShown(true)
@@ -435,30 +461,36 @@ export function PeekingBird({ initialOpenFeedback = false }: { initialOpenFeedba
     later(2150, adjustGlasses)
 
     if (isDemo && isEditorPage()) {
-      later(3180, showCloud)
+      later(3180, () => showCloud('active_timer'))
     }
 
-    let activityArmed = false
+    // Track real active visible editing seconds (60-120s random threshold) and post-download prompt (1.5s).
+    const activeTargetSec = 60 + Math.floor(Math.random() * 61)
+    let lastEditorActivityAt = 0
     const onEditorActivity = (e: Event) => {
-      if (activityArmed || !isEditorPage()) return
+      if (!isEditorPage()) return
       const target = e.target as Element | null
       if (!target?.closest?.('.ed-card')) return
-      activityArmed = true
-      window.removeEventListener('pointerdown', onEditorActivity, true)
-      window.removeEventListener('keydown', onEditorActivity, true)
-      window.removeEventListener('input', onEditorActivity, true)
-      later(20000 + Math.random() * 25000, () => {
-        if (!canAutoShow()) return
-        setBlinking(true)
-        later(160, () => setBlinking(false))
-        showCloud()
-      })
+      lastEditorActivityAt = Date.now()
     }
 
+    let activeTickId = 0
     if (isEditorPage()) {
       window.addEventListener('pointerdown', onEditorActivity, { capture: true, passive: true })
       window.addEventListener('keydown', onEditorActivity, { capture: true, passive: true })
       window.addEventListener('input', onEditorActivity, { capture: true, passive: true })
+      activeTickId = window.setInterval(() => {
+        if (document.visibilityState !== 'visible') return
+        if (!lastEditorActivityAt || Date.now() - lastEditorActivityAt > 20000) return
+        activeSecondsRef.current += 1
+        if (activeSecondsRef.current >= activeTargetSec && canAutoShow()) {
+          window.clearInterval(activeTickId)
+          activeTickId = 0
+          setBlinking(true)
+          later(160, () => setBlinking(false))
+          showCloud('active_timer')
+        }
+      }, 1000)
     }
 
     const onExport = () => {
@@ -466,19 +498,20 @@ export function PeekingBird({ initialOpenFeedback = false }: { initialOpenFeedba
         if (!canAutoShow()) return
         setBlinking(true)
         later(160, () => setBlinking(false))
-        showCloud()
+        showCloud('download')
       })
     }
     window.addEventListener(EXPORT_COMPLETE_EVENT, onExport)
 
     return () => {
       timers.forEach((id) => window.clearTimeout(id))
+      if (activeTickId) window.clearInterval(activeTickId)
       window.removeEventListener('pointerdown', onEditorActivity, true)
       window.removeEventListener('keydown', onEditorActivity, true)
       window.removeEventListener('input', onEditorActivity, true)
       window.removeEventListener(EXPORT_COMPLETE_EVENT, onExport)
     }
-  }, [adjustGlasses])
+  }, [adjustGlasses, emitBirdMetric])
 
   // Fixes his glasses again every so often while nobody is using the form
   useEffect(() => {
@@ -554,6 +587,8 @@ export function PeekingBird({ initialOpenFeedback = false }: { initialOpenFeedba
   // Hook top-right header Feedback buttons
   useEffect(() => {
     const openFromHeader = () => {
+      triggerSourceRef.current = 'header_click'
+      emitBirdMetric('feedback_opened')
       const r = document.querySelector('a.site-header-feedback')?.getBoundingClientRect()
       setDock(
         r
@@ -587,12 +622,17 @@ export function PeekingBird({ initialOpenFeedback = false }: { initialOpenFeedba
   }, [initialOpenFeedback])
 
   const closeAll = () => {
+    if (!sentRef.current && (cloudShown || isOpenRef.current)) {
+      emitBirdMetric('feedback_dismissed')
+    }
     writeStorage(window.localStorage, DISMISSED_AT_KEY, String(Date.now()))
     setIsOpen(false)
     setCloudShown(false)
   }
 
-  const openPopover = () => {
+  const openPopover = (via: BirdTriggerSource = cloudTriggeredRef.current ? triggerSourceRef.current : 'bird_click') => {
+    triggerSourceRef.current = via
+    emitBirdMetric('feedback_opened')
     setDock(null)
     setDucked(false)
     setSent(false)
@@ -611,7 +651,7 @@ export function PeekingBird({ initialOpenFeedback = false }: { initialOpenFeedba
       return
     }
     if (!isOpen) {
-      openPopover()
+      openPopover(cloudShown ? triggerSourceRef.current : 'bird_click')
       return
     }
     setDucked(true)
@@ -644,6 +684,10 @@ export function PeekingBird({ initialOpenFeedback = false }: { initialOpenFeedba
     window.gtag?.('event', 'tackii_feedback', {
       feedback_mood: mood || 'note',
       feedback_page: window.location.pathname,
+      has_message: Boolean(message.trim()),
+    })
+    emitBirdMetric('feedback_submitted', {
+      mood: mood || 'note',
       has_message: Boolean(message.trim()),
     })
     writeStorage(window.localStorage, SENT_FLAG_KEY, '1')
@@ -807,7 +851,7 @@ export function PeekingBird({ initialOpenFeedback = false }: { initialOpenFeedba
             className={`bird-cloud ${cloudPlacement}`}
             style={cloudInlineStyle}
             ariaLabel="Open feedback box: How's the experience? Have any feedback?"
-            onClick={openPopover}
+            onClick={() => openPopover(triggerSourceRef.current)}
           >
             <button
               type="button"

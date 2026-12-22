@@ -19,6 +19,8 @@ export interface CanvasTextData {
   flex?: number
   /** Wet ink looseness (pen jitter); lower is neater. */
   variation?: number
+  wrapWidthMm?: number
+  wrapWidthPx?: number
   penType?: string
   strokeWidth?: number
   fontSize?: number
@@ -311,7 +313,7 @@ export function buildImageInkLayers(opts: {
       canMoveUp: front.length > 0,
       canMoveDown: behind.length > 0,
       canToggleHide: true,
-      canDelete: false,
+      canDelete: true,
     })
     pos++
   }
@@ -514,6 +516,192 @@ export function snapAngle(deg: number): number {
 export function snapCenterPct(valPct: number, threshold = 1.2): { value: number; snapped: boolean } {
   if (Math.abs(valPct - 50) <= threshold) return { value: 50, snapped: true }
   return { value: valPct, snapped: false }
+}
+
+export interface SnapBox {
+  left: number
+  right: number
+  top: number
+  bottom: number
+  cx: number
+  cy: number
+}
+
+export interface SnapGuides {
+  x: number | null
+  y: number | null
+}
+
+const PAPER_SNAP_LINES = [0, 6, 50, 94, 100]
+
+function collectAxisTargets(peers: SnapBox[], axis: 'x' | 'y'): number[] {
+  const out = [...PAPER_SNAP_LINES]
+  for (const p of peers) {
+    if (axis === 'x') out.push(p.left, p.cx, p.right)
+    else out.push(p.top, p.cy, p.bottom)
+  }
+  return out
+}
+
+/**
+ * Canva-style drag snapping: snaps a box's left, center, or right (and top, middle, or bottom)
+ * to paper center/margins/edges as well as sibling layer edges and centers.
+ */
+export function computeMoveSnap(opts: {
+  cx: number
+  cy: number
+  widthPct: number
+  heightPct: number
+  peers: SnapBox[]
+  threshold?: number
+  disabled?: boolean
+}): { cx: number; cy: number; guideX: number | null; guideY: number | null } {
+  if (opts.disabled) return { cx: opts.cx, cy: opts.cy, guideX: null, guideY: null }
+  const thresh = opts.threshold ?? 1.4
+  const hw = opts.widthPct / 2
+  const hh = opts.heightPct / 2
+
+  let bestDx = thresh + 1
+  let snapCx = opts.cx
+  let guideX: number | null = null
+  const xPoints = [opts.cx - hw, opts.cx, opts.cx + hw]
+  for (const target of collectAxisTargets(opts.peers, 'x')) {
+    for (const pt of xPoints) {
+      const dist = Math.abs(pt - target)
+      if (dist <= thresh && dist < bestDx) {
+        bestDx = dist
+        snapCx = opts.cx + (target - pt)
+        guideX = target
+      }
+    }
+  }
+
+  let bestDy = thresh + 1
+  let snapCy = opts.cy
+  let guideY: number | null = null
+  const yPoints = [opts.cy - hh, opts.cy, opts.cy + hh]
+  for (const target of collectAxisTargets(opts.peers, 'y')) {
+    for (const pt of yPoints) {
+      const dist = Math.abs(pt - target)
+      if (dist <= thresh && dist < bestDy) {
+        bestDy = dist
+        snapCy = opts.cy + (target - pt)
+        guideY = target
+      }
+    }
+  }
+
+  return { cx: snapCx, cy: snapCy, guideX, guideY }
+}
+
+/**
+ * Canva-style corner resize with opposite-corner anchor and automatic snapping to paper margins,
+ * paper center/edges, and sibling layers while keeping aspect ratio intact.
+ */
+export function computeCornerResizeSnap(opts: {
+  corner: 'nw' | 'ne' | 'sw' | 'se'
+  anchorX: number
+  anchorY: number
+  rawWidthPct: number
+  aspectRatio: number
+  stageAspect: number
+  minW: number
+  maxW: number
+  peers: SnapBox[]
+  threshold?: number
+  disabled?: boolean
+}): { cx: number; cy: number; widthPct: number; heightPct: number; guideX: number | null; guideY: number | null } {
+  const dirX = opts.corner === 'ne' || opts.corner === 'se' ? 1 : -1
+  const dirY = opts.corner === 'sw' || opts.corner === 'se' ? 1 : -1
+  const ratioHOverW = Math.max(0.02, opts.stageAspect / Math.max(0.05, opts.aspectRatio))
+  const clampedRawW = Math.max(opts.minW, Math.min(opts.maxW, opts.rawWidthPct))
+
+  let widthPct = clampedRawW
+  let heightPct = widthPct * ratioHOverW
+  let guideX: number | null = null
+  let guideY: number | null = null
+
+  if (!opts.disabled) {
+    const thresh = opts.threshold ?? 1.5
+    const rawEdgeX = opts.anchorX + dirX * clampedRawW
+    const rawEdgeY = opts.anchorY + dirY * (clampedRawW * ratioHOverW)
+
+    let bestDist = thresh + 1
+    let chosenW = clampedRawW
+
+    for (const target of collectAxisTargets(opts.peers, 'x')) {
+      const candW = (target - opts.anchorX) * dirX
+      if (candW < opts.minW || candW > opts.maxW) continue
+      const dist = Math.abs(rawEdgeX - target)
+      if (dist <= thresh && dist < bestDist) {
+        bestDist = dist
+        chosenW = candW
+      }
+    }
+
+    for (const target of collectAxisTargets(opts.peers, 'y')) {
+      const candH = (target - opts.anchorY) * dirY
+      const candW = candH / ratioHOverW
+      if (candW < opts.minW || candW > opts.maxW) continue
+      const dist = Math.abs(rawEdgeY - target)
+      if (dist <= thresh && dist < bestDist) {
+        bestDist = dist
+        chosenW = candW
+      }
+    }
+
+    if (bestDist <= thresh) {
+      widthPct = chosenW
+      heightPct = widthPct * ratioHOverW
+    }
+
+    const finalEdgeX = opts.anchorX + dirX * widthPct
+    const finalEdgeY = opts.anchorY + dirY * heightPct
+    for (const target of collectAxisTargets(opts.peers, 'x')) {
+      if (Math.abs(finalEdgeX - target) <= 0.22) {
+        guideX = target
+        break
+      }
+    }
+    for (const target of collectAxisTargets(opts.peers, 'y')) {
+      if (Math.abs(finalEdgeY - target) <= 0.22) {
+        guideY = target
+        break
+      }
+    }
+  }
+
+  return {
+    cx: opts.anchorX + (dirX * widthPct) / 2,
+    cy: opts.anchorY + (dirY * heightPct) / 2,
+    widthPct,
+    heightPct,
+    guideX,
+    guideY,
+  }
+}
+
+/** Snaps a horizontal edge handle drag (`w` or `e`) against margins, center, and peer vertical edges. */
+export function computeEdgeSnap(opts: {
+  edgeX: number
+  peers: SnapBox[]
+  threshold?: number
+  disabled?: boolean
+}): { edgeX: number; guideX: number | null } {
+  if (opts.disabled) return { edgeX: opts.edgeX, guideX: null }
+  const thresh = opts.threshold ?? 1.4
+  let best = thresh + 1
+  let edgeX = opts.edgeX
+  let guideX: number | null = null
+  for (const target of collectAxisTargets(opts.peers, 'x')) {
+    const dist = Math.abs(opts.edgeX - target)
+    if (dist <= thresh && dist < best) {
+      best = dist
+      edgeX = target
+      guideX = target
+    }
+  }
+  return { edgeX, guideX }
 }
 
 /**

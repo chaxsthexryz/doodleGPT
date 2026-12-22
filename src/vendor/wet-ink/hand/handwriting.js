@@ -75,7 +75,10 @@ export function layOutHandwriting(text, settings, page, seed, learnedWords = nul
   const variation = settings.variation;
   const slant = Math.tan((settings.slant * Math.PI) / 180);
 
-  const usableWidth = page.width - HANDWRITING_MARGIN_MM * 2;
+  const usableWidth =
+    Number.isFinite(settings.wrapWidthMm) && settings.wrapWidthMm > 0
+      ? Math.max(18, Math.min(page.width - 4, settings.wrapWidthMm))
+      : page.width - HANDWRITING_MARGIN_MM * 2;
   const usableHeight = page.height - HANDWRITING_MARGIN_MM * 2;
 
   // Shrink long text, or a word too long for its line, until it fits on the sheet.

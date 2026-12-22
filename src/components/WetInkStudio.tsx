@@ -32,7 +32,10 @@ import {
   DEFAULT_INK_TRANSFORM,
   TEXT_DRAG_MIME,
   buildImageInkLayers,
+  computeCornerResizeSnap,
   computeCroppedItemDrag,
+  computeEdgeSnap,
+  computeMoveSnap,
   extractAlphaCanvasWithBox,
   extractInkLayerWithBox,
   getCroppedAspect,
@@ -43,11 +46,12 @@ import {
   renderTextLayerDataUrl,
   reorderImageInkLayers,
   snapAngle,
-  snapCenterPct,
   type CanvasImageItem,
   type CanvasTextData,
   type FrozenInkLayer,
   type InkTransform,
+  type SnapBox,
+  type SnapGuides,
   EMPTY_TEXT_SRC,
 } from '../utils/canvasOverlays'
 import { WetInkSignatureRenderer, type LiveWetInkSession, type WetSignatureBitmap } from '../utils/wetInkThumbRenderer'
@@ -167,6 +171,7 @@ interface WetController {
     nibWidth?: number
     flex?: number
     variation?: number
+    wrapWidthMm?: number
     seed: number
   }) => { src: string; width: number; height: number; waitingForLearned: boolean } | null
   startFloatingWetInk: (opts: {
@@ -179,6 +184,7 @@ interface WetController {
     nibWidth?: number
     flex?: number
     variation?: number
+    wrapWidthMm?: number
     seed: number
   }) => { session: LiveWetInkSession | null; waitingForLearned: boolean } | null
   exportFreehandStrokes: () => SerializedStroke[]
@@ -228,6 +234,12 @@ const clampAspect = (a: number) => Math.max(0.45, Math.min(2.4, a))
 
 /** A solid color backdrop is a plain one-color photo, so cutout, export and layering all stay the photo path. */
 const SOLID_BG_NAME = 'Solid color'
+
+const hasInkTransform = (t: InkTransform) =>
+  Math.abs(t.dxPct) > 0.01 ||
+  Math.abs(t.dyPct) > 0.01 ||
+  Math.abs(t.scale - 1) > 0.005 ||
+  Math.abs(t.rotation) > 0.1
 
 /** How many words at the start of the text stayed the same (spacing and line breaks may differ). */
 function sameLeadingWords(prev: string, next: string): number {
@@ -455,7 +467,9 @@ export function WetInkStudio({
   const [inkTransform, setInkTransform] = useState<InkTransform>(DEFAULT_INK_TRANSFORM)
   const [inkHidden, setInkHidden] = useState(false)
   const [images, setImages] = useState<CanvasImageItem[]>([])
-  const [snapGuides, setSnapGuides] = useState<{ x: boolean; y: boolean }>({ x: false, y: false })
+  const [snapGuides, setSnapGuides] = useState<SnapGuides>({ x: null, y: null })
+  const [textWidthDrag, setTextWidthDrag] = useState<{ id: string; cxPct: number; wPct: number } | null>(null)
+  const [mainWrapWidthMm, setMainWrapWidthMm] = useState<number | null>(null)
   const [rotatingDeg, setRotatingDeg] = useState<number | null>(null)
   const [textBoxPct, setTextBoxPct] = useState<TextBoxPct | null>(null)
   const [freehandCount, setFreehandCount] = useState(0)
@@ -498,6 +512,7 @@ export function WetInkStudio({
     canvasSize: 'fit',
     customSize: { w: 1080, h: 1350 },
     bgColor: '#fde7ef',
+    wrapWidthMm: null,
   }
   const [pages, setPages] = useState<WetStudioPage[]>(() => [
     {
@@ -537,7 +552,19 @@ export function WetInkStudio({
   textBoxPctRef.current = textBoxPct
   const dryNowOnRef = useRef(dryNowOn)
   dryNowOnRef.current = dryNowOn
-  const pendingAnchorRef = useRef<{ cx: number; cy: number } | null>(null)
+  const pendingAnchorRef = useRef<{ mode: 'center' | 'left' | 'right'; cx: number; cy: number; edgePct?: number } | null>(null)
+  const mainWrapWidthMmRef = useRef<number | null>(mainWrapWidthMm)
+  mainWrapWidthMmRef.current = mainWrapWidthMm
+  const lastUsedTextStyleRef = useRef({
+    hand: initialHandId,
+    nibId: initialNibId,
+    specialInkId: initialSpecialInkId,
+    inkColor: initialInkColorVal,
+    letterSize: initialLetterSizeVal,
+    variation: 0.75,
+    nibWidth: initialNibWidthVal,
+    flex: initialFlexVal,
+  })
   const speedIdRef = useRef(speedId)
   speedIdRef.current = speedId
   const [liveTextIds, setLiveTextIds] = useState<string[]>([])
@@ -560,35 +587,53 @@ export function WetInkStudio({
     if (clearSel) setSelectedId(null)
   }
 
-  const applyFrozenSnapWithAnchor = (snap: FrozenInkLayer | null, anchor: { cx: number; cy: number } | null) => {
+  const applyFrozenSnapWithAnchor = (
+    snap: FrozenInkLayer | null,
+    anchor: { mode?: 'center' | 'left' | 'right'; cx: number; cy: number; edgePct?: number } | null
+  ) => {
     if (!snap) return
     frozenInkRef.current = snap
     setFrozenInk(snap)
     if (anchor) {
       const boxCx = snap.boxPct.left + snap.boxPct.width / 2
       const boxCy = snap.boxPct.top + snap.boxPct.height / 2
+      const curScale = inkTransformRef.current.scale || 1
+      const scaledW = snap.boxPct.width * curScale
+      let targetCx = anchor.cx
+      if (anchor.mode === 'left' && typeof anchor.edgePct === 'number') {
+        targetCx = Math.max(scaledW / 2 + 2, Math.min(98 - scaledW / 2, anchor.edgePct + scaledW / 2))
+      } else if (anchor.mode === 'right' && typeof anchor.edgePct === 'number') {
+        targetCx = Math.max(scaledW / 2 + 2, Math.min(98 - scaledW / 2, anchor.edgePct - scaledW / 2))
+      }
       setInkTransform((prev) => ({
         ...prev,
-        dxPct: anchor.cx - boxCx,
+        dxPct: targetCx - boxCx,
         dyPct: anchor.cy - boxCy,
       }))
     }
   }
 
-  const refreshInkInPlace = (runChange: (instant: boolean) => void) => {
+  const refreshInkInPlace = (
+    runChange: (instant: boolean) => void,
+    edgeAnchor?: { mode: 'left' | 'right'; edgePct: number }
+  ) => {
     const instant = dryNowOnRef.current
     const curT = inkTransformRef.current
-    const hasTransform =
-      Math.abs(curT.dxPct) > 0.01 ||
-      Math.abs(curT.dyPct) > 0.01 ||
-      Math.abs(curT.scale - 1) > 0.005 ||
-      Math.abs(curT.rotation) > 0.1 ||
-      curT.opacity < 0.99
+    const hasTransform = hasInkTransform(curT) || curT.opacity < 0.99
     const baseBox = frozenInkRef.current?.boxPct ?? textBoxPctRef.current
-    pendingAnchorRef.current =
-      hasTransform && baseBox
-        ? { cx: baseBox.left + baseBox.width / 2 + curT.dxPct, cy: baseBox.top + baseBox.height / 2 + curT.dyPct }
-        : null
+    if (edgeAnchor && baseBox) {
+      pendingAnchorRef.current = {
+        mode: edgeAnchor.mode,
+        cx: baseBox.left + baseBox.width / 2 + curT.dxPct,
+        cy: baseBox.top + baseBox.height / 2 + curT.dyPct,
+        edgePct: edgeAnchor.edgePct,
+      }
+    } else {
+      pendingAnchorRef.current =
+        hasTransform && baseBox
+          ? { mode: 'center', cx: baseBox.left + baseBox.width / 2 + curT.dxPct, cy: baseBox.top + baseBox.height / 2 + curT.dyPct }
+          : null
+    }
     // Never snapshot here: the change may still be waiting on its replan timer or the pen model, so a snapshot
     // would freeze the old ink. The draw loop freezes the new ink (with this anchor) once it has finished.
     setFrozenInk(null)
@@ -1076,7 +1121,10 @@ export function WetInkStudio({
       // Ink being rewritten in a moved spot (pending anchor) shows shifted, so it is drawn without paper over a
       // fixed paper image; drawing paper here would shift the whole sheet and leave a darker block.
       const renderLayer =
-        !forceEverything && (bgModeRef.current !== 'paper' || pendingAnchorRef.current !== null) ? 'cutout' : 'everything'
+        !forceEverything &&
+        (bgModeRef.current !== 'paper' || pendingAnchorRef.current !== null || hasInkTransform(inkTransformRef.current))
+          ? 'cutout'
+          : 'everything'
       if (renderLayer !== lastRenderLayer) {
         lastRenderLayer = renderLayer
         redrawAll = true
@@ -1278,7 +1326,11 @@ export function WetInkStudio({
       if (stillWriting || stillWet || Boolean(pointerState?.down) || needsDrawing) {
         wake()
       } else if (
-        (bgModeRef.current !== 'paper' || hasPendingAnchor || selectedIdRef.current === 'ink' || freezeWhenDoneRef.current) &&
+        (bgModeRef.current !== 'paper' ||
+          hasPendingAnchor ||
+          selectedIdRef.current === 'ink' ||
+          hasInkTransform(inkTransformRef.current) ||
+          freezeWhenDoneRef.current) &&
         !freehandOnRef.current &&
         !frozenInkRef.current &&
         !changePending &&
@@ -1364,24 +1416,29 @@ export function WetInkStudio({
       nibWidth?: number
       flex?: number
       variation?: number
+      wrapWidthMm?: number
       seed: number
     }) => {
       const clean = String(opts.text || '').trim()
       if (!clean) return null
       if (!floatRenderer) {
         floatRenderer = new WetInkSignatureRenderer({
-          page: { width: 176, height: 96 },
-          canvasW: 1920,
-          canvasH: 1048,
-          simDetail: 1536,
+          page: { width: 280, height: 140 },
+          canvasW: 3054,
+          canvasH: 1527,
+          simDetail: 1280,
         })
       }
-      const boxPage = { width: 176, height: 96 }
+      const wrapMm = typeof opts.wrapWidthMm === 'number' && opts.wrapWidthMm > 0
+        ? Math.max(24, Math.min(260, opts.wrapWidthMm))
+        : 152
+      const boxPage = { width: Math.max(176, wrapMm + 24), height: 140 }
       const boxSettings: Record<string, any> = {
         ...DEFAULT_PARAMETERS,
         letters: opts.hand,
         letterSize: opts.letterSize ?? (clean.includes('\n') || clean.length > 18 ? 7.2 : 9.4),
         slant: settings.slant,
+        wrapWidthMm: wrapMm,
         skipping: 0,
         ruling: 'none',
       }
@@ -1551,6 +1608,7 @@ export function WetInkStudio({
         }
         settings.text = sheet.text
         settings.textOffsetMm = { x: 0, y: 0 }
+        settings.wrapWidthMm = sheet.style.wrapWidthMm ?? null
         settings.letters = sheet.style.hand
         settings.letterSize = sheet.style.letterSize
         settings.variation = sheet.style.variation
@@ -1619,6 +1677,7 @@ export function WetInkStudio({
         time = 0
         settings.text = ''
         settings.textOffsetMm = { x: 0, y: 0 }
+        settings.wrapWidthMm = null
         setText('')
         setSelectedId(null)
         setFrozenInk(null)
@@ -2155,6 +2214,7 @@ export function WetInkStudio({
       canvasSize,
       customSize,
       bgColor,
+      wrapWidthMm: mainWrapWidthMm,
     } satisfies WetSheetStyle,
   })
   canvasStateRef.current = {
@@ -2182,6 +2242,7 @@ export function WetInkStudio({
       canvasSize,
       customSize: { ...customSize },
       bgColor,
+      wrapWidthMm: mainWrapWidthMm,
     },
   }
 
@@ -2249,10 +2310,16 @@ export function WetInkStudio({
     cancelAllLiveText()
     editedRef.current = true
     lastTextHistoryAtRef.current = 0
+    pendingAnchorRef.current = null
+    freezeWhenDoneRef.current = false
     setFrozenInk(null)
     frozenInkRef.current = null
     setEditingTextId(null)
     setCroppingId(null)
+    inkTransformRef.current = { ...snap.inkTransform }
+    bgModeRef.current = snap.bgMode
+    selectedIdRef.current = snap.selectedId
+    mainWrapWidthMmRef.current = snap.style.wrapWidthMm ?? null
     setText(snap.text)
     setImages(
       snap.images.map((im) => ({
@@ -2280,9 +2347,20 @@ export function WetInkStudio({
     setCustomDraftW(String(snap.style.customSize.w))
     setCustomDraftH(String(snap.style.customSize.h))
     setBgColor(snap.style.bgColor)
+    setMainWrapWidthMm(snap.style.wrapWidthMm ?? null)
     setSelectedId(snap.selectedId)
     controllerRef.current?.loadSheet({ text: snap.text, freehandStrokes: snap.freehandStrokes, style: snap.style }, true)
-  }, [])
+    const shouldFreeze =
+      (snap.text.trim() || snap.freehandStrokes.length > 0) &&
+      (hasInkTransform(snap.inkTransform) || snap.bgMode !== 'paper' || snap.selectedId === 'ink')
+    if (shouldFreeze) {
+      const frozen = controllerRef.current?.captureInkLayer() ?? null
+      if (frozen) {
+        frozenInkRef.current = frozen
+        setFrozenInk(frozen)
+      }
+    }
+  }, [cancelAllLiveText])
 
   // Editing a text box happens in the side panel: move the cursor there and flash it once so it's easy to find.
   useEffect(() => {
@@ -2318,6 +2396,7 @@ export function WetInkStudio({
         nibWidth: data.nibWidth,
         flex: data.flex,
         variation: data.variation,
+        wrapWidthMm: data.wrapWidthMm,
         seed: data.seed ?? 42,
       })
       if (res && res.src && res.width > 0) {
@@ -2396,6 +2475,7 @@ export function WetInkStudio({
         nibWidth: next.data.nibWidth,
         flex: next.data.flex,
         variation: next.data.variation,
+        wrapWidthMm: next.data.wrapWidthMm,
         seed: next.data.seed ?? 42,
       })
       if (started?.session) {
@@ -2601,18 +2681,19 @@ export function WetInkStudio({
   const handleAddTextLayer = (at?: { xPct: number; yPct: number }) => {
     freezeInkSoon()
     pushHistory()
+    const baseStyle = lastUsedTextStyleRef.current
     const textData: CanvasTextData = {
       text: 'New text',
-      color: inkColor,
+      color: baseStyle.inkColor,
       font: 'hand',
       renderMode: 'wet-ink',
-      hand,
-      nibId,
-      specialInkId,
-      letterSize,
-      variation,
-      nibWidth,
-      flex,
+      hand: baseStyle.hand,
+      nibId: baseStyle.nibId,
+      specialInkId: baseStyle.specialInkId,
+      letterSize: baseStyle.letterSize,
+      variation: baseStyle.variation,
+      nibWidth: baseStyle.nibWidth,
+      flex: baseStyle.flex,
       seed: Math.floor(Math.random() * 10000),
     }
     const id = `txt-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`
@@ -2636,14 +2717,14 @@ export function WetInkStudio({
       flushAllLiveText()
       const started = controllerRef.current?.startFloatingWetInk({
         text: textData.text,
-        hand,
-        nibId,
-        specialInkId,
-        inkColor,
-        letterSize,
-        nibWidth,
-        flex,
-        variation,
+        hand: baseStyle.hand,
+        nibId: baseStyle.nibId,
+        specialInkId: baseStyle.specialInkId,
+        inkColor: baseStyle.inkColor,
+        letterSize: baseStyle.letterSize,
+        nibWidth: baseStyle.nibWidth,
+        flex: baseStyle.flex,
+        variation: baseStyle.variation,
         seed: textData.seed ?? 42,
       })
       if (started?.session) {
@@ -2712,6 +2793,21 @@ export function WetInkStudio({
       : null
     const nextModeSync = nextDataSync?.renderMode ?? 'wet-ink'
     const willAnimateLive = !dryNowOnRef.current && nextModeSync !== 'font' && Boolean(nextDataSync?.text.trim())
+    if (nextDataSync) {
+      lastUsedTextStyleRef.current = {
+        hand: nextDataSync.hand ?? lastUsedTextStyleRef.current.hand,
+        nibId: nextDataSync.nibId ?? lastUsedTextStyleRef.current.nibId,
+        specialInkId:
+          nextDataSync.specialInkId !== undefined
+            ? nextDataSync.specialInkId
+            : lastUsedTextStyleRef.current.specialInkId,
+        inkColor: nextDataSync.color ?? lastUsedTextStyleRef.current.inkColor,
+        letterSize: nextDataSync.letterSize ?? lastUsedTextStyleRef.current.letterSize,
+        variation: nextDataSync.variation ?? lastUsedTextStyleRef.current.variation,
+        nibWidth: nextDataSync.nibWidth ?? lastUsedTextStyleRef.current.nibWidth,
+        flex: nextDataSync.flex ?? lastUsedTextStyleRef.current.flex,
+      }
+    }
 
     const updater = (prev: CanvasImageItem[]) =>
       prev.map((im) => {
@@ -2814,6 +2910,19 @@ export function WetInkStudio({
     setHistoryVersion((v) => v + 1)
   }
 
+  const deleteMainInk = () => {
+    pushHistory()
+    controllerRef.current?.clearSheet()
+    setMainWrapWidthMm(null)
+    mainWrapWidthMmRef.current = null
+    setText('')
+    setFrozenInk(null)
+    frozenInkRef.current = null
+    setInkTransform(DEFAULT_INK_TRANSFORM)
+    setInkHidden(false)
+    setSelectedId(null)
+  }
+
   const handleDuplicateSelected = () => {
     const cur = canvasStateRef.current
     if (cur.selectedId && cur.selectedId !== 'ink') {
@@ -2828,7 +2937,9 @@ export function WetInkStudio({
         yPct: Math.min(88, imgItem.yPct + 4),
         hidden: false,
       }
-      setImages((prev) => [...prev, copy])
+      const nextImages = [...cur.images, copy]
+      canvasStateRef.current.images = nextImages
+      setImages(nextImages)
       setSelectedId(copy.id)
       toast(imgItem.kind === 'text' ? 'Duplicated text' : 'Duplicated image')
       return
@@ -2842,27 +2953,62 @@ export function WetInkStudio({
       const cxPct = Math.min(88, box.left + box.width / 2 + t.dxPct + 4)
       const cyPct = Math.min(88, box.top + box.height / 2 + t.dyPct + 4)
       pushHistory()
-      const copy: CanvasImageItem = {
-        id: `img-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`,
-        name: isSignature ? 'Signature copy' : 'Ink copy',
-        src: snap.canvas.toDataURL('image/png'),
-        naturalWidth: snap.canvas.width,
-        naturalHeight: snap.canvas.height,
-        xPct: cxPct,
-        yPct: cyPct,
-        widthPct: wPct,
-        rotation: t.rotation,
-        opacity: t.opacity,
-        zOrder: 'front',
-        hidden: false,
-      }
+      const hasTyped = Boolean(cur.text.trim())
+      const copy: CanvasImageItem = hasTyped
+        ? {
+            id: `txt-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`,
+            kind: 'text',
+            textData: {
+              text: cur.text,
+              color: cur.style.inkColor,
+              font: 'hand',
+              renderMode: 'wet-ink',
+              hand: cur.style.hand,
+              nibId: cur.style.nibId,
+              specialInkId: cur.style.specialInkId,
+              letterSize: cur.style.letterSize,
+              variation: cur.style.variation,
+              nibWidth: cur.style.nibWidth,
+              flex: cur.style.flex,
+              wrapWidthMm: cur.style.wrapWidthMm ?? undefined,
+              seed: Math.floor(Math.random() * 10000),
+              pending: false,
+            },
+            name: cur.text.trim().split('\n')[0] || 'Text',
+            src: snap.dataUrl,
+            naturalWidth: snap.canvas.width,
+            naturalHeight: snap.canvas.height,
+            xPct: cxPct,
+            yPct: cyPct,
+            widthPct: wPct,
+            rotation: t.rotation,
+            opacity: t.opacity,
+            zOrder: 'front',
+            hidden: false,
+          }
+        : {
+            id: `img-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`,
+            name: isSignature ? 'Signature copy' : 'Ink copy',
+            src: snap.canvas.toDataURL('image/png'),
+            naturalWidth: snap.canvas.width,
+            naturalHeight: snap.canvas.height,
+            xPct: cxPct,
+            yPct: cyPct,
+            widthPct: wPct,
+            rotation: t.rotation,
+            opacity: t.opacity,
+            zOrder: 'front',
+            hidden: false,
+          }
       if (cur.freehandOn) {
         setFreehandOn(false)
         controllerRef.current?.setFreehand(false)
       }
-      setImages((prev) => [...prev, copy])
+      const nextImages = [...cur.images, copy]
+      canvasStateRef.current.images = nextImages
+      setImages(nextImages)
       setSelectedId(copy.id)
-      toast(isSignature ? 'Duplicated signature' : 'Duplicated ink layer')
+      toast(hasTyped ? 'Duplicated text' : isSignature ? 'Duplicated signature' : 'Duplicated ink layer')
     }
   }
 
@@ -2872,7 +3018,11 @@ export function WetInkStudio({
     duplicate: handleDuplicateSelected,
     deleteSelected: () => {
       const id = canvasStateRef.current.selectedId
-      if (!id || id === 'ink') return
+      if (!id) return
+      if (id === 'ink') {
+        deleteMainInk()
+        return
+      }
       deleteOverlayById(id)
     },
   })
@@ -2882,7 +3032,11 @@ export function WetInkStudio({
     duplicate: handleDuplicateSelected,
     deleteSelected: () => {
       const id = canvasStateRef.current.selectedId
-      if (!id || id === 'ink') return
+      if (!id) return
+      if (id === 'ink') {
+        deleteMainInk()
+        return
+      }
       deleteOverlayById(id)
     },
   }
@@ -2929,7 +3083,7 @@ export function WetInkStudio({
         }
         return
       }
-      if ((e.key === 'Delete' || e.key === 'Backspace') && sel && sel !== 'ink') {
+      if ((e.key === 'Delete' || e.key === 'Backspace') && sel) {
         e.preventDefault()
         shortcutHandlersRef.current.deleteSelected()
         return
@@ -2970,6 +3124,21 @@ export function WetInkStudio({
     selectedId && selectedId !== 'ink'
       ? images.find((im) => im.id === selectedId && im.kind === 'text' && im.textData) ?? null
       : null
+  useEffect(() => {
+    if (!selectedTextItem?.textData) return
+    const td = selectedTextItem.textData
+    lastUsedTextStyleRef.current = {
+      hand: td.hand ?? lastUsedTextStyleRef.current.hand,
+      nibId: td.nibId ?? lastUsedTextStyleRef.current.nibId,
+      specialInkId:
+        td.specialInkId !== undefined ? td.specialInkId : lastUsedTextStyleRef.current.specialInkId,
+      inkColor: td.color ?? lastUsedTextStyleRef.current.inkColor,
+      letterSize: td.letterSize ?? lastUsedTextStyleRef.current.letterSize,
+      variation: td.variation ?? lastUsedTextStyleRef.current.variation,
+      nibWidth: td.nibWidth ?? lastUsedTextStyleRef.current.nibWidth,
+      flex: td.flex ?? lastUsedTextStyleRef.current.flex,
+    }
+  }, [selectedTextItem?.id])
   const penWarnChars = useMemo(
     () => toWetText(selectedTextItem ? selectedTextItem.textData!.text : text).unsupported,
     [selectedTextItem, text]
@@ -3150,6 +3319,8 @@ export function WetInkStudio({
     setCustomDraftW(String(pg.style.customSize.w))
     setCustomDraftH(String(pg.style.customSize.h))
     setBgColor(pg.style.bgColor)
+    setMainWrapWidthMm(pg.style.wrapWidthMm ?? null)
+    mainWrapWidthMmRef.current = pg.style.wrapWidthMm ?? null
     if (clearHistory) {
       undoStackRef.current = []
       redoStackRef.current = []
@@ -3283,6 +3454,7 @@ export function WetInkStudio({
       canvasSize,
       customSize,
       bgColor,
+      mainWrapWidthMm,
     ]
   )
 
@@ -3402,6 +3574,7 @@ export function WetInkStudio({
     }
     if (!doc) return
     doc.save(`${isSignature ? 'tackii-signatures' : 'tackii-wet-ink'}.pdf`)
+    window.dispatchEvent(new CustomEvent('tackii:export-complete'))
     toast(`Downloaded ${updated.length}-page PDF`)
   }
 
@@ -3724,7 +3897,7 @@ export function WetInkStudio({
                         setEditingTextId(null)
                       }}
                     >
-                      Main text
+                      Done
                     </button>
                     <button
                       type="button"
@@ -3848,6 +4021,7 @@ export function WetInkStudio({
                       return
                     }
                     pushHistory(captureCanvasSnapshot(), true)
+                    lastUsedTextStyleRef.current = { ...lastUsedTextStyleRef.current, letterSize: v }
                     setLetterSize(v)
                     refreshInkInPlace((instant) => {
                       controllerRef.current?.setParams({ letterSize: v }, { restart: true, instant })
@@ -3878,6 +4052,7 @@ export function WetInkStudio({
                           return
                         }
                         pushHistory(captureCanvasSnapshot(), true)
+                        lastUsedTextStyleRef.current = { ...lastUsedTextStyleRef.current, variation: v }
                         setVariation(v)
                         refreshInkInPlace((instant) => {
                           controllerRef.current?.setParams({ variation: v }, { restart: true, instant })
@@ -3950,6 +4125,7 @@ export function WetInkStudio({
                                 return
                               }
                               pushHistory()
+                              lastUsedTextStyleRef.current = { ...lastUsedTextStyleRef.current, hand: h.id }
                               setHand(h.id)
                               refreshInkInPlace((instant) => {
                                 controllerRef.current?.setParams({ letters: h.id }, { restart: true, immediate: true, instant })
@@ -3999,6 +4175,12 @@ export function WetInkStudio({
                               return
                             }
                             pushHistory()
+                            lastUsedTextStyleRef.current = {
+                              ...lastUsedTextStyleRef.current,
+                              nibId: n.id,
+                              nibWidth: n.nibWidth,
+                              flex: n.flex,
+                            }
                             setNibId(n.id)
                             setNibWidth(n.nibWidth)
                             setFlex(n.flex)
@@ -4025,6 +4207,7 @@ export function WetInkStudio({
                           return
                         }
                         pushHistory(captureCanvasSnapshot(), true)
+                        lastUsedTextStyleRef.current = { ...lastUsedTextStyleRef.current, nibWidth: v }
                         setNibWidth(v)
                         refreshInkInPlace((instant) => {
                           controllerRef.current?.setParams({ nibWidth: v }, { restart: Boolean(text.trim()) && freehandCount === 0, instant })
@@ -4045,6 +4228,7 @@ export function WetInkStudio({
                             return
                           }
                           pushHistory(captureCanvasSnapshot(), true)
+                          lastUsedTextStyleRef.current = { ...lastUsedTextStyleRef.current, flex: v }
                           setFlex(v)
                           refreshInkInPlace((instant) => {
                             controllerRef.current?.setParams({ flex: v }, { restart: Boolean(text.trim()) && freehandCount === 0, instant })
@@ -4088,6 +4272,11 @@ export function WetInkStudio({
                               return
                             }
                             pushHistory()
+                            lastUsedTextStyleRef.current = {
+                              ...lastUsedTextStyleRef.current,
+                              inkColor: c.color,
+                              specialInkId: null,
+                            }
                             setInkColor(c.color)
                             setSpecialInkId(null)
                             refreshInkInPlace((instant) => {
@@ -4106,13 +4295,19 @@ export function WetInkStudio({
                         value={effectiveInkColor}
                         onChange={(e) => {
                           if (selectedTextItem) {
-                            updateTextLayer(selectedTextItem.id, { color: e.target.value }, true)
+                            updateTextLayer(selectedTextItem.id, { color: e.target.value, specialInkId: null }, true)
                             return
                           }
                           pushHistory(captureCanvasSnapshot(), true)
+                          lastUsedTextStyleRef.current = {
+                            ...lastUsedTextStyleRef.current,
+                            inkColor: e.target.value,
+                            specialInkId: null,
+                          }
                           setInkColor(e.target.value)
+                          setSpecialInkId(null)
                           refreshInkInPlace((instant) => {
-                            controllerRef.current?.applyInk(e.target.value, specialInkId, instant)
+                            controllerRef.current?.applyInk(e.target.value, null, instant)
                           })
                         }}
                       />
@@ -4126,6 +4321,11 @@ export function WetInkStudio({
                           return
                         }
                         pushHistory(captureCanvasSnapshot(), true)
+                        lastUsedTextStyleRef.current = {
+                          ...lastUsedTextStyleRef.current,
+                          inkColor: hex,
+                          specialInkId: null,
+                        }
                         setInkColor(hex)
                         setSpecialInkId(null)
                         refreshInkInPlace((instant) => {
@@ -4156,6 +4356,7 @@ export function WetInkStudio({
                                     return
                                   }
                                   pushHistory()
+                                  lastUsedTextStyleRef.current = { ...lastUsedTextStyleRef.current, specialInkId: nextSpecial }
                                   setSpecialInkId(nextSpecial)
                                   refreshInkInPlace((instant) => {
                                     controllerRef.current?.applyInk(inkColor, nextSpecial, instant)
@@ -4534,8 +4735,10 @@ export function WetInkStudio({
                         style={{ objectFit: 'cover' }}
                       />
                     )}
-                    {bgMode === 'paper' && (frozenInk || pendingAnchorRef.current) && paperBgUrl && (
-                      <img className="wet-bg-layer" src={paperBgUrl} alt="" aria-hidden="true" />
+                    {bgMode === 'paper' &&
+                      (frozenInk || pendingAnchorRef.current || hasInkTransform(inkTransform)) &&
+                      paperBgUrl && (
+                        <img className="wet-bg-layer" src={paperBgUrl} alt="" aria-hidden="true" />
                     )}
 
                     {(() => {
@@ -4654,19 +4857,43 @@ export function WetInkStudio({
                             moved = true
                             const dxPct = ((m.clientX - startClientX) / Math.max(1, rect.width)) * 100
                             const dyPct = ((m.clientY - startClientY) / Math.max(1, rect.height)) * 100
-                            const sx = snapCenterPct(baseCx + startDx + dxPct)
-                            const sy = snapCenterPct(baseCy + startDy + dyPct)
-                            setSnapGuides({ x: sx.snapped, y: sy.snapped })
+                            const stageAspect = rect.width / Math.max(1, rect.height)
+                            const peers: SnapBox[] = []
+                            for (const im of canvasStateRef.current.images) {
+                              if (im.hidden) continue
+                              const ar =
+                                im.kind === 'text'
+                                  ? im.naturalWidth / Math.max(1, im.naturalHeight)
+                                  : getCroppedAspect(im.naturalWidth, im.naturalHeight, im.crop)
+                              const hP = (im.widthPct * stageAspect) / Math.max(0.05, ar)
+                              peers.push({
+                                cx: im.xPct,
+                                cy: im.yPct,
+                                left: im.xPct - im.widthPct / 2,
+                                right: im.xPct + im.widthPct / 2,
+                                top: im.yPct - hP / 2,
+                                bottom: im.yPct + hP / 2,
+                              })
+                            }
+                            const snapped = computeMoveSnap({
+                              cx: baseCx + startDx + dxPct,
+                              cy: baseCy + startDy + dyPct,
+                              widthPct: box.width * inkTransformRef.current.scale,
+                              heightPct: box.height * inkTransformRef.current.scale,
+                              peers,
+                              disabled: m.altKey,
+                            })
+                            setSnapGuides({ x: snapped.guideX, y: snapped.guideY })
                             setInkTransform((prev) => ({
                               ...prev,
-                              dxPct: sx.value - baseCx,
-                              dyPct: sy.value - baseCy,
+                              dxPct: snapped.cx - baseCx,
+                              dyPct: snapped.cy - baseCy,
                             }))
                           }
                           const onUp = () => {
                             window.removeEventListener('pointermove', onMove)
                             window.removeEventListener('pointerup', onUp)
-                            setSnapGuides({ x: false, y: false })
+                            setSnapGuides({ x: null, y: null })
                             if (moved) pushHistory(startSnap)
                           }
                           window.addEventListener('pointermove', onMove)
@@ -4710,8 +4937,8 @@ export function WetInkStudio({
                     )}
                     </div>
 
-                    {snapGuides.x && <div className="canva-snap-x" aria-hidden="true" />}
-                    {snapGuides.y && <div className="canva-snap-y" aria-hidden="true" />}
+                    {snapGuides.x !== null && <div className="canva-snap-x" style={{ left: `${snapGuides.x}%` }} aria-hidden="true" />}
+                    {snapGuides.y !== null && <div className="canva-snap-y" style={{ top: `${snapGuides.y}%` }} aria-hidden="true" />}
 
                     {!freehandOn &&
                       selectedId === 'ink' &&
@@ -4719,9 +4946,9 @@ export function WetInkStudio({
                       (() => {
                         const baseBox = frozenInk?.boxPct ?? textBoxPct
                         if (!baseBox) return null
-                        const cxPct = baseBox.left + baseBox.width / 2 + inkTransform.dxPct
+                        const cxPct = textWidthDrag?.id === 'ink' ? textWidthDrag.cxPct : baseBox.left + baseBox.width / 2 + inkTransform.dxPct
                         const cyPct = baseBox.top + baseBox.height / 2 + inkTransform.dyPct
-                        const wPct = baseBox.width * inkTransform.scale
+                        const wPct = textWidthDrag?.id === 'ink' ? textWidthDrag.wPct : baseBox.width * inkTransform.scale
                         const hPct = baseBox.height * inkTransform.scale
                         const isDirty =
                           Math.abs(inkTransform.dxPct) > 0.05 ||
@@ -4730,13 +4957,17 @@ export function WetInkStudio({
                           Math.abs(inkTransform.rotation) > 0.1 ||
                           inkTransform.opacity < 0.99
 
-                        const startInkDrag = (ev: React.PointerEvent, mode: 'move' | 'resize' | 'rotate') => {
+                        const startInkDrag = (
+                          ev: React.PointerEvent,
+                          mode: 'move' | 'nw' | 'ne' | 'sw' | 'se' | 'rotate' | 'width-w' | 'width-e'
+                        ) => {
                           if (ev.button !== 0 || !frameRef.current) return
                           ev.preventDefault()
                           ev.stopPropagation()
                           const snap = ensureInkFrozen()
                           const liveBox = snap?.boxPct ?? baseBox
                           const rect = frameRef.current.getBoundingClientRect()
+                          const stageAspect = rect.width / Math.max(1, rect.height)
                           const startSnap = captureCanvasSnapshot()
                           let moved = false
                           const startClientX = ev.clientX
@@ -4746,27 +4977,111 @@ export function WetInkStudio({
                           const liveBaseCy = liveBox.top + liveBox.height / 2
                           const curCxPct = liveBaseCx + startT.dxPct
                           const curCyPct = liveBaseCy + startT.dyPct
+                          const curWPct = liveBox.width * startT.scale
+                          const curHPct = liveBox.height * startT.scale
+                          const anchorLeft = curCxPct - curWPct / 2
+                          const anchorRight = curCxPct + curWPct / 2
+                          const prevWrapMm = mainWrapWidthMmRef.current ?? Math.max(24, pageRef.current.width - 24)
+                          let latestWrapMm = prevWrapMm
+
+                          const peers: SnapBox[] = []
+                          for (const im of canvasStateRef.current.images) {
+                            if (im.hidden) continue
+                            const ar =
+                              im.kind === 'text'
+                                ? im.naturalWidth / Math.max(1, im.naturalHeight)
+                                : getCroppedAspect(im.naturalWidth, im.naturalHeight, im.crop)
+                            const hP = (im.widthPct * stageAspect) / Math.max(0.05, ar)
+                            peers.push({
+                              cx: im.xPct,
+                              cy: im.yPct,
+                              left: im.xPct - im.widthPct / 2,
+                              right: im.xPct + im.widthPct / 2,
+                              top: im.yPct - hP / 2,
+                              bottom: im.yPct + hP / 2,
+                            })
+                          }
+
+                          const cornerAnchorX =
+                            mode === 'nw' || mode === 'sw' ? curCxPct + curWPct / 2 : curCxPct - curWPct / 2
+                          const cornerAnchorY =
+                            mode === 'nw' || mode === 'ne' ? curCyPct + curHPct / 2 : curCyPct - curHPct / 2
+                          const boxAr = curWPct / Math.max(0.01, curHPct / stageAspect)
+                          const anchorPxX = rect.left + (cornerAnchorX / 100) * rect.width
+                          const anchorPxY = rect.top + (cornerAnchorY / 100) * rect.height
+                          const startCornerDist = Math.hypot(startClientX - anchorPxX, startClientY - anchorPxY)
                           const centerPxX = rect.left + (curCxPct / 100) * rect.width
                           const centerPxY = rect.top + (curCyPct / 100) * rect.height
-                          const startDist = Math.hypot(startClientX - centerPxX, startClientY - centerPxY)
 
                           const onMove = (m: PointerEvent) => {
                             moved = true
                             if (mode === 'move') {
                               const dxPct = ((m.clientX - startClientX) / Math.max(1, rect.width)) * 100
                               const dyPct = ((m.clientY - startClientY) / Math.max(1, rect.height)) * 100
-                              const sx = snapCenterPct(curCxPct + dxPct)
-                              const sy = snapCenterPct(curCyPct + dyPct)
-                              setSnapGuides({ x: sx.snapped, y: sy.snapped })
+                              const snapped = computeMoveSnap({
+                                cx: curCxPct + dxPct,
+                                cy: curCyPct + dyPct,
+                                widthPct: curWPct,
+                                heightPct: curHPct,
+                                peers,
+                                disabled: m.altKey,
+                              })
+                              setSnapGuides({ x: snapped.guideX, y: snapped.guideY })
                               setInkTransform((prev) => ({
                                 ...prev,
-                                dxPct: sx.value - liveBaseCx,
-                                dyPct: sy.value - liveBaseCy,
+                                dxPct: snapped.cx - liveBaseCx,
+                                dyPct: snapped.cy - liveBaseCy,
                               }))
-                            } else if (mode === 'resize') {
-                              const distNow = Math.hypot(m.clientX - centerPxX, m.clientY - centerPxY)
-                              const nextScale = Math.max(0.35, Math.min(3.0, startT.scale * (distNow / Math.max(14, startDist))))
-                              setInkTransform((prev) => ({ ...prev, scale: nextScale }))
+                            } else if (mode === 'nw' || mode === 'ne' || mode === 'sw' || mode === 'se') {
+                              const distNow = Math.hypot(m.clientX - anchorPxX, m.clientY - anchorPxY)
+                              const rawW = curWPct * (distNow / Math.max(14, startCornerDist))
+                              const snapped = computeCornerResizeSnap({
+                                corner: mode,
+                                anchorX: cornerAnchorX,
+                                anchorY: cornerAnchorY,
+                                rawWidthPct: rawW,
+                                aspectRatio: boxAr,
+                                stageAspect,
+                                minW: Math.max(6, liveBox.width * 0.35),
+                                maxW: Math.min(98, liveBox.width * 3.0),
+                                peers,
+                                disabled: m.altKey,
+                              })
+                              setSnapGuides({ x: snapped.guideX, y: snapped.guideY })
+                              const nextScale = Math.max(0.35, Math.min(3.0, snapped.widthPct / Math.max(0.5, liveBox.width)))
+                              setInkTransform((prev) => ({
+                                ...prev,
+                                scale: nextScale,
+                                dxPct: snapped.cx - liveBaseCx,
+                                dyPct: snapped.cy - liveBaseCy,
+                              }))
+                            } else if (mode === 'width-e' || mode === 'width-w') {
+                              const dxPct = ((m.clientX - startClientX) / Math.max(1, rect.width)) * 100
+                              if (mode === 'width-e') {
+                                const rawEdge = Math.max(anchorLeft + 14, Math.min(97, anchorRight + dxPct))
+                                const sEdge = computeEdgeSnap({ edgeX: rawEdge, peers, disabled: m.altKey })
+                                const nextEdge = Math.max(anchorLeft + 14, Math.min(97, sEdge.edgeX))
+                                const nw = nextEdge - anchorLeft
+                                setSnapGuides({ x: sEdge.guideX, y: null })
+                                setTextWidthDrag({ id: 'ink', cxPct: anchorLeft + nw / 2, wPct: nw })
+                                const directMm = (nw / (100 * Math.max(0.35, startT.scale))) * pageRef.current.width
+                                latestWrapMm =
+                                  nw > curWPct
+                                    ? Math.max(directMm, Math.min(pageRef.current.width - 4, prevWrapMm * (nw / Math.max(6, curWPct))))
+                                    : Math.max(24, Math.min(pageRef.current.width - 4, directMm))
+                              } else {
+                                const rawEdge = Math.max(3, Math.min(anchorRight - 14, anchorLeft + dxPct))
+                                const sEdge = computeEdgeSnap({ edgeX: rawEdge, peers, disabled: m.altKey })
+                                const nextEdge = Math.max(3, Math.min(anchorRight - 14, sEdge.edgeX))
+                                const nw = anchorRight - nextEdge
+                                setSnapGuides({ x: sEdge.guideX, y: null })
+                                setTextWidthDrag({ id: 'ink', cxPct: anchorRight - nw / 2, wPct: nw })
+                                const directMm = (nw / (100 * Math.max(0.35, startT.scale))) * pageRef.current.width
+                                latestWrapMm =
+                                  nw > curWPct
+                                    ? Math.max(directMm, Math.min(pageRef.current.width - 4, prevWrapMm * (nw / Math.max(6, curWPct))))
+                                    : Math.max(24, Math.min(pageRef.current.width - 4, directMm))
+                              }
                             } else {
                               const rawDeg = (Math.atan2(m.clientY - centerPxY, m.clientX - centerPxX) * 180) / Math.PI - 90
                               const angle = snapAngle(rawDeg)
@@ -4777,9 +5092,28 @@ export function WetInkStudio({
                           const onUp = () => {
                             window.removeEventListener('pointermove', onMove)
                             window.removeEventListener('pointerup', onUp)
-                            setSnapGuides({ x: false, y: false })
+                            setSnapGuides({ x: null, y: null })
                             setRotatingDeg(null)
-                            if (moved) pushHistory(startSnap)
+                            setTextWidthDrag(null)
+                            if (moved) {
+                              pushHistory(startSnap)
+                              if (mode === 'width-e' || mode === 'width-w') {
+                                const roundedWrap = Math.round(latestWrapMm * 10) / 10
+                                setMainWrapWidthMm(roundedWrap)
+                                mainWrapWidthMmRef.current = roundedWrap
+                                refreshInkInPlace(
+                                  (instant) => {
+                                    controllerRef.current?.setParams(
+                                      { wrapWidthMm: roundedWrap },
+                                      { restart: true, immediate: true, instant }
+                                    )
+                                  },
+                                  mode === 'width-e'
+                                    ? { mode: 'left', edgePct: anchorLeft }
+                                    : { mode: 'right', edgePct: anchorRight }
+                                )
+                              }
+                            }
                           }
                           window.addEventListener('pointermove', onMove)
                           window.addEventListener('pointerup', onUp)
@@ -4822,9 +5156,21 @@ export function WetInkStudio({
                                   className="wet-select-handle"
                                   data-corner={corner}
                                   aria-label="Resize handwriting"
-                                  onPointerDown={(e) => startInkDrag(e, 'resize')}
+                                  onPointerDown={(e) => startInkDrag(e, corner)}
                                 />
                               ))}
+                              {text.trim() &&
+                                (['w', 'e'] as const).map((edge) => (
+                                  <button
+                                    key={edge}
+                                    type="button"
+                                    className="canva-edge-handle"
+                                    data-edge={edge}
+                                    aria-label="Adjust text width"
+                                    title="Drag to widen or wrap lines"
+                                    onPointerDown={(e) => startInkDrag(e, edge === 'w' ? 'width-w' : 'width-e')}
+                                  />
+                                ))}
                               <div className="canva-rotate-stem" aria-hidden="true" />
                               <button
                                 type="button"
@@ -4906,6 +5252,23 @@ export function WetInkStudio({
                                 </button>
                                 </>
                               )}
+                              <span className="selection-sep" aria-hidden="true" />
+                              <button
+                                type="button"
+                                className="canva-float-btn"
+                                onClick={() => handleDuplicateSelected()}
+                              >
+                                Duplicate
+                              </button>
+                              <button
+                                type="button"
+                                className="canva-float-btn is-danger"
+                                title="Delete"
+                                aria-label="Delete handwriting"
+                                onClick={() => deleteMainInk()}
+                              >
+                                <Trash2 size={13} />
+                              </button>
                             </StageBar>
                           </>
                         )
@@ -4919,43 +5282,137 @@ export function WetInkStudio({
                         if (!imgItem) return null
 
                         const croppingImg = imgItem.kind !== 'text' && croppingId === imgItem.id
+                        const croppedAR =
+                          imgItem.kind === 'text'
+                            ? imgItem.naturalWidth / Math.max(1, imgItem.naturalHeight)
+                            : getCroppedAspect(imgItem.naturalWidth, imgItem.naturalHeight, imgItem.crop)
+                        const frameRect = frameRef.current?.getBoundingClientRect()
+                        const curStageAspect =
+                          frameRect && frameRect.height > 0
+                            ? frameRect.width / frameRect.height
+                            : pageRef.current.width / Math.max(1, pageRef.current.height)
+                        const boxWPct = textWidthDrag?.id === imgItem.id ? textWidthDrag.wPct : imgItem.widthPct
+                        const boxCxPct = textWidthDrag?.id === imgItem.id ? textWidthDrag.cxPct : imgItem.xPct
+                        const boxHPct = (imgItem.widthPct * curStageAspect) / Math.max(0.05, croppedAR)
 
                         const startImgDrag = (
                           ev: React.PointerEvent,
-                          mode: 'move' | 'resize' | 'rotate' | 'crop-pan' | 'crop-n' | 'crop-s' | 'crop-e' | 'crop-w'
+                          mode: 'move' | 'nw' | 'ne' | 'sw' | 'se' | 'rotate' | 'crop-pan' | 'crop-n' | 'crop-s' | 'crop-e' | 'crop-w' | 'width-w' | 'width-e'
                         ) => {
                           if (ev.button !== 0 || !frameRef.current) return
                           ev.preventDefault()
                           ev.stopPropagation()
                           const rect = frameRef.current.getBoundingClientRect()
+                          const stageAspect = rect.width / Math.max(1, rect.height)
                           const startSnap = captureCanvasSnapshot()
                           let moved = false
                           const startClientX = ev.clientX
                           const startClientY = ev.clientY
                           const startItem = { ...imgItem, crop: imgItem.crop ? { ...imgItem.crop } : undefined }
+                          const startH = (startItem.widthPct * stageAspect) / Math.max(0.05, croppedAR)
+                          const anchorLeft = startItem.xPct - startItem.widthPct / 2
+                          const anchorRight = startItem.xPct + startItem.widthPct / 2
+                          let latestNewWPct = startItem.widthPct
+
+                          const peers: SnapBox[] = []
+                          const mainBox = frozenInkRef.current?.boxPct ?? textBoxPctRef.current
+                          if (mainBox && !inkHidden && hasInk) {
+                            const ix = mainBox.left + mainBox.width / 2 + inkTransformRef.current.dxPct
+                            const iy = mainBox.top + mainBox.height / 2 + inkTransformRef.current.dyPct
+                            const iw = mainBox.width * inkTransformRef.current.scale
+                            const ih = mainBox.height * inkTransformRef.current.scale
+                            peers.push({ cx: ix, cy: iy, left: ix - iw / 2, right: ix + iw / 2, top: iy - ih / 2, bottom: iy + ih / 2 })
+                          }
+                          for (const im of canvasStateRef.current.images) {
+                            if (im.hidden || im.id === imgItem.id) continue
+                            const ar =
+                              im.kind === 'text'
+                                ? im.naturalWidth / Math.max(1, im.naturalHeight)
+                                : getCroppedAspect(im.naturalWidth, im.naturalHeight, im.crop)
+                            const hP = (im.widthPct * stageAspect) / Math.max(0.05, ar)
+                            peers.push({
+                              cx: im.xPct,
+                              cy: im.yPct,
+                              left: im.xPct - im.widthPct / 2,
+                              right: im.xPct + im.widthPct / 2,
+                              top: im.yPct - hP / 2,
+                              bottom: im.yPct + hP / 2,
+                            })
+                          }
+
+                          const cornerAnchorX =
+                            mode === 'nw' || mode === 'sw'
+                              ? startItem.xPct + startItem.widthPct / 2
+                              : startItem.xPct - startItem.widthPct / 2
+                          const cornerAnchorY =
+                            mode === 'nw' || mode === 'ne' ? startItem.yPct + startH / 2 : startItem.yPct - startH / 2
+                          const anchorPxX = rect.left + (cornerAnchorX / 100) * rect.width
+                          const anchorPxY = rect.top + (cornerAnchorY / 100) * rect.height
+                          const startCornerDist = Math.hypot(startClientX - anchorPxX, startClientY - anchorPxY)
                           const centerPxX = rect.left + (startItem.xPct / 100) * rect.width
                           const centerPxY = rect.top + (startItem.yPct / 100) * rect.height
-                          const startDist = Math.hypot(startClientX - centerPxX, startClientY - centerPxY)
 
                           const onMove = (m: PointerEvent) => {
                             moved = true
                             if (mode === 'move') {
                               const dxPct = ((m.clientX - startClientX) / Math.max(1, rect.width)) * 100
                               const dyPct = ((m.clientY - startClientY) / Math.max(1, rect.height)) * 100
-                              const sx = snapCenterPct(startItem.xPct + dxPct)
-                              const sy = snapCenterPct(startItem.yPct + dyPct)
-                              setSnapGuides({ x: sx.snapped, y: sy.snapped })
+                              const snapped = computeMoveSnap({
+                                cx: startItem.xPct + dxPct,
+                                cy: startItem.yPct + dyPct,
+                                widthPct: startItem.widthPct,
+                                heightPct: startH,
+                                peers,
+                                disabled: m.altKey,
+                              })
+                              setSnapGuides({ x: snapped.guideX, y: snapped.guideY })
                               setImages((prev) =>
                                 prev.map((x) =>
-                                  x.id === imgItem.id ? { ...x, xPct: sx.value, yPct: sy.value } : x
+                                  x.id === imgItem.id ? { ...x, xPct: snapped.cx, yPct: snapped.cy } : x
                                 )
                               )
-                            } else if (mode === 'resize') {
-                              const distNow = Math.hypot(m.clientX - centerPxX, m.clientY - centerPxY)
-                              const nextW = Math.max(6, Math.min(95, startItem.widthPct * (distNow / Math.max(14, startDist))))
+                            } else if (mode === 'nw' || mode === 'ne' || mode === 'sw' || mode === 'se') {
+                              const distNow = Math.hypot(m.clientX - anchorPxX, m.clientY - anchorPxY)
+                              const rawW = startItem.widthPct * (distNow / Math.max(14, startCornerDist))
+                              const snapped = computeCornerResizeSnap({
+                                corner: mode,
+                                anchorX: cornerAnchorX,
+                                anchorY: cornerAnchorY,
+                                rawWidthPct: rawW,
+                                aspectRatio: croppedAR,
+                                stageAspect,
+                                minW: 6,
+                                maxW: 95,
+                                peers,
+                                disabled: m.altKey,
+                              })
+                              setSnapGuides({ x: snapped.guideX, y: snapped.guideY })
                               setImages((prev) =>
-                                prev.map((x) => (x.id === imgItem.id ? { ...x, widthPct: nextW } : x))
+                                prev.map((x) =>
+                                  x.id === imgItem.id
+                                    ? { ...x, widthPct: snapped.widthPct, xPct: snapped.cx, yPct: snapped.cy }
+                                    : x
+                                )
                               )
+                            } else if (mode === 'width-e' || mode === 'width-w') {
+                              const dxPct = ((m.clientX - startClientX) / Math.max(1, rect.width)) * 100
+                              if (mode === 'width-e') {
+                                const rawEdge = Math.max(anchorLeft + 10, Math.min(97, anchorRight + dxPct))
+                                const sEdge = computeEdgeSnap({ edgeX: rawEdge, peers, disabled: m.altKey })
+                                const nextEdge = Math.max(anchorLeft + 10, Math.min(97, sEdge.edgeX))
+                                const nw = nextEdge - anchorLeft
+                                setSnapGuides({ x: sEdge.guideX, y: null })
+                                setTextWidthDrag({ id: imgItem.id, cxPct: anchorLeft + nw / 2, wPct: nw })
+                                latestNewWPct = nw
+                              } else {
+                                const rawEdge = Math.max(3, Math.min(anchorRight - 10, anchorLeft + dxPct))
+                                const sEdge = computeEdgeSnap({ edgeX: rawEdge, peers, disabled: m.altKey })
+                                const nextEdge = Math.max(3, Math.min(anchorRight - 10, sEdge.edgeX))
+                                const nw = anchorRight - nextEdge
+                                setSnapGuides({ x: sEdge.guideX, y: null })
+                                setTextWidthDrag({ id: imgItem.id, cxPct: anchorRight - nw / 2, wPct: nw })
+                                latestNewWPct = nw
+                              }
                             } else if (mode === 'rotate') {
                               const rawDeg = (Math.atan2(m.clientY - centerPxY, m.clientX - centerPxX) * 180) / Math.PI - 90
                               const angle = snapAngle(rawDeg)
@@ -4980,28 +5437,47 @@ export function WetInkStudio({
                           const onUp = () => {
                             window.removeEventListener('pointermove', onMove)
                             window.removeEventListener('pointerup', onUp)
-                            setSnapGuides({ x: false, y: false })
+                            setSnapGuides({ x: null, y: null })
                             setRotatingDeg(null)
-                            if (moved) pushHistory(startSnap)
+                            setTextWidthDrag(null)
+                            if (moved) {
+                              pushHistory(startSnap)
+                              if ((mode === 'width-e' || mode === 'width-w') && imgItem.kind === 'text' && imgItem.textData) {
+                                const prevWrap = Math.max(24, imgItem.textData.wrapWidthMm ?? 152)
+                                const nextWrap = Math.round(
+                                  Math.max(28, Math.min(260, (latestNewWPct / Math.max(4, startItem.widthPct)) * prevWrap))
+                                )
+                                const dragCx =
+                                  mode === 'width-e'
+                                    ? anchorLeft + latestNewWPct / 2
+                                    : anchorRight - latestNewWPct / 2
+                                const clampedCx = Math.max(12, Math.min(88, dragCx))
+                                setImages((prev) =>
+                                  prev.map((x) => (x.id === imgItem.id ? { ...x, xPct: clampedCx } : x))
+                                )
+                                updateTextLayer(
+                                  imgItem.id,
+                                  { wrapWidthMm: nextWrap, renderMode: 'wet-ink' },
+                                  false
+                                )
+                              }
+                            }
                           }
                           window.addEventListener('pointermove', onMove)
                           window.addEventListener('pointerup', onUp)
                         }
-
-                        const croppedAR =
-                          imgItem.kind === 'text'
-                            ? imgItem.naturalWidth / Math.max(1, imgItem.naturalHeight)
-                            : getCroppedAspect(imgItem.naturalWidth, imgItem.naturalHeight, imgItem.crop)
 
                         return (
                           <>
                             <div
                               className="wet-select-box"
                               style={{
-                                left: `${imgItem.xPct}%`,
+                                left: `${boxCxPct}%`,
                                 top: `${imgItem.yPct}%`,
-                                width: `${imgItem.widthPct}%`,
-                                aspectRatio: `${croppedAR}`,
+                                width: `${boxWPct}%`,
+                                ...(textWidthDrag?.id === imgItem.id
+                                  ? { height: `${boxHPct}%` }
+                                  : { aspectRatio: `${croppedAR}` }),
                                 transform: `translate(-50%, -50%) rotate(${imgItem.rotation}deg)`,
                                 cursor: croppingImg ? 'move' : undefined,
                               }}
@@ -5038,10 +5514,10 @@ export function WetInkStudio({
                                   className="wet-select-handle"
                                   data-corner={corner}
                                   aria-label="Resize"
-                                  onPointerDown={(e) => startImgDrag(e, 'resize')}
+                                  onPointerDown={(e) => startImgDrag(e, corner)}
                                 />
                               ))}
-                              {imgItem.kind !== 'text' &&
+                              {imgItem.kind !== 'text' ? (
                                 (['n', 's', 'e', 'w'] as const).map((edge) => (
                                   <button
                                     key={edge}
@@ -5051,7 +5527,20 @@ export function WetInkStudio({
                                     aria-label={`Crop ${edge === 'n' ? 'top' : edge === 's' ? 'bottom' : edge === 'e' ? 'right' : 'left'}`}
                                     onPointerDown={(e) => startImgDrag(e, `crop-${edge}`)}
                                   />
-                                ))}
+                                ))
+                              ) : (
+                                (['w', 'e'] as const).map((edge) => (
+                                  <button
+                                    key={edge}
+                                    type="button"
+                                    className="canva-edge-handle"
+                                    data-edge={edge}
+                                    aria-label="Adjust text width"
+                                    title="Drag to widen or wrap lines"
+                                    onPointerDown={(e) => startImgDrag(e, edge === 'w' ? 'width-w' : 'width-e')}
+                                  />
+                                ))
+                              )}
                               <div className="canva-rotate-stem" aria-hidden="true" />
                               <button
                                 type="button"
@@ -5328,7 +5817,10 @@ export function WetInkStudio({
                     }
                   }}
                   onDelete={(id) => {
-                    if (id === 'ink') return
+                    if (id === 'ink') {
+                      deleteMainInk()
+                      return
+                    }
                     deleteOverlayById(id)
                   }}
                   onAddImage={() => overlayFileRef.current?.click()}
@@ -5481,7 +5973,7 @@ export function WetInkStudio({
                             <ArrowDownToLine size={14} aria-hidden="true" />
                             <span>Send to back</span>
                           </button>
-                          {targetItem && (
+                          {(ctxMenu.targetId === 'ink' || targetItem) && (
                             <>
                               <div className="sheet-ctx-sep" role="separator" />
                               <button
@@ -5489,9 +5981,10 @@ export function WetInkStudio({
                                 className="sheet-ctx-item is-danger"
                                 role="menuitem"
                                 onClick={() => {
-                                  const id = targetItem.id
+                                  const id = ctxMenu.targetId
                                   setCtxMenu(null)
-                                  deleteOverlayById(id)
+                                  if (id === 'ink') deleteMainInk()
+                                  else if (id) deleteOverlayById(id)
                                 }}
                               >
                                 <Trash2 size={14} aria-hidden="true" />

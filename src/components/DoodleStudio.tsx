@@ -421,6 +421,7 @@ export function DoodleStudio() {
       await navigator.clipboard.writeText(svgText)
       setCopiedSvg(true)
       toast('Copied single-line SVG to clipboard')
+      window.dispatchEvent(new CustomEvent('tackii:export-complete'))
       setTimeout(() => setCopiedSvg(false), 1800)
     } catch {
       toast('Clipboard permission blocked. Use Download instead.', 'error')
@@ -433,6 +434,7 @@ export function DoodleStudio() {
     const svgText = buildStandaloneSvg(targetStrokes, inkColor, penType, strokeWidth, true)
     downloadBlob(new Blob([svgText], { type: 'image/svg+xml;charset=utf-8' }), `${slug}-single-line.svg`)
     toast('Downloaded single-line SVG')
+    window.dispatchEvent(new CustomEvent('tackii:export-complete'))
   }
 
   const rasterizeSvgCanvas = async (targetStrokes: Array<Array<[number, number]>>) => {
@@ -466,6 +468,7 @@ export function DoodleStudio() {
     )
     downloadBlob(pngBlob, `${slug}.png`)
     toast('Downloaded transparent PNG (1600×1600)')
+    window.dispatchEvent(new CustomEvent('tackii:export-complete'))
   }
 
   const handleCopyPng = async (takeIdx?: number | null) => {
@@ -478,6 +481,7 @@ export function DoodleStudio() {
     const out = await rasterizeSvgCanvas(targetStrokes)
     const res = await copyCanvasPngToClipboard(out, `${slug}.png`)
     toast(res === 'clipboard' ? 'Copied transparent PNG to clipboard' : 'Downloaded transparent PNG (1600×1600)')
+    window.dispatchEvent(new CustomEvent('tackii:export-complete'))
   }
 
   const sendToNotebookHref = useMemo(() => {
