@@ -175,6 +175,7 @@
   border: 0;
   border-radius: 999px;
   background: var(--color-ink-navy);
+  box-shadow: inset 0 0 0 1px rgba(0, 0, 0, 0.14);
   cursor: pointer;
   touch-action: manipulation;
   transition: transform 160ms cubic-bezier(0.22, 1, 0.36, 1), box-shadow 160ms ease-out;
@@ -187,6 +188,9 @@
 }
 .ui-swatch[data-ink='gold'] {
   background: linear-gradient(135deg, #e9c46a, var(--color-ink-gold) 55%, #f3e1a5);
+}
+.ui-swatch[data-ink='white']:not([data-state='selected']) {
+  box-shadow: inset 0 0 0 1px rgba(0, 0, 0, 0.22);
 }
 .ui-swatch[data-ink='custom'] {
   background: conic-gradient(
@@ -201,7 +205,11 @@
   );
 }
 .ui-swatch[data-state='selected'] {
-  box-shadow: 0 0 0 2px var(--color-bg), 0 0 0 3.5px var(--color-primary);
+  box-shadow: inset 0 0 0 1px rgba(0, 0, 0, 0.14), 0 0 0 2px var(--color-bg), 0 0 0 3.5px var(--color-primary);
+}
+
+.ed-pill-dot {
+  box-shadow: inset 0 0 0 1px rgba(0, 0, 0, 0.16);
 }
 
 /* ToolButton */

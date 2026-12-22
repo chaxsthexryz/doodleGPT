@@ -948,10 +948,32 @@
   align-items: center;
   gap: 8px;
   padding: 7px 10px 8px 12px;
+  border: 0;
   border-top: 1px solid var(--color-border);
+  width: 100%;
+  text-align: left;
   background: var(--color-panel);
   font: 500 11.5px / 1.2 var(--font-sans);
   color: var(--color-muted);
+}
+
+.layers-bg-row.is-editable {
+  cursor: pointer;
+  color: var(--color-ink);
+  transition: background-color 120ms ease;
+}
+
+.layers-bg-row.is-editable:hover {
+  background: color-mix(in srgb, #3898ff 8%, var(--color-panel));
+}
+
+.layers-bg-row.is-editable.is-selected {
+  background: color-mix(in srgb, #3898ff 12%, var(--color-panel));
+  box-shadow: inset 2px 0 0 #3898ff;
+}
+
+.layers-bg-row.is-editable.is-selected .layers-bg-tag {
+  color: #1677ff;
 }
 
 .layers-bg-tag {

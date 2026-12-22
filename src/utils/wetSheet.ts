@@ -43,7 +43,7 @@ export interface WetStudioPage {
   inkTransform: InkTransform
   inkHidden: boolean
   bgMode: 'paper' | 'transparent' | 'photo'
-  bgPhoto: { src: string; name: string; width: number; height: number } | null
+  bgPhoto: { src: string; name: string; width: number; height: number; opacity?: number; brightness?: number; blur?: number } | null
   style: WetSheetStyle
   thumbUrl: string | null
 }
@@ -252,6 +252,13 @@ export function readWetDraft(raw: unknown): WetDraft | null {
         name: p.bgPhoto.name,
         width: p.bgPhoto.width,
         height: p.bgPhoto.height,
+        ...(isFiniteNum(p.bgPhoto.opacity)
+          ? { opacity: Math.max(0.1, Math.min(1, p.bgPhoto.opacity)) }
+          : {}),
+        ...(isFiniteNum(p.bgPhoto.brightness)
+          ? { brightness: Math.max(0.4, Math.min(1.3, p.bgPhoto.brightness)) }
+          : {}),
+        ...(isFiniteNum(p.bgPhoto.blur) ? { blur: Math.max(0, Math.min(1, p.bgPhoto.blur)) } : {}),
       }
     }
     pages.push({
