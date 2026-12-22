@@ -44,7 +44,7 @@ export function triggerDownload(blob: Blob, filename: string): void {
   link.click()
   document.body.removeChild(link)
   setTimeout(() => URL.revokeObjectURL(url), 1000)
-  window.dispatchEvent(new CustomEvent('tackii:export-complete'))
+  window.dispatchEvent(new CustomEvent('tackii:export-complete', { detail: filename.split('.').pop() }))
 }
 
 export function exportLetterAsSvg(
@@ -157,5 +157,5 @@ export async function exportLetterAsPdf(
     doc.addImage(canvas.toDataURL('image/png'), 'PNG', x, y, w, h, undefined, 'FAST')
   }
   doc.save(filename)
-  window.dispatchEvent(new CustomEvent('tackii:export-complete'))
+  window.dispatchEvent(new CustomEvent('tackii:export-complete', { detail: 'pdf' }))
 }

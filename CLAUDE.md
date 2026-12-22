@@ -105,6 +105,7 @@ Tokens are defined in `src/styles/tokens.css`:
 
 - Static SEO sections (`#guide-static`) and `<!--site-footer-->` live **outside** `<div id="root">` on tool pages so crawlers receive full HTML without JS hydration wiping them; never hide SEO blocks behind `data-reveal` `opacity: 0`.
 - Each tool page ships a single consolidated `@graph` JSON-LD (`WebApplication` + `BreadcrumbList` + `FAQPage` matching visible `<details>` FAQs 1:1). Guides stay focused on distinct sub-topics to avoid keyword cannibalization with tool pages.
+- PostHog lives in `src/utils/analytics.ts` (loads only on tackii.com, follows the Analytics consent). Send fixed names only (`trackFeature('replay')`, `useToolChoices({ hand, pen, ink, paper })`), never text, prompts, titles or file names. New exports pass their format as `detail` on `tackii:export-complete`. Bird feedback posts straight to PostHog (`sendFeedback`), with no email field. Links between tools carry text after `#`, never `?`. If what is collected changes, update `privacy.html`.
 - Preserve multi-size square `<link rel="icon">` tags (`32x32`, `48x48`, `96x96`, `favicon.ico`, `favicon.svg`), `public/llms.txt`, `public/robots.txt`, `public/sitemap.xml`, and GTM Consent Mode v2 across all pages.
 
 ---
@@ -112,6 +113,6 @@ Tokens are defined in `src/styles/tokens.css`:
 ## 6. Dev, Build & Verification Commands
 
 - Start local dev server: `npm run dev -- --port 5185 --strictPort`
-- Unit checks: `npx tsx src/utils/penText.check.ts`, `npx tsx src/engine/penEngine.check.ts`, `npx tsx src/utils/wetSheet.check.ts`, `npx tsx src/utils/cursiveText.check.ts`, `npx tsx src/utils/letterState.check.ts`, `npx tsx src/utils/shareLink.check.ts`
+- Unit checks: `npx tsx src/utils/penText.check.ts`, `npx tsx src/engine/penEngine.check.ts`, `npx tsx src/utils/wetSheet.check.ts`, `npx tsx src/utils/cursiveText.check.ts`, `npx tsx src/utils/letterState.check.ts`, `npx tsx src/utils/shareLink.check.ts`, `npx tsx src/utils/analytics.check.ts`
 - Production typecheck & bundle: `npm run build` (`tsc -b && vite build`)
 - Note: Automated preview on `127.0.0.1` blocks `https://models.tackii.com` via CORS when testing `dist/` because `dist/models` is stripped for R2; test live runtime features against `npm run dev` on `http://localhost:5185/`.

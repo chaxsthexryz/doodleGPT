@@ -4,6 +4,7 @@ import { Check, ChevronDown, Copy, Download, FileCode2, PenTool, RotateCw, Spark
 import { WET_INK_HANDOFF_KEY, copyCanvasPngToClipboard, downloadBlob } from '../utils/wetInkExport'
 import { THUMB_PAGE, WetInkSignatureRenderer, renderHighResSignature, type WetSignatureBitmap } from '../utils/wetInkThumbRenderer'
 import { SIGNATURE_INK_IDS, WET_STANDARD_INKS, applyWetInkToSettings, applyWetNibToSettings, toWetText } from '../utils/wetInkPresets'
+import { trackExport, trackFeature, useToolChoices } from '../utils/analytics'
 import { clearDraft, loadDraft, useAutosave } from '../utils/autosave'
 import { readSignatureDraft, slugifySignatureName, type SignatureGalleryDraft } from '../utils/wetSheet'
 import { outlinePathsFromPerformance } from '../vendor/wet-ink/export/pen-svg.js'
@@ -605,6 +606,15 @@ export function SignatureStudio() {
     }
   }, [cardGeoMap, inkColor, studioTab])
 
+  useToolChoices(
+    {
+      ink: WET_STANDARD_INKS.find((x) => x.color.toLowerCase() === inkColor.toLowerCase())?.label ?? 'Custom',
+      pen: activeWeight.label,
+    },
+    '',
+    studioTab === 'type'
+  )
+
   const slug = useMemo(() => slugifySignatureName(name), [name])
   const wetInfo = useMemo(() => toWetText(name), [name])
   const debouncedWetInfo = useMemo(() => toWetText(debouncedName), [debouncedName])
@@ -631,6 +641,7 @@ export function SignatureStudio() {
     const blob = await new Promise<Blob>((resolve, reject) =>
       canvas.toBlob((b) => (b ? resolve(b) : reject(new Error('PNG encode failed'))), 'image/png')
     )
+    trackExport('png', { hand: styleId })
     downloadBlob(blob, `${slug}-${styleId}-signature.png`)
     toast('Downloaded transparent signature PNG')
   }
@@ -638,6 +649,7 @@ export function SignatureStudio() {
   const handleCopyPng = async (styleId: string) => {
     const canvas = await getExportCanvas(styleId)
     if (!canvas) return
+    trackExport('copy', { hand: styleId })
     const res = await copyCanvasPngToClipboard(canvas, `${slug}-${styleId}-signature.png`)
     setCopiedId(styleId)
     setTimeout(() => setCopiedId((cur) => (cur === styleId ? null : cur)), 1600)
@@ -650,12 +662,14 @@ export function SignatureStudio() {
     const outlined = computeSvgOutline(styleId)
     if (!outlined.paths.length || !outlined.bounds) return
     const { svg } = buildSignatureSvg(outlined.paths, outlined.bounds, inkColor, data.nibWidth)
+    trackExport('svg', { hand: styleId })
     downloadBlob(new Blob([svg], { type: 'image/svg+xml;charset=utf-8' }), `${slug}-${styleId}-signature.svg`)
     toast('Downloaded signature SVG')
   }
 
   const handlePolishInWetInk = (styleId: string) => {
     if (!name.trim()) return
+    trackFeature('open in wet ink')
     const style = SIGNATURE_GALLERY_STYLES.find((s) => s.id === styleId) ?? SIGNATURE_GALLERY_STYLES[0]
     try {
       sessionStorage.setItem(
@@ -680,6 +694,7 @@ export function SignatureStudio() {
   }
 
   const handleRerollAll = () => {
+    trackFeature('new take')
     const next: Record<string, number> = {}
     SIGNATURE_GALLERY_STYLES.forEach((s) => {
       next[s.id] = Math.floor(Math.random() * 10000)
@@ -688,6 +703,7 @@ export function SignatureStudio() {
   }
 
   const handleRerollOne = (styleId: string) => {
+    trackFeature('new take')
     setSeeds((prev) => ({ ...prev, [styleId]: Math.floor(Math.random() * 10000) }))
   }
 

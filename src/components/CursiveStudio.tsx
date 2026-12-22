@@ -69,6 +69,7 @@ import { penEngine } from '../engine/engineClient'
 import type { PenType, WordItem } from '../types/letter'
 import { PEN_FILTER_IDS, penGroupAttrs, penLook, slicePenStrokes } from '../utils/penTypes'
 import { LINE_HEIGHT_UNITS, layoutHandwritingBlock, leadingIndentSpaces, type LayoutResult, type StrokePolyline } from '../utils/strokeLayout'
+import { trackFeature, useToolChoices } from '../utils/analytics'
 import { clearDraft, loadDraft, useAutosave } from '../utils/autosave'
 import { toPenText } from '../utils/penText'
 import { PEN_OPTIONS, inkName } from './EditorPanels'
@@ -274,7 +275,7 @@ function downloadBlob(blob: Blob, filename: string) {
   a.click()
   document.body.removeChild(a)
   setTimeout(() => URL.revokeObjectURL(url), 1000)
-  window.dispatchEvent(new CustomEvent('tackii:export-complete'))
+  window.dispatchEvent(new CustomEvent('tackii:export-complete', { detail: filename.split('.').pop() }))
 }
 
 function escapeXml(val: string): string {
@@ -968,6 +969,7 @@ export function CursiveStudio() {
   )
 
   const handleAddTextLayer = (at?: { xPct: number; yPct: number }) => {
+    trackFeature('text box')
     pushHistory()
     const layerId = newId('txt')
     const curSel =
@@ -1520,6 +1522,7 @@ export function CursiveStudio() {
       opacity: 1,
       zOrder: 'front',
     }
+    trackFeature('image')
     pushHistory()
     setImages((prev) => [...prev, item])
     setSelectedId(item.id)
@@ -1626,13 +1629,24 @@ export function CursiveStudio() {
   const handObj = CURSIVE_HANDS.find((h) => h.id === writer) ?? CURSIVE_HANDS[0]
   const bgObj = CURSIVE_BACKGROUNDS.find((b) => b.id === bgMode) ?? CURSIVE_BACKGROUNDS[0]
   const slug = useMemo(() => sanitizeDownloadName(docTitle, 'tackii-cursive'), [docTitle])
+  useToolChoices(
+    {
+      hand: handObj.name,
+      pen: PEN_OPTIONS.find((p) => p.value === penType)?.label ?? penType,
+      ink: inkName(inkColor),
+      paper: bgMode === 'photo' ? 'Photo' : bgObj.label,
+    },
+    pages[activePageIdx]?.id
+  )
 
   const handleReplay = () => {
     if (!geometry.totalPoints) return
+    trackFeature('replay')
     setRevealed(0)
   }
 
   const handleNewTake = () => {
+    trackFeature('new take')
     if (selectedTextItem) {
       updateTextLayer(selectedTextItem.id, { seed: newSeed(), renderMode: 'cursive', font: 'hand' }, true)
       return
@@ -1644,6 +1658,7 @@ export function CursiveStudio() {
   }
 
   const handleRandomHand = () => {
+    trackFeature('random hand')
     const curId = effectiveHandId
     const pool = CURSIVE_HANDS.filter((h) => h.id !== curId)
     const pick = pool[Math.floor(Math.random() * pool.length)] ?? CURSIVE_HANDS[0]
@@ -1710,6 +1725,7 @@ export function CursiveStudio() {
   }
 
   const handleAddPage = () => {
+    trackFeature('new page')
     const updated = captureCurrentPageSnapshot(activePageIdx, pages)
     // A new sheet keeps the hand, pen, ink and paper of this one. A photo belongs to its own page.
     const blankPage: CursiveStudioPage = {
@@ -1781,7 +1797,7 @@ export function CursiveStudio() {
         doc.addImage(dataUrl, type.toUpperCase(), 0, 0, pdfW, pdfH, undefined, 'FAST')
       }
       doc?.save(`${slug}.pdf`)
-      window.dispatchEvent(new CustomEvent('tackii:export-complete'))
+      window.dispatchEvent(new CustomEvent('tackii:export-complete', { detail: 'pdf' }))
       toast(pages.length > 1 ? `Downloaded ${pages.length}-page PDF` : 'Downloaded PDF')
     } catch {
       failed()
@@ -1804,7 +1820,7 @@ export function CursiveStudio() {
       await navigator.clipboard.write([new ClipboardItem({ 'image/png': pngBlob })])
       setCopiedPng(true)
       toast('Copied transparent cursive PNG')
-      window.dispatchEvent(new CustomEvent('tackii:export-complete'))
+      window.dispatchEvent(new CustomEvent('tackii:export-complete', { detail: 'copy' }))
       setTimeout(() => setCopiedPng(false), 1800)
     } catch {
       toast('Clipboard permission blocked; use Download instead', 'error')
@@ -1835,7 +1851,8 @@ export function CursiveStudio() {
   const fullLetterHref = useMemo(() => {
     const params = new URLSearchParams()
     if (text.trim()) params.set('text', text.trim())
-    return `/text-to-handwriting/${params.toString() ? `?${params.toString()}` : ''}`
+    // After the #, so the browser never sends the writing to a server or to analytics.
+    return `/text-to-handwriting/${params.toString() ? `#${params.toString()}` : ''}`
   }, [text])
 
   const pillProps = (id: PopId) => ({

@@ -1,6 +1,6 @@
-import { useCallback, useEffect, useId, useMemo, useRef, useState, type CSSProperties, type FormEvent } from 'react'
+import { useCallback, useEffect, useId, useRef, useState, type CSSProperties, type FormEvent } from 'react'
 import { createPortal } from 'react-dom'
-import { ArrowLeft, Check, Copy, Frown, Mail, Meh, Send, Smile, X } from 'lucide-react'
+import { ArrowLeft, Frown, Meh, Send, Smile, X } from 'lucide-react'
 import { motion } from 'motion/react'
 import {
   MorphingPopover,
@@ -8,6 +8,7 @@ import {
   MorphingPopoverTrigger,
   useMorphingPopover,
 } from './ui/MorphingPopover'
+import { sendFeedback } from '../utils/analytics'
 import '../styles/mascot.css'
 
 // card: hugs the editor's right side. top: peeks over the editor's or hero's edge. none: only a face in the Feedback button.
@@ -26,7 +27,6 @@ const DISMISSED_AT_KEY = 'tackii.bird.dismissedAt'
 const SESSION_SHOWN_KEY = 'tackii.bird.shown'
 const DISMISS_COOLDOWN_MS = 3 * 24 * 60 * 60 * 1000
 const EXPORT_COMPLETE_EVENT = 'tackii:export-complete'
-const FEEDBACK_EMAIL = 'contact@tackii.com'
 const LINE1_FULL = "How's the experience?"
 const LINE2_FULL = 'Have any feedback?'
 const TYPE_INTERVAL_MS = 34
@@ -337,10 +337,8 @@ export function PeekingBird({ initialOpenFeedback = false }: { initialOpenFeedba
   const [sent, setSent] = useState(false)
   const [mood, setMood] = useState<Mood>('')
   const [message, setMessage] = useState('')
-  const [email, setEmail] = useState('')
   const [sending, setSending] = useState(false)
-  const [copied, setCopied] = useState(false)
-  const [sentViaEndpoint, setSentViaEndpoint] = useState(false)
+  const [sendFailed, setSendFailed] = useState(false)
   const [pupilOffset, setPupilOffset] = useState({ x: -3.5, y: 0 })
 
   const triggerRef = useRef<HTMLButtonElement>(null)
@@ -669,75 +667,26 @@ export function PeekingBird({ initialOpenFeedback = false }: { initialOpenFeedba
     closeAll()
   }
 
-  const formattedFeedback = useMemo(() => {
-    const lines = [
-      `Page: ${typeof window !== 'undefined' ? window.location.pathname : '/'}`,
-      `Mood: ${mood || 'Note'}`,
-      '',
-      message.trim() || '(No message added)',
-    ]
-    if (email.trim()) lines.push('', `Reply email: ${email.trim()}`)
-    return lines.join('\n')
-  }, [mood, message, email])
-
-  const mailtoHref = useMemo(() => {
-    const subject = encodeURIComponent(`tackii feedback${mood ? `: ${mood}` : ''}`)
-    const body = encodeURIComponent(formattedFeedback)
-    return `mailto:${FEEDBACK_EMAIL}?subject=${subject}&body=${body}`
-  }, [mood, formattedFeedback])
-
   const handleSubmit = async (e: FormEvent) => {
     e.preventDefault()
     if (sending) return
     setSending(true)
-
+    setSendFailed(false)
+    const delivered = await sendFeedback(mood, message.trim())
+    setSending(false)
+    if (!delivered) {
+      setSendFailed(true)
+      return
+    }
     window.gtag?.('event', 'tackii_feedback', {
       feedback_mood: mood || 'note',
       feedback_page: window.location.pathname,
       has_message: Boolean(message.trim()),
     })
-    emitBirdMetric('feedback_submitted', {
-      mood: mood || 'note',
-      has_message: Boolean(message.trim()),
-    })
     writeStorage(window.localStorage, SENT_FLAG_KEY, '1')
-
-    const endpoint = import.meta.env.VITE_FEEDBACK_ENDPOINT as string | undefined
-    let delivered = false
-    if (endpoint) {
-      try {
-        const res = await fetch(endpoint, {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            mood: mood || 'note',
-            message: message.trim(),
-            email: email.trim(),
-            page: window.location.href,
-            ts: Date.now(),
-          }),
-        })
-        delivered = res.ok
-      } catch {
-        delivered = false
-      }
-    }
-
-    setSentViaEndpoint(delivered)
-    setSending(false)
     setSent(true)
     setHappy(true)
     window.setTimeout(() => setHappy(false), 1400)
-  }
-
-  const handleCopy = async () => {
-    try {
-      await navigator.clipboard.writeText(formattedFeedback)
-      setCopied(true)
-      window.setTimeout(() => setCopied(false), 2000)
-    } catch {
-      setCopied(false)
-    }
   }
 
   if (typeof document === 'undefined') return null
@@ -931,22 +880,17 @@ export function PeekingBird({ initialOpenFeedback = false }: { initialOpenFeedba
                   className="bird-mp-textarea"
                   aria-label="How's the experience?"
                   autoFocus
+                  maxLength={2000}
                   value={message}
                   onChange={(e) => setMessage(e.target.value)}
                 />
               </div>
 
-              <div className="bird-mp-email-row">
-                <Mail size={14} aria-hidden="true" />
-                <input
-                  type="email"
-                  className="bird-mp-email-input"
-                  placeholder="Email (optional)"
-                  aria-label="Email (optional)"
-                  value={email}
-                  onChange={(e) => setEmail(e.target.value)}
-                />
-              </div>
+              {sendFailed && (
+                <p className="bird-mp-error" role="alert">
+                  Couldn't send your note. Check your connection or ad blocker, then try again.
+                </p>
+              )}
 
               <div className="bird-mp-actions">
                 <button
@@ -971,23 +915,7 @@ export function PeekingBird({ initialOpenFeedback = false }: { initialOpenFeedba
           ) : (
             <div className="bird-sent-box">
               <p className="bird-sent-title">Thanks for sharing!</p>
-              <p className="bird-sent-sub">
-                {sentViaEndpoint
-                  ? 'Your note arrived safely. We appreciate your help shaping tackii.'
-                  : 'Your note is ready to send straight to our inbox or copy below.'}
-              </p>
-              {!sentViaEndpoint && (
-                <div className="bird-sent-actions">
-                  <a className="bird-sent-btn bird-sent-btn--accent" href={mailtoHref}>
-                    <Mail size={13} aria-hidden="true" />
-                    <span>Open in email</span>
-                  </a>
-                  <button type="button" className="bird-sent-btn" onClick={handleCopy}>
-                    {copied ? <Check size={13} aria-hidden="true" /> : <Copy size={13} aria-hidden="true" />}
-                    <span>{copied ? 'Copied!' : 'Copy note'}</span>
-                  </button>
-                </div>
-              )}
+              <p className="bird-sent-sub">Your note arrived. We appreciate your help shaping tackii.</p>
               <div className="bird-sent-links">
                 <button
                   type="button"

@@ -1,4 +1,5 @@
 /* Motion inspired by Motion Brew privacy-banner (MIT, (c) 2026 Md Eftakher) https://motion-brew.com/components/privacy-banner */
+import { setAnalytics } from '../utils/analytics'
 import { Suspense, lazy, useEffect, useId, useRef, useState } from 'react'
 import { X } from 'lucide-react'
 import { Button } from './ui/Button'
@@ -47,7 +48,7 @@ function defaultConsentGranted(): boolean {
   if (!Array.isArray(window.dataLayer) || window.dataLayer.length === 0) return false
   try {
     const tz = Intl.DateTimeFormat().resolvedOptions().timeZone || ''
-    return !/^(Europe|Atlantic)\//.test(tz)
+    return !/^(Europe|Atlantic|Arctic)\/|^Asia\/(Nicosia|Famagusta)$/.test(tz)
   } catch {
     return true
   }
@@ -75,6 +76,7 @@ export function initConsent() {
   }
   const saved = getConsent()
   if (saved) window.gtag('consent', 'update', consentState(saved.ads, saved.analytics ?? saved.ads))
+  setAnalytics(saved ? saved.analytics ?? saved.ads : defaultConsentGranted())
 
   if (typeof document !== 'undefined') {
     document.addEventListener('pointerdown', (e) => {
@@ -109,6 +111,7 @@ function saveConsent(ads: boolean, analytics: boolean): Consent {
   }
   initConsent()
   window.gtag?.('consent', 'update', consentState(ads, analytics))
+  setAnalytics(analytics)
   window.dispatchEvent(new CustomEvent(CONSENT_EVENT, { detail: consent }))
   return consent
 }
@@ -306,7 +309,7 @@ export function CookieBanner() {
               />
               <ConsentRow
                 title="Analytics"
-                text="Measures aggregate page visits and tool usage via Google Analytics. Your typed words, signatures, and drawings are never sent."
+                text="Measures aggregate page visits and tool usage via Google Analytics and PostHog. Your typed words, signatures, and drawings are never sent."
                 checked={analyticsDraft}
                 onChange={setAnalyticsDraft}
               />

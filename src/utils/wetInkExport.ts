@@ -1,3 +1,5 @@
+import { trackExport } from './analytics'
+
 export type WetQuality = 'low' | 'medium' | 'high'
 
 export const WET_QUALITY_OPTIONS: Array<{ id: WetQuality; label: string }> = [
@@ -40,7 +42,7 @@ export function downloadBlob(blob: Blob, filename: string): void {
   a.click()
   document.body.removeChild(a)
   setTimeout(() => URL.revokeObjectURL(url), 1000)
-  window.dispatchEvent(new CustomEvent('tackii:export-complete'))
+  window.dispatchEvent(new CustomEvent('tackii:export-complete', { detail: filename.split('.').pop() }))
 }
 
 export function snapshotCanvas2D(sourceCanvas: HTMLCanvasElement): HTMLCanvasElement {
@@ -140,6 +142,7 @@ export async function copyCanvasPngToClipboard(
   if (typeof ClipboardItem !== 'undefined' && navigator.clipboard?.write) {
     try {
       await navigator.clipboard.write([new ClipboardItem({ 'image/png': blob })])
+      trackExport('copy')
       return 'clipboard'
     } catch {
       // Fall through to download when clipboard permissions are restricted

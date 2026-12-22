@@ -102,6 +102,7 @@ import {
   mapLegacyPenPreset,
   toWetText,
 } from '../utils/wetInkPresets'
+import { trackFeature, useToolChoices } from '../utils/analytics'
 import { clearDraft, loadDraft, useAutosave } from '../utils/autosave'
 import {
   cloneStrokes,
@@ -2103,6 +2104,7 @@ export function WetInkStudio({
       opacity: 1,
       zOrder: 'front',
     }
+    trackFeature('image')
     freezeInkSoon()
     pushHistory()
     setImages((prev) => [...prev, item])
@@ -2766,6 +2768,7 @@ export function WetInkStudio({
   }
 
   const handleAddTextLayer = (at?: { xPct: number; yPct: number }) => {
+    trackFeature('text box')
     freezeInkSoon()
     pushHistory()
     const baseStyle = lastUsedTextStyleRef.current
@@ -3265,6 +3268,22 @@ export function WetInkStudio({
     : effectiveInkColorObj
       ? effectiveInkColorObj.label
       : 'Custom'
+  useToolChoices(
+    {
+      hand: HANDS.find((h) => h.id === hand)?.label ?? HANDS[0].label,
+      pen: WET_NIB_PRESETS.find((n) => n.id === nibId)?.label ?? WET_NIB_PRESETS[0].label,
+      ink:
+        (!isSignature && WET_SPECIAL_INKS.find((x) => x.id === specialInkId)?.label) ||
+        (WET_STANDARD_INKS.find((x) => x.color.toLowerCase() === inkColor.toLowerCase())?.label ?? 'Custom'),
+      paper: bgMode === 'transparent' ? 'Transparent' : isSolidBg ? 'Solid color' : bgMode === 'photo' ? 'Photo' : paperPreset,
+    },
+    pages[activePageIdx]?.id,
+    active
+  )
+  const hasFreehand = freehandCount > 0
+  useEffect(() => {
+    if (hasFreehand) trackFeature('draw')
+  }, [hasFreehand])
   const effectiveLetterSize = selectedTextItem?.textData?.letterSize ?? letterSize
   const effectiveVariation = selectedTextItem?.textData?.variation ?? variation
   const neatPct = Math.round(((1.6 - effectiveVariation) / 1.4) * 100)
@@ -3563,6 +3582,7 @@ export function WetInkStudio({
   }
 
   const handleAddPage = () => {
+    trackFeature('new page')
     editedRef.current = true
     const updated = captureCurrentPageSnapshot(activePageIdx, pages)
     const blankPage: WetStudioPage = {
@@ -3670,7 +3690,7 @@ export function WetInkStudio({
     }
     if (!doc) return
     doc.save(`${exportBase}.pdf`)
-    window.dispatchEvent(new CustomEvent('tackii:export-complete'))
+    window.dispatchEvent(new CustomEvent('tackii:export-complete', { detail: 'pdf' }))
     toast(`Downloaded ${updated.length}-page PDF`)
   }
 
@@ -3710,6 +3730,7 @@ export function WetInkStudio({
                 tone="ghost"
                 className="ed-top-secondary"
                 onClick={() => {
+                  trackFeature('replay')
                   refreshInkInPlace(() => controllerRef.current?.replay())
                   replayAllFloatingText()
                 }}
@@ -4148,6 +4169,7 @@ export function WetInkStudio({
                   title="New handwritten take"
                   aria-label="New handwritten take"
                   onClick={() => {
+                    trackFeature('new take')
                     setDiceSpin((k) => k + 1)
                     if (selectedTextItem) {
                       updateTextLayer(

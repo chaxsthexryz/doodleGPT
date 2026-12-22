@@ -876,13 +876,6 @@ a.ui-btn {
 #signature-root:has(.ed-body) {
   min-height: 0;
 }
-.ed-card {
-  --ed-body-h: var(--tool-body-h);
-  margin-top: 10px;
-}
-.ed-page {
-  padding-top: 10px;
-}
 /* The static title that crawlers and slow connections see sits exactly where the editor's own title will. */
 [id$='-root'] > .pg-hero {
   background: none;
@@ -895,30 +888,17 @@ a.ui-btn {
 [id$='-root'] > .pg-hero .pg-eyebrow {
   display: none;
 }
-.ed-hero-title,
 [id$='-root'] > .pg-hero .pg-title {
   margin: 0;
   font-size: 26px;
   line-height: 32px;
   letter-spacing: -0.02em;
 }
-.ed-hero-lede,
 [id$='-root'] > .pg-hero .pg-lede {
   margin: 3px 0 0;
   max-width: calc(100% - 220px); /* the bird perches at the right */
   font-size: var(--text-base);
   line-height: 20px;
-}
-
-/* Small laptops: long hand, pen, ink and paper names give up width so the last pill is never cut off. */
-@media (min-width: 1181px) and (max-width: 1399px) {
-  .ed-settings .ed-pill {
-    flex-shrink: 1;
-    min-width: 0;
-  }
-  .ed-settings :is(.ed-pill-size, .ed-pill-neat, .ed-pill-dice, .wet-toggle-pill) {
-    flex-shrink: 0;
-  }
 }
 
 /* ---------- Guide & FAQ (below the editor) ---------- */

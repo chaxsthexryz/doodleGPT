@@ -902,3 +902,35 @@
   font-variant-numeric: tabular-nums;
   text-align: left;
 }
+
+/* These sizes match the static hero in pages.css. They stay in this file because the build loads pages.css first. */
+.ed-card {
+  --ed-body-h: var(--tool-body-h);
+  margin-top: 10px;
+}
+.ed-page {
+  padding-top: 10px;
+}
+.ed-hero-title {
+  margin: 0;
+  font-size: 26px;
+  line-height: 32px;
+  letter-spacing: -0.02em;
+}
+.ed-hero-lede {
+  margin: 3px 0 0;
+  max-width: calc(100% - 220px); /* the bird perches at the right */
+  font-size: var(--text-base);
+  line-height: 20px;
+}
+
+/* Small laptops: long hand, pen, ink and paper names give up width so the last pill is never cut off. */
+@media (min-width: 1181px) and (max-width: 1399px) {
+  .ed-settings .ed-pill {
+    flex-shrink: 1;
+    min-width: 0;
+  }
+  .ed-settings :is(.ed-pill-size, .ed-pill-neat, .ed-pill-dice, .wet-toggle-pill) {
+    flex-shrink: 0;
+  }
+}

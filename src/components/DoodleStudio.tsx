@@ -4,6 +4,7 @@ import { SheetZoom } from './ui/SheetZoom'
 import { DRAWING_IDEAS, INK_PRESETS } from '../data/templates'
 import { penEngine, type EngineSnapshot } from '../engine/engineClient'
 import type { PenType } from '../types/letter'
+import { trackFeature, useToolChoices } from '../utils/analytics'
 import { clearDraft, loadDraft, useAutosave } from '../utils/autosave'
 import { penGroupAttrs, penLook, penStrokePath, slicePenStrokes } from '../utils/penTypes'
 import { layoutDrawingBlock } from '../utils/strokeLayout'
@@ -222,7 +223,10 @@ export function DoodleStudio() {
   const runGeneration = useCallback((nextPrompt: string, nextSeed: number, nextDetailId: string, markDirty = false) => {
     const clean = nextPrompt.trim()
     if (!clean) return
-    if (markDirty) dirtyRef.current = true
+    if (markDirty) {
+      dirtyRef.current = true
+      trackFeature('doodle')
+    }
     const preset = DETAIL_PRESETS.find((d) => d.id === nextDetailId) ?? DETAIL_PRESETS[0]
     setActivePrompt(clean)
     setSelectedIdx(0)
@@ -421,7 +425,7 @@ export function DoodleStudio() {
       await navigator.clipboard.writeText(svgText)
       setCopiedSvg(true)
       toast('Copied single-line SVG to clipboard')
-      window.dispatchEvent(new CustomEvent('tackii:export-complete'))
+      window.dispatchEvent(new CustomEvent('tackii:export-complete', { detail: 'copy' }))
       setTimeout(() => setCopiedSvg(false), 1800)
     } catch {
       toast('Clipboard permission blocked. Use Download instead.', 'error')
@@ -434,7 +438,7 @@ export function DoodleStudio() {
     const svgText = buildStandaloneSvg(targetStrokes, inkColor, penType, strokeWidth, true)
     downloadBlob(new Blob([svgText], { type: 'image/svg+xml;charset=utf-8' }), `${slug}-single-line.svg`)
     toast('Downloaded single-line SVG')
-    window.dispatchEvent(new CustomEvent('tackii:export-complete'))
+    window.dispatchEvent(new CustomEvent('tackii:export-complete', { detail: 'svg' }))
   }
 
   const rasterizeSvgCanvas = async (targetStrokes: Array<Array<[number, number]>>) => {
@@ -468,7 +472,7 @@ export function DoodleStudio() {
     )
     downloadBlob(pngBlob, `${slug}.png`)
     toast('Downloaded transparent PNG (1600×1600)')
-    window.dispatchEvent(new CustomEvent('tackii:export-complete'))
+    window.dispatchEvent(new CustomEvent('tackii:export-complete', { detail: 'png' }))
   }
 
   const handleCopyPng = async (takeIdx?: number | null) => {
@@ -481,7 +485,7 @@ export function DoodleStudio() {
     const out = await rasterizeSvgCanvas(targetStrokes)
     const res = await copyCanvasPngToClipboard(out, `${slug}.png`)
     toast(res === 'clipboard' ? 'Copied transparent PNG to clipboard' : 'Downloaded transparent PNG (1600×1600)')
-    window.dispatchEvent(new CustomEvent('tackii:export-complete'))
+    window.dispatchEvent(new CustomEvent('tackii:export-complete', { detail: 'copy' }))
   }
 
   const sendToNotebookHref = useMemo(() => {
@@ -492,7 +496,8 @@ export function DoodleStudio() {
       seed: String(selected?.seed ?? seed),
     })
     if (preset?.strokes) params.set('strokes', String(preset.strokes))
-    return `/text-to-handwriting/?${params.toString()}`
+    // After the #, so the browser never sends the prompt to a server or to analytics.
+    return `/text-to-handwriting/#${params.toString()}`
   }, [activePrompt, inkColor, selected?.seed, seed, detailId])
 
   const saveDoodleHandoff = () => {
@@ -546,6 +551,13 @@ export function DoodleStudio() {
   const detailObj = DETAIL_PRESETS.find((d) => d.id === detailId) ?? DETAIL_PRESETS[0]
   const bgObj = BG_MODES.find((b) => b.id === bgMode) ?? BG_MODES[0]
   const strokeFill = `${((strokeWidth - 1.0) / 3.5) * 100}%`
+  useToolChoices({
+    drawing_style: detailObj.label,
+    pen: wetInkMode ? wetNibObj.label : PEN_OPTIONS.find((p) => p.value === penType)?.label ?? penType,
+    ink: wetInkMode && wetSpecialObj ? wetSpecialObj.label : inkName(displayedInkColor),
+    paper: wetInkMode ? wetPaperPreset : bgObj.label,
+    look: wetInkMode ? 'Wet ink' : 'Plain',
+  })
 
   return (
     <div className="app-shell">

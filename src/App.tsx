@@ -48,6 +48,7 @@ import type {
   PlaybackSpeed,
 } from './types/letter'
 import { extractDocumentText, loadCustomPaperFile, loadPageImageFile } from './utils/customUpload'
+import { trackFeature, useToolChoices } from './utils/analytics'
 import { exportLetterAsPdf, exportLetterAsPng, exportLetterAsSvg } from './utils/exportLetter'
 import { exportLetterAsVideo } from './utils/exportVideo'
 import { clearDraft, loadDraft, useAutosave } from './utils/autosave'
@@ -596,7 +597,7 @@ function App({ preset = 'default' }: { preset?: 'default' | 'cursive' } = {}) {
         window.history.replaceState(null, '', window.location.pathname + window.location.search)
         toast("This letter link is broken or was cut off. Ask for it again.", 'error')
       }
-      const params = new URLSearchParams(window.location.search)
+      const params = new URLSearchParams(`${window.location.search.slice(1)}&${window.location.hash.slice(1)}`)
       // Hand-off from Cursive's "Full Letters" link: start the letter with that text.
       const handoffText = params.get('text')?.trim().slice(0, MAX_LETTER_CHARS)
       if (handoffText) {
@@ -759,6 +760,7 @@ function App({ preset = 'default' }: { preset?: 'default' | 'cursive' } = {}) {
   }, [])
 
   const handleReplayAll = () => {
+    trackFeature('replay')
     setIsPaused(false)
     penEngine.setPaused(false)
     setSpeed(1)
@@ -804,6 +806,7 @@ function App({ preset = 'default' }: { preset?: 'default' | 'cursive' } = {}) {
   }
 
   const handleRandomizeHand = () => {
+    trackFeature('random hand')
     const avail = FEATURED_WRITERS.filter((w) => engine.hand.writers.length === 0 || engine.hand.writers.includes(w.id))
     const basePool = (avail.length > 1 ? avail : FEATURED_WRITERS).map((w) => w.id)
     const cursivePool = isCursive ? basePool.filter((id) => CURSIVE_WRITER_IDS.includes(id)) : []
@@ -816,6 +819,7 @@ function App({ preset = 'default' }: { preset?: 'default' | 'cursive' } = {}) {
   }
 
   const handleNewTake = () => {
+    trackFeature('new take')
     pushHistory()
     if (selectedFloatingNote) {
       handleUpdateFloatingNote(selectedFloatingNote.id, { seed: newSeed() }, true)
@@ -974,6 +978,7 @@ function App({ preset = 'default' }: { preset?: 'default' | 'cursive' } = {}) {
   }
 
   const addDoodle = (prompt: string, at?: { x: number; y: number }) => {
+    trackFeature('doodle')
     pushHistory()
     const spot = at ?? findCenterSpot(page, template, DOODLE, DOODLE)
     const block: DrawingBlock = { ...createDoodleBlock(spot.x, spot.y, prompt, activeInk, DOODLE), penType: activePenType }
@@ -991,6 +996,7 @@ function App({ preset = 'default' }: { preset?: 'default' | 'cursive' } = {}) {
   }
 
   const addTextNote = (noteText: string, at?: { x: number; y: number }) => {
+    trackFeature('text box')
     pushHistory()
     const spot = at ?? findCenterSpot(page, template, 280, 96)
     const block: HandwritingBlock = {
@@ -1042,6 +1048,7 @@ function App({ preset = 'default' }: { preset?: 'default' | 'cursive' } = {}) {
   }
 
   const handleAddPage = (afterPage?: number) => {
+    trackFeature('new page')
     if (afterPage == null) {
       pushHistory()
       const nextIdx = pageCount
@@ -1127,6 +1134,7 @@ function App({ preset = 'default' }: { preset?: 'default' | 'cursive' } = {}) {
         dataUrl: img.dataUrl,
         opacity: 1,
       }
+      trackFeature('image')
       pushHistory()
       setBlocks((prev) => [...prev, block])
       setSelectedBlockId(block.id)
@@ -1188,6 +1196,7 @@ function App({ preset = 'default' }: { preset?: 'default' | 'cursive' } = {}) {
   const handleImportDocument = async (file: File) => {
     try {
       const doc = await extractDocumentText(file)
+      trackFeature('import')
       const imported = doc.text.slice(0, MAX_LETTER_CHARS)
       const nextBlocks = syncBlocksFromText(imported, [], letterStyleRef.current).blocks
       starterCupUntouchedRef.current = false
@@ -1557,6 +1566,7 @@ function App({ preset = 'default' }: { preset?: 'default' | 'cursive' } = {}) {
   }
 
   const handleAddFreehandStroke = (points: number[]) => {
+    trackFeature('draw')
     pushHistory()
     setBlocks((prev) => addFreehandStroke(prev, points, activeInk, activePenType))
   }
@@ -1598,6 +1608,14 @@ function App({ preset = 'default' }: { preset?: 'default' | 'cursive' } = {}) {
       throw err
     }
   }
+
+  // Not template.name: an uploaded paper is named after the visitor's file.
+  useToolChoices({
+    hand: writerMeta(hand.writer).name,
+    pen: PEN_OPTIONS.find((o) => o.value === activePenType)?.label ?? activePenType,
+    ink: inkName(activeInk),
+    paper: customPaper ? 'Uploaded' : PAPER_TEMPLATES[templateId].name,
+  })
 
   const wordCount = countWords(text)
   const docTitle = customTitle !== null ? customTitle : DEFAULT_DOC_TITLE
@@ -1684,6 +1702,7 @@ function App({ preset = 'default' }: { preset?: 'default' | 'cursive' } = {}) {
 
   const [shareUrl, setShareUrl] = useState('')
   const handleCopyShareLink = async (env?: ShareEnvelope) => {
+    trackFeature('share link')
     const payload: SharedLetterPayload = serializeLetterPayload(templateId, showWaxSeal, showStamp, blocks, letterOffset, minPages)
     if (env?.to) payload.to = env.to.slice(0, 40)
     if (env?.from) payload.fr = env.from.slice(0, 40)
