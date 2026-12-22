@@ -12,14 +12,14 @@
     <title>Single-Line SVG Handwriting for Cricut | tackii Guides</title>
     <meta
       name="description"
-      content="Learn why TTF fonts draw double outlines on Cricut Pens and AxiDraw plotters, and how to export true single-line SVG handwriting and doodles in tackii."
+      content="Regular fonts make a Cricut pen trace the outline of each letter. Save a single-line SVG from tackii with the Gel pen and it writes each stroke once."
     />
     <link rel="canonical" href="https://tackii.com/guides/single-line-svg-cricut-plotter/" />
     <meta property="og:site_name" content="tackii" />
     <meta property="og:title" content="Single-Line SVG Handwriting for Cricut | tackii Guides" />
     <meta
       property="og:description"
-      content="Learn why TTF fonts draw double outlines on Cricut Pens and AxiDraw plotters, and how to export true single-line SVG handwriting and doodles in tackii."
+      content="Regular fonts make a Cricut pen trace the outline of each letter. Save a single-line SVG from tackii with the Gel pen and it writes each stroke once."
     />
     <meta property="og:type" content="article" />
     <meta property="og:url" content="https://tackii.com/guides/single-line-svg-cricut-plotter/" />
@@ -30,7 +30,7 @@
     <meta name="twitter:title" content="Single-Line SVG Handwriting for Cricut | tackii Guides" />
     <meta
       name="twitter:description"
-      content="Learn why TTF fonts draw double outlines on Cricut Pens and AxiDraw plotters, and how to export true single-line SVG handwriting and doodles in tackii."
+      content="Regular fonts make a Cricut pen trace the outline of each letter. Save a single-line SVG from tackii with the Gel pen and it writes each stroke once."
     />
     <meta name="twitter:image" content="https://tackii.com/og-cover.png" />
     <script type="application/ld+json">
@@ -39,12 +39,12 @@
         "@graph": [
           {
             "@type": "Article",
-            "headline": "Exporting Single-Line SVG Handwriting for Cricut & Pen Plotters",
-            "description": "Guide to exporting open single-line vector SVG handwriting and doodles from tackii for Cricut Design Space and XY pen plotters.",
+            "headline": "How to write with a Cricut or pen plotter",
+            "description": "Regular fonts make a Cricut pen trace the outline of each letter. Save a single-line SVG from tackii with the Gel pen and it writes each stroke once.",
             "author": { "@type": "Organization", "name": "tackii" },
             "publisher": { "@type": "Organization", "name": "tackii", "url": "https://tackii.com/" },
             "datePublished": "2026-12-19",
-            "dateModified": "2026-12-19",
+            "dateModified": "2026-12-22",
             "mainEntityOfPage": "https://tackii.com/guides/single-line-svg-cricut-plotter/"
           },
           {
@@ -74,12 +74,10 @@
         <div class="legal-grid">
           <div class="legal-hero-text">
             <p class="pg-eyebrow"><a href="/guides/">Guides</a> · Plotters &amp; Cricut</p>
-            <h1 class="pg-title">Exporting Single-Line SVG Handwriting for Cricut &amp; Pen Plotters</h1>
-            <p class="pg-updated">Updated <time datetime="2026-12-19">December 19, 2026</time> · 6 min read</p>
+            <h1 class="pg-title">How to write with a Cricut or pen plotter</h1>
+            <p class="pg-updated">Updated <time datetime="2026-12-22">December 22, 2026</time> · 3 min read</p>
             <p class="pg-lede">
-              Most handwritten SVGs created from regular fonts actually contain hollow closed outlines, forcing your Cricut
-              or AxiDraw pen to trace every letter twice. Because tackii synthesizes raw pen trajectories, its SVG export
-              outputs true open single-line strokes out of the box.
+              If your Cricut keeps drawing bubble letters, the font is the problem. Here's the fix.
             </p>
           </div>
         </div>
@@ -89,65 +87,74 @@
         <nav class="legal-toc" aria-labelledby="toc-title">
           <p id="toc-title">On this page</p>
           <ul>
-            <li><a href="#why-single-line" aria-current="location">Why regular fonts double-draw</a></li>
-            <li><a href="#prepare-svg">Preparing clean plotter strokes in tackii</a></li>
-            <li><a href="#cricut-steps">Importing into Cricut Design Space</a></li>
-            <li><a href="#axidraw-inkscape">Using SVG with AxiDraw and Inkscape</a></li>
+            <li><a href="#why-single-line" aria-current="location">1. Why you get bubble letters</a></li>
+            <li><a href="#prepare-svg">2. Make your file</a></li>
+            <li><a href="#cricut-steps">3. Write it with a Cricut</a></li>
+            <li><a href="#axidraw-inkscape">4. Use a pen plotter</a></li>
           </ul>
         </nav>
 
         <article class="legal-article">
-          <h2 id="why-single-line">Why regular fonts draw hollow double outlines</h2>
+          <h2 id="why-single-line">1. Why you get bubble letters</h2>
           <p>
-            A normal computer font (<code>.ttf</code> or <code>.otf</code>) defines letters as filled polygon shapes
-            rather than a pen path. When you print on paper, the solid black fill hides the outline. When you put a
-            physical marker into a Cricut, Silhouette, or XY pen plotter, the machine follows the vector perimeter of every
-            shape: tracing around the left edge of each stem and looping back down the right edge, leaving bubble
-            letters instead of crisp single-stroke ink.
+            Letters in a normal font are filled shapes. A pen can't fill a shape, so the machine traces around
+            the edge and you get hollow letters. A single-line file only holds the path the pen takes.
           </p>
-          <p>
-            tackii never uses font outlines at all. Its pen model predicts where a nib physically travels on paper and lifts
-            between strokes. When you choose <strong>Download → SVG</strong>, tackii exports those open polylines directly
-            with <code>fill="none"</code>, meaning your pen draws every stroke once just like a human hand.
-          </p>
+          <figure class="guide-video">
+            <img src="/demo/guide/single-line.svg" width="480" height="330" loading="lazy" decoding="async" alt="The word hello from a font being traced around its edges, and hello from tackii drawn as one line" />
+            <figcaption>Top: the edge of a font. Bottom: what tackii saves with the Gel pen.</figcaption>
+          </figure>
 
-          <h2 id="prepare-svg">Preparing clean plotter strokes in tackii</h2>
-          <ul>
-            <li><strong>Pick Gel or Fountain pen mode:</strong> Both export clean open single-line paths. Avoid heavy decorative textures if your machine strictly draws centerlines.</li>
-            <li><strong>Use Blank White paper:</strong> Ruled notebook lines can add extra background vector geometry; switching <strong>Paper → Blank White</strong> gives you pure handwriting and doodle ink paths.</li>
-            <li><strong>Include doodles cleanly:</strong> Sketches created in Doodle Pad are also stroke-based vector paths, so a greeting card with a custom message and matching cat or flower doodle plots cleanly in a single job.</li>
-          </ul>
-
-          <h2 id="cricut-steps">Importing into Cricut Design Space</h2>
+          <h2 id="prepare-svg">2. Make your file</h2>
           <ol>
-            <li>In tackii, click <strong>Download → SVG</strong> to save your page vector.</li>
-            <li>Open Cricut Design Space, click <strong>Upload → Upload Image</strong>, select the downloaded <code>.svg</code>, and insert it onto your canvas.</li>
-            <li>With the imported group selected, change the <strong>Operation</strong> dropdown in the top toolbar from <em>Basic Cut</em> to <strong>Pen</strong> (otherwise Cricut tries to blade-cut every pen stroke).</li>
-            <li>If your page contains multiple ink colors or layers, select the paths that belong to the same pen color, click <strong>Attach</strong> at the bottom right so Cricut keeps their exact letter spacing and position relative to your card cut-out, and load your Fine Point Pen (<code>0.4 mm</code> works best).</li>
+            <li>Open <a href="/text-to-handwriting/">Text to Handwriting</a> and write your words.</li>
+            <li>Set Pen to Gel. Fountain saves thick and thin filled shapes, so your machine would trace those too.</li>
+            <li>Set Paper to Clean White, so there are no notebook lines in the file.</li>
+            <li>Click Download, then SVG.</li>
           </ol>
-
-          <h2 id="axidraw-inkscape">Using SVG with AxiDraw and Inkscape</h2>
           <p>
-            For AxiDraw, Bantam, or iDraw plotters running through Inkscape, open the exported SVG directly and verify page
-            dimensions (<code>Document Properties</code>). Because paths are already open centerlines with zero overlapping fill walls,
-            you do not need Hershey Text workarounds or centerline tracing plugins. Set your pen-up/pen-down speed slightly
-            slower for cursive hands like <strong>Clara</strong> or <strong>Sam</strong> so long flourishes lay down even
-            ink flow across textured cotton cardstock.
+            Each SVG holds one page, the one you have open. If you have three pages, save three files.
+          </p>
+          <p>
+            Doodles are single lines too, so you can put one next to your message or save it by itself from the
+            <a href="/doodle-generator/">Doodle Generator</a>.
+          </p>
+
+          <h2 id="cricut-steps">3. Write it with a Cricut</h2>
+          <ol>
+            <li>In Design Space, click Upload, choose your SVG, and add it to the canvas.</li>
+            <li>If there is a blank page shape behind the words, hide it or delete it.</li>
+            <li>Select the writing and change Operation from Basic Cut to Pen. Skip this and the machine will try to cut your letters out.</li>
+            <li>Select the writing and the card shape together and click Attach. This keeps the words where you put them.</li>
+            <li>Load your pen and click Make It.</li>
+          </ol>
+          <p>
+            Try it on scrap paper first. Very small writing can fill in with a thick pen, so use a fine one or
+            make the words bigger.
+          </p>
+
+          <h2 id="axidraw-inkscape">4. Use a pen plotter</h2>
+          <p>
+            For an AxiDraw or anything else you run from Inkscape, open the SVG and check the page size under
+            Document Properties. Delete the page shape if you see one, then plot it. The lines are already
+            single, so there's nothing to trace.
+          </p>
+          <p>
+            If long loops come out faint, slow the pen down.
           </p>
 
           <div class="guide-cta-box">
             <div>
-              <h3>Export your first single-line SVG</h3>
-              <p>Type a card message or sketch a doodle and download vector strokes ready for your plotter.</p>
+              <h3>Make your first file</h3>
+              <p>One word is enough to test your machine.</p>
             </div>
-            <a class="ui-btn" data-tone="primary" data-size="md" href="/doodle-generator/">Open Single-Line Doodles</a>
+            <a class="ui-btn" data-tone="primary" data-size="md" href="/text-to-handwriting/">Open Text to Handwriting</a>
           </div>
           <p class="ri-muted" style="margin-top: 20px">
             <strong>Related guides:</strong>
-            <a href="/guides/handwriting-model-vs-fonts/">Handwriting Strokes vs. Fonts</a> ·
-            <a href="/guides/doodles-and-images-on-notes/">Doodles &amp; Images Guide</a> ·
-            <a href="/cursive-generator/">Cursive Generator</a> ·
-            <a href="/how-it-works/">How tackii Works</a>
+            <a href="/guides/doodles-and-images-on-notes/">Add doodles and pictures</a> ·
+            <a href="/guides/handwriting-model-vs-fonts/">Handwriting vs. fonts</a> ·
+            <a href="/guides/printable-handwritten-cards-letters/">Print cards and letters</a>
           </p>
         </article>
       </div>

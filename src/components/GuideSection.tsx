@@ -26,8 +26,8 @@ const FAQ: { q: string; a: string; link?: { text: string; href: string } }[] = [
     a: 'Yes. Your letters and doodles are yours to print, sell or use in products like cards and Cricut projects. See the Terms for the details.',
     link: { text: 'Terms', href: '/terms' },
   },
-  { q: 'How do I print my handwritten pages?', a: 'Choose Download, then PDF, pick Letter, A4 or a folded card size, and print at 100% scale.' },
-  { q: 'What is a doodle?', a: "Type a short idea like 'a cat with a balloon'. A small sketch model draws four options stroke by stroke in your ink; pick one and move it anywhere on the page." },
+  { q: 'How do I print my handwritten pages?', a: 'Choose Download, then PDF, and print at 100% scale. The page size is US Letter or A4.' },
+  { q: 'What is a doodle?', a: "Type a short idea like 'a cat'. A small sketch model draws four options stroke by stroke in your ink; pick one and move it anywhere on the page." },
   { q: 'How do I share a letter?', a: 'Choose Share and copy the link. Whoever opens it watches your letter being written, then can save it or write one back. The letter travels inside the link.' },
 ]
 

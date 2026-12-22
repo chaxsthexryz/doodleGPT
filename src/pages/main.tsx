@@ -1,5 +1,5 @@
 /*
- * Entry for the static content pages (about/privacy/terms.html). The content itself is
+ * Entry for the static content pages (about/privacy/terms.html, how-it-works, guides). The content itself is
  * static HTML; this adds the consent banner, the "On this page" highlight and Copy address.
  */
 import { createRoot } from 'react-dom/client'
@@ -16,6 +16,21 @@ if (enableMotion()) {
   document.querySelectorAll<HTMLElement>('.pg-hero .pg-title').forEach(splitWords)
   document.querySelectorAll<HTMLElement>('.pg-hero :is(.pg-lede, .pg-updated)').forEach((el) => (el.dataset.reveal = 'line'))
   observeReveal(document)
+}
+
+// Looping clips play only while on screen. With reduced motion they wait for the play button.
+if (!window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
+  const clips = new IntersectionObserver(
+    (entries) => {
+      for (const e of entries) {
+        const video = e.target as HTMLVideoElement
+        if (e.isIntersecting) video.play().catch(() => {})
+        else video.pause()
+      }
+    },
+    { threshold: 0.4 }
+  )
+  document.querySelectorAll('video[loop]').forEach((v) => clips.observe(v))
 }
 
 // "On this page": mark the section whose heading last crossed the top band of the viewport.

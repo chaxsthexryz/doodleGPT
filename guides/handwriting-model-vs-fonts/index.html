@@ -9,17 +9,17 @@
     <link rel="icon" type="image/png" sizes="48x48" href="/favicon-48.png" />
     <link rel="icon" type="image/png" sizes="32x32" href="/favicon-32.png" />
     <link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png" />
-    <title>Handwriting Pen Strokes vs. Fonts | tackii Guides</title>
+    <title>Handwriting vs. Handwriting Fonts | tackii Guides</title>
     <meta
       name="description"
-      content="Compare real stroke-by-stroke pen synthesis with static handwriting fonts across glyph repetition, cursive joins, baseline flow, and browser privacy."
+      content="A handwriting font repeats the same letters. tackii writes each word with a moving pen, so every one comes out a little different. See them side by side."
     />
     <link rel="canonical" href="https://tackii.com/guides/handwriting-model-vs-fonts/" />
     <meta property="og:site_name" content="tackii" />
-    <meta property="og:title" content="Handwriting Pen Strokes vs. Fonts | tackii Guides" />
+    <meta property="og:title" content="Handwriting vs. Handwriting Fonts | tackii Guides" />
     <meta
       property="og:description"
-      content="Compare real stroke-by-stroke pen synthesis with static handwriting fonts across glyph repetition, cursive joins, baseline flow, and browser privacy."
+      content="A handwriting font repeats the same letters. tackii writes each word with a moving pen, so every one comes out a little different. See them side by side."
     />
     <meta property="og:type" content="article" />
     <meta property="og:url" content="https://tackii.com/guides/handwriting-model-vs-fonts/" />
@@ -27,10 +27,10 @@
     <meta property="og:image:width" content="1200" />
     <meta property="og:image:height" content="630" />
     <meta name="twitter:card" content="summary_large_image" />
-    <meta name="twitter:title" content="Handwriting Pen Strokes vs. Fonts | tackii Guides" />
+    <meta name="twitter:title" content="Handwriting vs. Handwriting Fonts | tackii Guides" />
     <meta
       name="twitter:description"
-      content="Compare real stroke-by-stroke pen synthesis with static handwriting fonts across glyph repetition, cursive joins, baseline flow, and browser privacy."
+      content="A handwriting font repeats the same letters. tackii writes each word with a moving pen, so every one comes out a little different. See them side by side."
     />
     <meta name="twitter:image" content="https://tackii.com/og-cover.png" />
     <script type="application/ld+json">
@@ -39,12 +39,12 @@
         "@graph": [
           {
             "@type": "Article",
-            "headline": "Stroke-by-Stroke Handwriting vs. Handwriting Fonts: Why It Looks Different",
-            "description": "Comparison between neural stroke-by-stroke handwriting generation and traditional static handwriting fonts.",
+            "headline": "Why handwriting fonts look fake",
+            "description": "A handwriting font repeats the same letters. tackii writes each word with a moving pen, so every one comes out a little different. See them side by side.",
             "author": { "@type": "Organization", "name": "tackii" },
             "publisher": { "@type": "Organization", "name": "tackii", "url": "https://tackii.com/" },
             "datePublished": "2026-12-19",
-            "dateModified": "2026-12-19",
+            "dateModified": "2026-12-22",
             "mainEntityOfPage": "https://tackii.com/guides/handwriting-model-vs-fonts/"
           },
           {
@@ -74,11 +74,10 @@
         <div class="legal-grid">
           <div class="legal-hero-text">
             <p class="pg-eyebrow"><a href="/guides/">Guides</a> · How It Works</p>
-            <h1 class="pg-title">Stroke-by-Stroke Handwriting vs. Handwriting Fonts</h1>
-            <p class="pg-updated">Updated <time datetime="2026-12-19">December 19, 2026</time> · 4 min read</p>
+            <h1 class="pg-title">Why handwriting fonts look fake</h1>
+            <p class="pg-updated">Updated <time datetime="2026-12-22">December 22, 2026</time> · 2 min read</p>
             <p class="pg-lede">
-              At first glance a script font can pass as casual writing, until two “e”s or “t”s sit side by side. Here is
-              what happens under the hood when a pen model draws letters live instead of stamping a font glyph.
+              A font stamps the same letter again and again. A person can't do that, even if they try.
             </p>
           </div>
         </div>
@@ -88,98 +87,116 @@
         <nav class="legal-toc" aria-labelledby="toc-title">
           <p id="toc-title">On this page</p>
           <ul>
-            <li><a href="#telltale-font" aria-current="location">Why fonts give themselves away</a></li>
-            <li><a href="#comparison">Side-by-side comparison</a></li>
-            <li><a href="#how-pen-model-works">How tackii draws in your browser</a></li>
-            <li><a href="#when-to-use-which">When each approach works best</a></li>
+            <li><a href="#telltale-font" aria-current="location">1. The giveaway</a></li>
+            <li><a href="#how-pen-model-works">2. What tackii does</a></li>
+            <li><a href="#comparison">3. Side by side</a></li>
+            <li><a href="#when-to-use-which">4. Which one to use</a></li>
           </ul>
         </nav>
 
         <article class="legal-article">
-          <h2 id="telltale-font">Why static fonts give themselves away</h2>
+          <h2 id="telltale-font">1. The giveaway</h2>
           <p>
-            Almost every classic “text to handwriting” website simply takes your paragraph and renders it inside an HTML
-            canvas using a handwritten Google Font or uploaded <code>.ttf</code> file, sometimes adding slight random
-            character rotation. Even with jitter, every lowercase “a”, “r”, and “g” remains pixel-identical. The human
-            eye spots repeated identical loops in half a second, especially on double letters like “letter”, “better”,
-            or “coffee”.
+            Write "lovely" four times on paper and you get four different words. Type it four times in a
+            handwriting font and you usually get the same word four times.
           </p>
+          <figure class="guide-video is-tall">
+            <video muted loop playsinline controls preload="none" width="864" height="1080" poster="/demo/guide/font-vs-tackii.webp" aria-label="The word lovely four times in a cursive font and four times in tackii, then each set stacked on top of itself">
+              <source src="/demo/guide/font-vs-tackii.mp4" type="video/mp4" />
+            </video>
+            <figcaption>Stack the four font words and they line up perfectly. Stack the tackii ones and you can see every try.</figcaption>
+          </figure>
           <p>
-            In addition, static fonts treat connections stiffly. Real pen movement carries momentum out of the previous
-            letter and enters the next character at a slightly different angle depending on whether you just wrote “qu”,
-            “th”, or “br”.
+            Look for double letters too, like the two l's in "hello". In a lot of fonts they're twins. Some
+            fancier fonts carry a few spare versions of each letter and swap between them. That helps, but the
+            same shapes still come around again in a long letter.
           </p>
 
-          <h2 id="comparison">Side-by-side comparison</h2>
+          <h2 id="how-pen-model-works">2. What tackii does</h2>
+          <p>
+            tackii has no set of finished letters to paste in. It moves a pen across the page and decides where
+            to go next as it writes.
+          </p>
+          <figure class="guide-video">
+            <img src="/demo/guide/next.svg" width="480" height="170" loading="lazy" decoding="async" alt="The word wonderful being written, with faint blue lines showing where the pen could go next" />
+            <figcaption>The orange dot is the pen. The blue lines are 40 places it could have gone next.</figcaption>
+          </figure>
+          <p>
+            It picks one of those paths, then does it again until the word is finished. Ask for the same word
+            tomorrow and it may take a different path. <a href="/how-it-works/">How tackii works</a> shows the
+            whole thing in pictures.
+          </p>
+
+          <h2 id="comparison">3. Side by side</h2>
           <div class="guide-table-wrap">
             <table class="guide-table">
               <thead>
                 <tr>
-                  <th>Detail</th>
-                  <th>Static Handwriting Font</th>
-                  <th>tackii Stroke-by-Stroke Model</th>
+                  <th scope="col"></th>
+                  <th scope="col">Handwriting font</th>
+                  <th scope="col">tackii</th>
                 </tr>
               </thead>
               <tbody>
                 <tr>
-                  <td>Repeated letters (“oo”, “ll”)</td>
-                  <td>Exact duplicate glyph shapes</td>
-                  <td>Each letter drawn freshly with unique curves</td>
+                  <th scope="row">Same letter twice</th>
+                  <td>Same shape, or one of a few</td>
+                  <td>Drawn again each time</td>
                 </tr>
                 <tr>
-                  <td>Letter joins</td>
-                  <td>Fixed predefined ligature height</td>
-                  <td>Continuous contextual pen entry &amp; exit</td>
+                  <th scope="row">How letters join</th>
+                  <td>Set ahead of time</td>
+                  <td>The pen carries on into the next letter</td>
                 </tr>
                 <tr>
-                  <td>Line &amp; word rhythm</td>
-                  <td>Uniform mechanical kerning box</td>
-                  <td>Natural micro-variation tuned via Neat ↔ Loose</td>
+                  <th scope="row">Change one word</th>
+                  <td>Instant</td>
+                  <td>It has to write it, so wait a moment</td>
                 </tr>
                 <tr>
-                  <td>Plotter / Cricut SVG</td>
-                  <td>Hollow closed outline traced twice</td>
-                  <td>True open single-line centerline paths</td>
+                  <th scope="row">Use in Word or Canva</th>
+                  <td>As text you can edit</td>
+                  <td>As a picture, PDF, or SVG</td>
                 </tr>
                 <tr>
-                  <td>Animated replay</td>
-                  <td>Fade-in text mask only</td>
-                  <td>Genuine chronological pen stroke playback</td>
+                  <th scope="row">Watch it being written</th>
+                  <td>No</td>
+                  <td>Yes, and you can save the video</td>
+                </tr>
+                <tr>
+                  <th scope="row">Cricut or plotter pen</th>
+                  <td>Usually traces the outline</td>
+                  <td><a href="/guides/single-line-svg-cricut-plotter/">One line per stroke</a></td>
                 </tr>
               </tbody>
             </table>
           </div>
 
-          <h2 id="how-pen-model-works">How tackii runs neural pen synthesis privately</h2>
+          <h2 id="when-to-use-which">4. Which one to use</h2>
           <p>
-            Instead of shipping your letters to a cloud GPU server, tackii caches a lightweight transformer stroke model in
-            your browser once and generates sequences locally across two Web Workers so typing stays snappy. Because
-            synthesis outputs true <code>(x, y, pen-down)</code> coordinates, changing Ink color, Pen nib (Gel, Fountain,
-            Pencil, Crayon), or clicking <strong>Replay</strong> redraws the actual ink strokes at any speed without
-            losing crispness when exported as high-DPI PNG, print PDF, or SVG.
+            Use a font for a logo, a heading, or anything you'll edit a lot. It's quick, and every copy matches.
           </p>
-
-          <h2 id="when-to-use-which">When each approach makes sense</h2>
           <p>
-            If you need a clean bold headline banner at 72px for a website hero or poster, a traditional display script
-            font is fast and predictable. When you want multi-line letters, study notes, gift tags, custom PDF worksheets,
-            animated envelope links, or single-line plotter artwork that genuinely reads like someone sat down with a
-            notebook and pen, stroke-by-stroke synthesis wins cleanly.
+            Use tackii when it should feel like someone sat down and wrote it, like a letter or a page of notes.
+            You can pick from 12 styles.
           </p>
+          <figure class="guide-video">
+            <img src="/demo/guide/styles.svg" width="480" height="408" loading="lazy" decoding="async" alt="See you soon written in the twelve tackii handwriting styles: Sam, Clara, Sweep, Journal, Pocket, Notebook, Everyday, Narrow, Open, Broad, Crisp and Casual" />
+            <figcaption>All 12 styles in Text to Handwriting. Rewrite any of them and the words shift a little.</figcaption>
+          </figure>
 
           <div class="guide-cta-box">
             <div>
-              <h3>Watch the difference word by word</h3>
-              <p>Type two paragraphs and hit Replay to watch every letter draw chronologically.</p>
+              <h3>See it with your own words</h3>
+              <p>Type a word twice and compare them.</p>
             </div>
-            <a class="ui-btn" data-tone="primary" data-size="md" href="/text-to-handwriting/">Try the Pen Model</a>
+            <a class="ui-btn" data-tone="primary" data-size="md" href="/text-to-handwriting/">Open Text to Handwriting</a>
           </div>
           <p class="ri-muted" style="margin-top: 20px">
             <strong>Related guides:</strong>
-            <a href="/cursive-generator/">Cursive Generator</a> ·
-            <a href="/guides/text-to-handwriting-guide/">Text to Handwriting Guide</a> ·
-            <a href="/guides/single-line-svg-cricut-plotter/">Cricut Single-Line SVGs</a> ·
-            <a href="/wet-ink/">Calligraphy &amp; Wet Ink</a>
+            <a href="/guides/text-to-handwriting-guide/">Make typed notes look handwritten</a> ·
+            <a href="/guides/single-line-svg-cricut-plotter/">Handwriting for Cricut</a> ·
+            <a href="/how-it-works/">How tackii works</a>
           </p>
         </article>
       </div>

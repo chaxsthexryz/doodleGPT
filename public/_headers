@@ -2,3 +2,10 @@
   Strict-Transport-Security: max-age=31536000; includeSubDomains
   X-Content-Type-Options: nosniff
   Referrer-Policy: strict-origin-when-cross-origin
+
+# The pages.dev copy of the site stays out of search results
+https://tackii.pages.dev/*
+  X-Robots-Tag: noindex
+
+https://:version.tackii.pages.dev/*
+  X-Robots-Tag: noindex

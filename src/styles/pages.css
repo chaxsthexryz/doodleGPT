@@ -1292,6 +1292,40 @@ body:has(#guide-static) .app-shell {
   position: relative;
   z-index: 1;
 }
+.guide-video {
+  margin: 36px 0;
+}
+.guide-video :is(video, img) {
+  display: block;
+  width: 100%;
+  height: auto;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-lg);
+  background: #fdfdf9;
+}
+/* Square and tall clips would fill the screen at full column width. */
+.guide-video.is-tall,
+.guide-video.is-small {
+  max-width: 460px;
+}
+.guide-video figcaption {
+  margin-top: 8px;
+  font-size: var(--text-sm);
+  color: var(--color-muted);
+}
+.legal-article :is(ul, ol):not(.credit-list) + p {
+  margin-top: 12px;
+}
+.hub-card-shot {
+  width: 100%;
+  margin-bottom: 14px;
+  aspect-ratio: 16 / 9;
+  object-fit: cover;
+  object-position: top;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+  background: #fdfdf9;
+}
 .guide-about-list {
   list-style: none;
   margin: 0;

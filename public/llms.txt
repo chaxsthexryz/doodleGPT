@@ -8,7 +8,7 @@ Everything on tackii runs locally inside the user's browser tab via WebAssembly 
 
 - Price: $0 (100% free)
 - Account required: No sign-up or login required
-- Page limits: Unlimited pages, zero watermarks
+- Limits: up to 6,000 characters per letter, no watermarks
 - Commercial rights: Permitted for printed cards, stationery, documents, and plotter/Cricut projects (see `/terms`)
 
 ## Core Tools
@@ -21,14 +21,14 @@ Everything on tackii runs locally inside the user's browser tab via WebAssembly 
 
 ## Guides & Documentation
 
-- [How tackii Works](https://tackii.com/how-it-works/): Technical overview comparing stroke trajectory synthesis against static fonts, WebGL2 thin-film ink simulation, open centerline SVG paths, and local browser execution.
+- [How tackii Works](https://tackii.com/how-it-works/): Illustrated explanation: pen moves on a grid, guessing the next move, variation and the Neat setting, 1,192 handwriting styles, doodles, wet ink on paper, single-line SVG, and what downloads to your device.
 - [Guides Index](https://tackii.com/guides/): All step-by-step handwriting, worksheet, and plotter tutorials.
-- [Formatting & Styling Realistic Handwritten Notes](https://tackii.com/guides/text-to-handwriting-guide/): Practical tips on choosing handwriting styles, tuning Neat/Loose looseness, selecting nibs, and placing margin notes.
-- [Write on Custom Lined Paper & PDFs](https://tackii.com/guides/custom-lined-paper-pdf/): Aligning handwriting and floating notes onto uploaded notebook sheets and PDF worksheets.
-- [Single-Line SVG Handwriting for Cricut & Plotters](https://tackii.com/guides/single-line-svg-cricut-plotter/): Exporting true open single-line SVGs for Cricut Pens and AxiDraw without hollow double outlines.
-- [Stroke-by-Stroke Handwriting vs. Fonts](https://tackii.com/guides/handwriting-model-vs-fonts/): Comparison across glyph variation, letter connections, line rhythm, and animated playback.
-- [Printable Handwritten Cards & Print Settings](https://tackii.com/guides/printable-handwritten-cards-letters/): Choosing US Letter, A4, or folded card layouts and printing at 100% scale.
-- [Adding Hand-Drawn Doodles and Images to Notes](https://tackii.com/guides/doodles-and-images-on-notes/): Pairing pen sketches and transparent PNG stickers with multi-page letters.
+- [How to make typed notes look handwritten](https://tackii.com/guides/text-to-handwriting-guide/): Add text, pick one of 12 styles, choose pen, ink and paper, and save as PDF, PNG, SVG or video.
+- [How to write on your own lined paper or worksheet](https://tackii.com/guides/custom-lined-paper-pdf/): Upload a PNG, JPG, WEBP or the first page of a PDF, match Size to the line gap, and fill in blanks with text boxes.
+- [How to write with a Cricut or pen plotter](https://tackii.com/guides/single-line-svg-cricut-plotter/): Save a single-line SVG with the Gel pen, set the Cricut operation to Pen, and attach it.
+- [Why handwriting fonts look fake](https://tackii.com/guides/handwriting-model-vs-fonts/): Side-by-side comparison of repeated font letters and words written stroke by stroke.
+- [How to print handwritten cards and letters](https://tackii.com/guides/printable-handwritten-cards-letters/): Paper and ink choices, automatic US Letter or A4 PDF, and printing at 100% scale.
+- [How to add doodles and pictures to your notes](https://tackii.com/guides/doodles-and-images-on-notes/): Short prompts give four pen drawings; add PNG, JPG, WEBP or GIF pictures and move them around.
 
 ## Company & Policies
 
