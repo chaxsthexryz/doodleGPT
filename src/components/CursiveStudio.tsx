@@ -1,4 +1,5 @@
 import { SpeedButton, speedMultiplier, DEFAULT_SPEED, type SpeedId } from './ui/SpeedButton'
+import { StageBar, useStage } from './ui/StageBar'
 import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react'
 import {
   AlignCenter,
@@ -502,6 +503,8 @@ export function CursiveStudio() {
   const svgRef = useRef<SVGSVGElement>(null)
   const stageScrollRef = useRef<HTMLDivElement>(null)
   const cardRef = useRef<HTMLDivElement>(null)
+  const [barDock, setBarDock] = useState<HTMLDivElement | null>(null)
+  useStage(stageScrollRef, cardRef)
   const textareaRef = useRef<HTMLTextAreaElement>(null)
   const overlayFileRef = useRef<HTMLInputElement>(null)
   const bgFileRef = useRef<HTMLInputElement>(null)
@@ -2180,6 +2183,7 @@ export function CursiveStudio() {
                   setEditingTextId(null)
                 }}
               >
+                <div ref={setBarDock} className="stage-bar-dock" />
                 <div ref={stageScrollRef} className="tool-stage-scroll">
                   <div
                     ref={cardRef}
@@ -2275,6 +2279,7 @@ export function CursiveStudio() {
                       })
                     }}
                   >
+                    <div className="stage-clip">
                     {bgMode === 'photo' && bgPhoto && (
                       <img
                         className="wet-bg-layer"
@@ -2421,6 +2426,7 @@ export function CursiveStudio() {
                           }}
                         />
                       ))}
+                    </div>
 
                     {snapGuides.x && <div className="canva-snap-x" aria-hidden="true" />}
                     {snapGuides.y && <div className="canva-snap-y" aria-hidden="true" />}
@@ -2495,10 +2501,6 @@ export function CursiveStudio() {
                           window.addEventListener('pointerup', onUp)
                         }
 
-                        const placeAbove = cyPct - hPct / 2 > 14
-                        const barTopPct = placeAbove
-                          ? Math.max(4, cyPct - hPct / 2 - 2)
-                          : Math.min(92, cyPct + hPct / 2 + 8)
 
                         return (
                           <>
@@ -2555,17 +2557,7 @@ export function CursiveStudio() {
                                 )}
                               </button>
                             </div>
-                            <div
-                              className="canva-float-bar"
-                              style={{
-                                left: `${Math.max(24, Math.min(76, cxPct))}%`,
-                                top: `${barTopPct}%`,
-                                transform: placeAbove ? 'translate(-50%, -100%)' : 'translate(-50%, 0)',
-                              }}
-                              onClick={(e) => e.stopPropagation()}
-                              onPointerDown={(e) => e.stopPropagation()}
-                              onMouseDown={(e) => e.stopPropagation()}
-                            >
+                            <StageBar dock={barDock} label="Handwriting">
                               {inkTransform.rotation !== 0 && (
                                 <button
                                   type="button"
@@ -2628,7 +2620,7 @@ export function CursiveStudio() {
                                 </button>
                                 </>
                               )}
-                            </div>
+                            </StageBar>
                           </>
                         )
                       })()}
@@ -2711,14 +2703,6 @@ export function CursiveStudio() {
                           imgItem.kind === 'text'
                             ? imgItem.naturalWidth / Math.max(1, imgItem.naturalHeight)
                             : getCroppedAspect(imgItem.naturalWidth, imgItem.naturalHeight, imgItem.crop)
-                        const approxHPct =
-                          imgItem.widthPct *
-                          (1 / croppedAR) *
-                          (SVG_W / Math.max(1, stageGeometry.svgHeight))
-                        const placeAbove = imgItem.yPct - approxHPct / 2 > 14
-                        const barTopPct = placeAbove
-                          ? Math.max(4, imgItem.yPct - approxHPct / 2 - 2)
-                          : Math.min(92, imgItem.yPct + approxHPct / 2 + 8)
 
                         return (
                           <>
@@ -2795,17 +2779,7 @@ export function CursiveStudio() {
                                 )}
                               </button>
                             </div>
-                            <div
-                              className="canva-float-bar"
-                              style={{
-                                left: `${Math.max(28, Math.min(72, imgItem.xPct))}%`,
-                                top: `${barTopPct}%`,
-                                transform: placeAbove ? 'translate(-50%, -100%)' : 'translate(-50%, 0)',
-                              }}
-                              onClick={(e) => e.stopPropagation()}
-                              onPointerDown={(e) => e.stopPropagation()}
-                              onMouseDown={(e) => e.stopPropagation()}
-                            >
+                            <StageBar dock={barDock} label="Selected item">
                               {imgItem.kind === 'text' && imgItem.textData ? (
                                 <>
                                   <button
@@ -2996,7 +2970,7 @@ export function CursiveStudio() {
                               >
                                 <Trash2 size={13} />
                               </button>
-                            </div>
+                            </StageBar>
                           </>
                         )
                       })()}

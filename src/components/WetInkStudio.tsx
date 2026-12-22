@@ -1,4 +1,5 @@
 import { SpeedButton, speedMultiplier, DEFAULT_SPEED, type SpeedId } from './ui/SpeedButton'
+import { StageBar, stageRoom, useStage } from './ui/StageBar'
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import {
   ArrowDownToLine,
@@ -451,7 +452,8 @@ export function WetInkStudio({
   const [customSize, setCustomSize] = useState({ w: 1080, h: 1350 })
   const [bgColor, setBgColor] = useState('#fde7ef')
   const panRef = useRef<{ pointerId: number; x: number; y: number; left: number; top: number; moved: boolean } | null>(null)
-  const justPannedRef = useRef(false)
+  const [barDock, setBarDock] = useState<HTMLDivElement | null>(null)
+  useStage(stageScrollRef, frameRef)
   const [isPanning, setIsPanning] = useState(false)
   const [historyVersion, setHistoryVersion] = useState(0)
   const [pages, setPages] = useState<WetStudioPage[]>(() => [
@@ -1890,12 +1892,6 @@ export function WetInkStudio({
   const finishStagePan = (e: React.PointerEvent<HTMLDivElement>) => {
     const pan = panRef.current
     if (!pan || pan.pointerId !== e.pointerId) return
-    if (pan.moved) {
-      justPannedRef.current = true
-      window.setTimeout(() => {
-        justPannedRef.current = false
-      }, 0)
-    }
     try {
       if (e.currentTarget.hasPointerCapture?.(e.pointerId)) e.currentTarget.releasePointerCapture(e.pointerId)
     } catch {
@@ -3493,6 +3489,7 @@ export function WetInkStudio({
                   setEditingTextId(null)
                 }}
               >
+                <div ref={setBarDock} className="stage-bar-dock" />
                 <div
                   ref={stageScrollRef}
                   className="tool-stage-scroll"
@@ -3504,13 +3501,6 @@ export function WetInkStudio({
                   onMouseDown={(e) => {
                     if (e.button === 1) e.preventDefault()
                   }}
-                  onClickCapture={(e) => {
-                    if (justPannedRef.current) {
-                      justPannedRef.current = false
-                      e.stopPropagation()
-                      e.preventDefault()
-                    }
-                  }}
                 >
                   <div
                     ref={frameRef}
@@ -3520,7 +3510,8 @@ export function WetInkStudio({
                       const unclamped = zoom === 1 ? {} : { maxWidth: 'none', maxHeight: 'none', flexShrink: 0 }
                       if (frameAspect) {
                         const el = stageScrollRef.current
-                        const boxAspect = el && el.clientHeight > 0 ? el.clientWidth / el.clientHeight : 1.25
+                        const room = el && stageRoom(el)
+                        const boxAspect = room && room.h > 0 ? room.w / room.h : 1.25
                         const wide = frameAspect >= boxAspect
                         return {
                           aspectRatio: `${frameAspect}`,
@@ -3607,6 +3598,7 @@ export function WetInkStudio({
                       })
                     }}
                   >
+                    <div className="stage-clip">
                     {bgMode === 'photo' && bgPhoto && (
                       <img
                         className="wet-bg-layer"
@@ -3776,6 +3768,7 @@ export function WetInkStudio({
                         <span className="sig-baseline-rule" />
                       </div>
                     )}
+                    </div>
 
                     {snapGuides.x && <div className="canva-snap-x" aria-hidden="true" />}
                     {snapGuides.y && <div className="canva-snap-y" aria-hidden="true" />}
@@ -3852,10 +3845,6 @@ export function WetInkStudio({
                           window.addEventListener('pointerup', onUp)
                         }
 
-                        const placeAbove = cyPct - hPct / 2 > 14
-                        const barTopPct = placeAbove
-                          ? Math.max(4, cyPct - hPct / 2 - 2)
-                          : Math.min(94, cyPct + hPct / 2 + 8)
 
                         return (
                           <>
@@ -3912,17 +3901,7 @@ export function WetInkStudio({
                                 )}
                               </button>
                             </div>
-                            <div
-                              className="canva-float-bar"
-                              style={{
-                                left: `${Math.max(24, Math.min(76, cxPct))}%`,
-                                top: `${barTopPct}%`,
-                                transform: placeAbove ? 'translate(-50%, -100%)' : 'translate(-50%, 0)',
-                              }}
-                              onClick={(e) => e.stopPropagation()}
-                              onPointerDown={(e) => e.stopPropagation()}
-                              onMouseDown={(e) => e.stopPropagation()}
-                            >
+                            <StageBar dock={barDock} label="Handwriting">
                               {inkTransform.rotation !== 0 && (
                                 <button
                                   type="button"
@@ -3987,7 +3966,7 @@ export function WetInkStudio({
                                 </button>
                                 </>
                               )}
-                            </div>
+                            </StageBar>
                           </>
                         )
                       })()}
@@ -4073,14 +4052,6 @@ export function WetInkStudio({
                           imgItem.kind === 'text'
                             ? imgItem.naturalWidth / Math.max(1, imgItem.naturalHeight)
                             : getCroppedAspect(imgItem.naturalWidth, imgItem.naturalHeight, imgItem.crop)
-                        const approxHPct =
-                          imgItem.widthPct *
-                          (1 / croppedAR) *
-                          (pageRef.current.width / Math.max(1, pageRef.current.height))
-                        const placeAbove = imgItem.yPct - approxHPct / 2 > 14
-                        const barTopPct = placeAbove
-                          ? Math.max(4, imgItem.yPct - approxHPct / 2 - 2)
-                          : Math.min(94, imgItem.yPct + approxHPct / 2 + 8)
 
                         return (
                           <>
@@ -4157,17 +4128,7 @@ export function WetInkStudio({
                                 )}
                               </button>
                             </div>
-                            <div
-                              className="canva-float-bar"
-                              style={{
-                                left: `${Math.max(28, Math.min(72, imgItem.xPct))}%`,
-                                top: `${barTopPct}%`,
-                                transform: placeAbove ? 'translate(-50%, -100%)' : 'translate(-50%, 0)',
-                              }}
-                              onClick={(e) => e.stopPropagation()}
-                              onPointerDown={(e) => e.stopPropagation()}
-                              onMouseDown={(e) => e.stopPropagation()}
-                            >
+                            <StageBar dock={barDock} label="Selected item">
                               {imgItem.kind === 'text' && imgItem.textData ? (
                                 <>
                                   <button
@@ -4363,7 +4324,7 @@ export function WetInkStudio({
                               >
                                 <Trash2 size={13} />
                               </button>
-                            </div>
+                            </StageBar>
                           </>
                         )
                       })()}
@@ -4439,7 +4400,7 @@ export function WetInkStudio({
                   onAddImage={() => overlayFileRef.current?.click()}
                 />
 
-                <SheetZoom zoom={zoom} onChange={setZoom} />
+                <SheetZoom zoom={zoom} onChange={setZoom} stopPropagation />
 
                 {ctxMenu && (() => {
                   const targetItem =

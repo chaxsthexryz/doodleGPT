@@ -28,7 +28,7 @@
   min-height: 0;
   overflow: auto;
   overscroll-behavior: contain;
-  padding: 24px 24px 96px;
+  padding: 58px 24px 96px;
   scrollbar-width: thin;
   scrollbar-color: var(--color-border) transparent;
 }
@@ -71,8 +71,10 @@
   pointer-events: none;
 }
 
+/* overflow: a selection box stays visible past the page edge; the items themselves are clipped to the page */
 .letter-svg {
   position: relative;
+  overflow: visible;
   display: block;
   width: 100%;
   height: auto;
@@ -276,11 +278,16 @@
   vector-effect: non-scaling-stroke;
 }
 
-/* Floating toolbar under the selected doodle */
+/* Actions for the selected item, docked at the top of the canvas (the page scrolls below it) */
 .selection-bar {
   position: absolute;
-  z-index: 2;
+  z-index: 6;
+  top: 9px;
+  left: 50%;
   translate: -50% 0;
+  max-width: calc(100% - 16px);
+  overflow-x: auto;
+  scrollbar-width: none;
   display: flex;
   align-items: center;
   gap: 2px;
@@ -305,6 +312,10 @@
   height: 18px;
   margin: 0 2px;
   background: var(--color-border);
+}
+
+.selection-bar > * {
+  flex: none;
 }
 
 .mini-btn {
@@ -1077,6 +1088,27 @@ body.is-eyedropper-active * {
   margin: 0;
   background: transparent;
   cursor: pointer;
+}
+
+/* Docked bar on narrow canvases: shorter first, then it scrolls sideways with delete always in reach. */
+@media (max-width: 1180px) {
+  .canva-float-bar .float-range,
+  .selection-bar .float-range {
+    width: 48px;
+  }
+
+  .canva-float-bar .canva-float-btn,
+  .selection-bar .mini-btn {
+    padding-inline: 7px;
+  }
+
+  .canva-float-bar > .is-danger,
+  .selection-bar > .is-danger {
+    position: sticky;
+    right: 0;
+    background: var(--color-bg);
+    box-shadow: -6px 0 6px var(--color-bg);
+  }
 }
 
 .float-range::-webkit-slider-runnable-track {

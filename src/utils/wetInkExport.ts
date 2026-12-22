@@ -40,6 +40,7 @@ export function downloadBlob(blob: Blob, filename: string): void {
   a.click()
   document.body.removeChild(a)
   setTimeout(() => URL.revokeObjectURL(url), 1000)
+  window.dispatchEvent(new CustomEvent('tackii:export-complete'))
 }
 
 export function snapshotCanvas2D(sourceCanvas: HTMLCanvasElement): HTMLCanvasElement {

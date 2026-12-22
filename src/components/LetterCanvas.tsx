@@ -710,7 +710,30 @@ export const LetterCanvas = React.memo<LetterCanvasProps>(({
     onAddFreehandStroke?.(points.map((v) => Math.round(v * 100) / 100))
   }
 
-  const handlePointerMove = (e: React.PointerEvent<SVGSVGElement>) => {
+  const pressedPaperRef = useRef(false)
+  const isPaper = (e: React.SyntheticEvent) =>
+    e.target === e.currentTarget || Boolean((e.target as Element).closest('[data-paper-bg="true"]'))
+
+  /** Cuts an item's drawing at the page edge (null when it is fully on the page). Lives in the item's own coordinates. */
+  const pageEdgeClip = (id: string, x: number, y: number, box: { x: number; y: number; w: number; h: number }, rot: number) => {
+    const cx = box.x + box.w / 2
+    const cy = box.y + box.h / 2
+    const reach = rot ? Math.hypot(box.w, box.h) / 2 : box.w / 2
+    if (x + cx - reach >= 0 && x + cx + reach <= W) return null
+    return (
+      <clipPath id={`page-edge-${id}`}>
+        <rect
+          x={0}
+          y={pageTop(pageAt(y + cy, template), template)}
+          width={W}
+          height={H}
+          transform={`rotate(${-rot}, ${cx}, ${cy}) translate(${-x}, ${-y})`}
+        />
+      </clipPath>
+    )
+  }
+
+  const handlePointerMove = (e: Pick<React.PointerEvent<SVGSVGElement>, 'clientX' | 'clientY' | 'nativeEvent'>) => {
     if (drawing) {
       // Coalesced events keep fast strokes smooth on high-rate pens and touchscreens.
       const events = e.nativeEvent.getCoalescedEvents?.() ?? []
@@ -813,8 +836,8 @@ export const LetterCanvas = React.memo<LetterCanvasProps>(({
     if (drag.kind === 'move') {
       const offX = drag.boxOffX ?? 0
       const offY = drag.boxOffY ?? 0
-      const minX = 16 - offX
-      const maxX = W - Math.min(drag.width, 160) - 16 - offX
+      const minX = 48 - drag.width - offX
+      const maxX = W - 48 - offX
       let nextX = Math.round(Math.max(minX, Math.min(maxX, drag.origX + dx)))
       let nextY = clampToPage(drag.origY + offY + dy, drag.height, template, pageCount) - offY
       const pIdx = pageAt(nextY + offY + drag.height / 2, template)
@@ -832,16 +855,16 @@ export const LetterCanvas = React.memo<LetterCanvasProps>(({
     // Resize from any corner inside the block's page: the opposite edge stays put.
     const top = pageTop(pageAt(drag.origY + drag.origH / 2, template), template)
     const span = (orig: number, size: number, d: number, far: 0 | 1, min: number, limit: number) => {
-      if (far) return [orig, Math.round(Math.max(min, Math.min(limit - orig - 16, size + d)))]
+      if (far) return [orig, Math.round(Math.max(min, Math.min(Math.max(size, limit - orig - 16), size + d)))]
       const end = orig + size
-      const start = Math.round(Math.max(16, Math.min(end - min, orig + d)))
+      const start = Math.round(Math.max(Math.min(orig, 16), Math.min(end - min, orig + d)))
       return [start, end - start]
     }
     if (drag.aspectRatio) {
       const ar = drag.aspectRatio
       const anchorX = drag.hx ? drag.origX : drag.origX + drag.origW
       const anchorY = drag.hy ? drag.origY : drag.origY + drag.origH
-      const maxWFromX = drag.hx ? W - 16 - anchorX : anchorX - 16
+      const maxWFromX = Math.max(drag.origW, drag.hx ? W - 16 - anchorX : anchorX - 16)
       const maxHFromY = drag.hy ? top + H - 16 - anchorY : anchorY - (top + 16)
       const minW = Math.max(48, Math.round(48 * ar))
       const maxW = Math.max(minW, Math.min(maxWFromX, maxHFromY * ar))
@@ -868,12 +891,33 @@ export const LetterCanvas = React.memo<LetterCanvasProps>(({
     }
   }
 
+  // A drag keeps going when the mouse leaves the page.
+  const dragHandlersRef = useRef({ move: handlePointerMove, up: () => {} })
+  useEffect(() => {
+    const outside = (e: PointerEvent) => dragRef.current && !svgRef.current?.contains(e.target as Node)
+    const onMove = (e: PointerEvent) => {
+      if (outside(e)) dragHandlersRef.current.move({ clientX: e.clientX, clientY: e.clientY, nativeEvent: e })
+    }
+    const onUp = (e: PointerEvent) => {
+      if (outside(e)) dragHandlersRef.current.up()
+    }
+    window.addEventListener('pointermove', onMove)
+    window.addEventListener('pointerup', onUp)
+    window.addEventListener('pointercancel', onUp)
+    return () => {
+      window.removeEventListener('pointermove', onMove)
+      window.removeEventListener('pointerup', onUp)
+      window.removeEventListener('pointercancel', onUp)
+    }
+  }, [])
+
   const handlePointerUp = () => {
     dragRef.current = null
     setSnapGuides({ x: null, y: null, pageTop: 0 })
     setRotatingDeg(null)
     finishToolStroke()
   }
+  dragHandlersRef.current = { move: handlePointerMove, up: handlePointerUp }
 
   // Cache compiled SVG paths for completed strokes per block so 60fps frames skip rebuilding finished paragraphs.
   const blockPathCache = useMemo(() => {
@@ -1158,11 +1202,15 @@ export const LetterCanvas = React.memo<LetterCanvasProps>(({
             onPointerCancel={handlePointerUp}
             onPointerLeave={() => {
               moveEraserCursor(0, 0, false)
-              handlePointerUp()
+              if (!dragRef.current) handlePointerUp()
+            }}
+            onPointerDownCapture={(e) => {
+              pressedPaperRef.current = isPaper(e)
             }}
             onClick={(e) => {
-              if (!interactive) return
-              if (e.target === e.currentTarget || (e.target as Element).closest('[data-paper-bg="true"]')) onSelectBlock?.(null)
+              // Selecting swaps the element under the mouse, so the click can land on the paper even though the press did not.
+              if (!interactive || !pressedPaperRef.current) return
+              if (isPaper(e)) onSelectBlock?.(null)
             }}
           >
             <PaperDefs />
@@ -1203,6 +1251,7 @@ export const LetterCanvas = React.memo<LetterCanvasProps>(({
                 const rot = b.rotation ?? 0
                 const isCropping = isSelected && croppingBlockId === b.id
                 const clipId = `img-crop-${b.id}`
+                const edgeClip = pageEdgeClip(b.id, b.x, b.y, { x: 0, y: 0, w: b.width, h: b.height }, rot)
                 return (
                   <g
                     key={b.id}
@@ -1214,6 +1263,7 @@ export const LetterCanvas = React.memo<LetterCanvasProps>(({
                       <clipPath id={clipId}>
                         <rect x={0} y={0} width={b.width} height={b.height} />
                       </clipPath>
+                      {edgeClip}
                     </defs>
                     {isCropping && (
                       <image
@@ -1228,17 +1278,19 @@ export const LetterCanvas = React.memo<LetterCanvasProps>(({
                         pointerEvents="none"
                       />
                     )}
-                    <g clipPath={`url(#${clipId})`}>
-                      <image
-                        href={b.dataUrl}
-                        x={imgX}
-                        y={imgY}
-                        width={fullW}
-                        height={fullH}
-                        preserveAspectRatio="none"
-                        opacity={b.opacity ?? 1}
-                        pointerEvents="none"
-                      />
+                    <g clipPath={edgeClip ? `url(#page-edge-${b.id})` : undefined}>
+                      <g clipPath={`url(#${clipId})`}>
+                        <image
+                          href={b.dataUrl}
+                          x={imgX}
+                          y={imgY}
+                          width={fullW}
+                          height={fullH}
+                          preserveAspectRatio="none"
+                          opacity={b.opacity ?? 1}
+                          pointerEvents="none"
+                        />
+                      </g>
                     </g>
                     {!readOnly && (
                       <rect
@@ -1522,6 +1574,7 @@ export const LetterCanvas = React.memo<LetterCanvasProps>(({
               const hitPad = isNote ? 5 : 8
               const isSelected = b.id === selectedBlockId
               const rot = b.rotation ?? 0
+              const edgeClip = pageEdgeClip(b.id, b.x, b.y, { x: localX, y: localY, w: bw, h: bh }, rot)
               return (
                 <g
                   key={b.id}
@@ -1611,10 +1664,13 @@ export const LetterCanvas = React.memo<LetterCanvasProps>(({
                     </g>
                   )}
 
-                  <g {...penGroupAttrs(look)} pointerEvents="none">
-                    {sliced.paths.map((d, i) => (
-                      <path key={i} d={d} />
-                    ))}
+                  {edgeClip}
+                  <g clipPath={edgeClip ? `url(#page-edge-${b.id})` : undefined}>
+                    <g {...penGroupAttrs(look)} pointerEvents="none">
+                      {sliced.paths.map((d, i) => (
+                        <path key={i} d={d} />
+                      ))}
+                    </g>
                   </g>
 
                   {isSelected && (
@@ -1815,206 +1871,188 @@ export const LetterCanvas = React.memo<LetterCanvasProps>(({
               Page {k + 1} of {pageCount}
             </span>
           ))}
-
-          {selectedMainHandwriting && interactive && mainInkStats.pageBoxes.length > 0 && (() => {
-            const anchorBox = mainInkStats.pageBoxes[0]
-            const hwIdx = allBlocks.findIndex((b) => b.kind === 'handwriting' && !b.floating)
-            const isAtFront = hwIdx === allBlocks.length - 1
-            const hasOffset = letterOffset.x !== 0 || letterOffset.y !== 0
-            return (
-              <div
-                className="selection-bar"
-                role="toolbar"
-                aria-label="Main handwriting"
-                style={{
-                  left: `${((anchorBox.x + anchorBox.w / 2) / W) * 100}%`,
-                  top:
-                    anchorBox.y < 76
-                      ? `${((anchorBox.y + anchorBox.h + 18) / tallH) * 100}%`
-                      : `${((anchorBox.y - 12) / tallH) * 100}%`,
-                  translate: anchorBox.y < 76 ? '-50% 0' : '-50% -100%',
-                }}
+          </div>
+        </div>
+        {selectedMainHandwriting && interactive && mainInkStats.pageBoxes.length > 0 && (() => {
+          const hwIdx = allBlocks.findIndex((b) => b.kind === 'handwriting' && !b.floating)
+          const isAtFront = hwIdx === allBlocks.length - 1
+          const hasOffset = letterOffset.x !== 0 || letterOffset.y !== 0
+          return (
+            <div
+              className="selection-bar"
+              role="toolbar"
+              aria-label="Main handwriting"
+            >
+              <button
+                type="button"
+                className="mini-btn"
+                title={isAtFront ? 'Send behind overlays' : 'Bring in front of overlays'}
+                onClick={() => onReorderBlock?.('__handwriting__', isAtFront ? 'back' : 'front')}
               >
-                <button
-                  type="button"
-                  className="mini-btn"
-                  title={isAtFront ? 'Send behind overlays' : 'Bring in front of overlays'}
-                  onClick={() => onReorderBlock?.('__handwriting__', isAtFront ? 'back' : 'front')}
-                >
-                  <span>{isAtFront ? 'Behind layers' : 'In front'}</span>
-                </button>
-                {hasOffset && (
-                  <>
-                    <span className="selection-sep" aria-hidden="true" />
-                    <button
-                      type="button"
-                      className="mini-btn"
-                      title="Reset letter position"
-                      onClick={() => {
-                        onBlockTransformStart?.()
-                        onUpdateLetterOffset?.({ x: 0, y: 0 })
-                      }}
-                    >
-                      <span>Reset</span>
-                    </button>
-                  </>
-                )}
-                {mainInkStats.firstId && (
-                  <>
-                    <span className="selection-sep" aria-hidden="true" />
-                    <button type="button" className="mini-btn" onClick={() => onFocusParagraph?.(mainInkStats.firstId!)}>
-                      <Pencil size={14} aria-hidden="true" />
-                      <span>Edit</span>
-                    </button>
-                  </>
-                )}
-              </div>
-            )
-          })()}
+                <span>{isAtFront ? 'Behind layers' : 'In front'}</span>
+              </button>
+              {hasOffset && (
+                <>
+                  <span className="selection-sep" aria-hidden="true" />
+                  <button
+                    type="button"
+                    className="mini-btn"
+                    title="Reset letter position"
+                    onClick={() => {
+                      onBlockTransformStart?.()
+                      onUpdateLetterOffset?.({ x: 0, y: 0 })
+                    }}
+                  >
+                    <span>Reset</span>
+                  </button>
+                </>
+              )}
+              {mainInkStats.firstId && (
+                <>
+                  <span className="selection-sep" aria-hidden="true" />
+                  <button type="button" className="mini-btn" onClick={() => onFocusParagraph?.(mainInkStats.firstId!)}>
+                    <Pencil size={14} aria-hidden="true" />
+                    <span>Edit</span>
+                  </button>
+                </>
+              )}
+            </div>
+          )
+        })()}
 
-          {selected && selectedBox && interactive && (() => {
-            const selIdx = allBlocks.findIndex((b) => b.id === selected.id)
-            const hwIdx = allBlocks.findIndex((b) => b.kind === 'handwriting' && !b.floating)
-            const isBehindText = hwIdx >= 0 && selIdx >= 0 && selIdx < hwIdx
-            return (
-              <div
-                className="selection-bar"
-                role="toolbar"
-                aria-label={selectedBox.label}
-                style={{
-                  left: `${((selectedBox.x + selectedBox.w / 2) / W) * 100}%`,
-                  top:
-                    selectedBox.y < 76
-                      ? `${((selectedBox.y + selectedBox.h + 64) / tallH) * 100}%`
-                      : `${((selectedBox.y - 16) / tallH) * 100}%`,
-                  translate: selectedBox.y < 76 ? '-50% 0' : '-50% -100%',
-                }}
+        {selected && selectedBox && interactive && (() => {
+          const selIdx = allBlocks.findIndex((b) => b.id === selected.id)
+          const hwIdx = allBlocks.findIndex((b) => b.kind === 'handwriting' && !b.floating)
+          const isBehindText = hwIdx >= 0 && selIdx >= 0 && selIdx < hwIdx
+          return (
+            <div
+              className="selection-bar"
+              role="toolbar"
+              aria-label={selectedBox.label}
+            >
+              {(selected.rotation ?? 0) !== 0 && (
+                <>
+                  <button
+                    type="button"
+                    className="mini-btn"
+                    title="Reset tilt to 0°"
+                    onClick={() => {
+                      onBlockTransformStart?.()
+                      onUpdateBlockRotation?.(selected.id, 0)
+                    }}
+                  >
+                    <span>0°</span>
+                  </button>
+                  <span className="selection-sep" aria-hidden="true" />
+                </>
+              )}
+              <button
+                type="button"
+                className="mini-btn"
+                title={isBehindText ? 'Move in front of handwriting' : 'Send behind handwriting'}
+                onClick={() => onReorderBlock?.(selected.id, isBehindText ? 'front' : 'back')}
               >
-                {(selected.rotation ?? 0) !== 0 && (
-                  <>
-                    <button
-                      type="button"
-                      className="mini-btn"
-                      title="Reset tilt to 0°"
-                      onClick={() => {
-                        onBlockTransformStart?.()
-                        onUpdateBlockRotation?.(selected.id, 0)
-                      }}
-                    >
-                      <span>0°</span>
-                    </button>
-                    <span className="selection-sep" aria-hidden="true" />
-                  </>
-                )}
-                <button
-                  type="button"
-                  className="mini-btn"
-                  title={isBehindText ? 'Move in front of handwriting' : 'Send behind handwriting'}
-                  onClick={() => onReorderBlock?.(selected.id, isBehindText ? 'front' : 'back')}
-                >
-                  <span>{isBehindText ? 'In front' : 'Behind text'}</span>
-                </button>
-                {selected.kind === 'image' && (
-                  <>
-                    {croppingBlockId === selected.id ? (
-                      <>
-                        <button
-                          type="button"
-                          className="mini-btn"
-                          style={{ fontWeight: 600 }}
-                          onClick={() => setCroppingBlockId(null)}
-                        >
-                          <span>Done</span>
-                        </button>
-                        {hasImageCrop(selected.crop) && (
-                          <button
-                            type="button"
-                            className="mini-btn"
-                            onClick={() => {
-                              onBlockTransformStart?.()
-                              const c = normalizeImageCrop(selected.crop)
-                              const visW = Math.max(0.15, 1 - c.left - c.right)
-                              const nextW = Math.round(selected.width)
-                              const nextH = Math.max(48, Math.round(nextW * (selected.naturalHeight / Math.max(1, selected.naturalWidth))))
-                              const dw = selected.width / visW
-                              void dw
-                              onUpdateImage?.(selected.id, {
-                                crop: { ...DEFAULT_IMAGE_CROP },
-                                height: nextH,
-                              })
-                            }}
-                          >
-                            <span>Reset crop</span>
-                          </button>
-                        )}
-                      </>
-                    ) : (
+                <span>{isBehindText ? 'In front' : 'Behind text'}</span>
+              </button>
+              {selected.kind === 'image' && (
+                <>
+                  {croppingBlockId === selected.id ? (
+                    <>
                       <button
                         type="button"
                         className="mini-btn"
-                        title="Crop image"
-                        onClick={() => setCroppingBlockId(selected.id)}
+                        style={{ fontWeight: 600 }}
+                        onClick={() => setCroppingBlockId(null)}
                       >
-                        <Crop size={14} aria-hidden="true" />
-                        <span>Crop</span>
+                        <span>Done</span>
                       </button>
-                    )}
-                    <label className="mini-btn" title="Image opacity" style={{ gap: 6 }}>
-                      <span className="canva-float-label">Opacity</span>
-                      <input
-                        type="range"
-                        min={15}
-                        max={100}
-                        step={5}
-                        value={Math.round((selected.opacity ?? 1) * 100)}
-                        aria-label="Image opacity"
-                        className="float-range"
-                        style={{ '--fill': `${(((selected.opacity ?? 1) - 0.15) / 0.85) * 100}%` } as React.CSSProperties}
-                        onChange={(e) => onUpdateImageOpacity?.(selected.id, Number(e.target.value) / 100)}
-                      />
-                      <span className="canva-float-value">{Math.round((selected.opacity ?? 1) * 100)}%</span>
-                    </label>
-                  </>
-                )}
-                <span className="selection-sep" aria-hidden="true" />
-                {selected.kind === 'image' ? (
-                  <>
-                    <button type="button" className="mini-btn" onClick={() => onEditBlock?.(selected.id)}>
-                      <ImagePlus size={14} aria-hidden="true" />
-                      <span>Replace</span>
+                      {hasImageCrop(selected.crop) && (
+                        <button
+                          type="button"
+                          className="mini-btn"
+                          onClick={() => {
+                            onBlockTransformStart?.()
+                            const c = normalizeImageCrop(selected.crop)
+                            const visW = Math.max(0.15, 1 - c.left - c.right)
+                            const nextW = Math.round(selected.width)
+                            const nextH = Math.max(48, Math.round(nextW * (selected.naturalHeight / Math.max(1, selected.naturalWidth))))
+                            const dw = selected.width / visW
+                            void dw
+                            onUpdateImage?.(selected.id, {
+                              crop: { ...DEFAULT_IMAGE_CROP },
+                              height: nextH,
+                            })
+                          }}
+                        >
+                          <span>Reset crop</span>
+                        </button>
+                      )}
+                    </>
+                  ) : (
+                    <button
+                      type="button"
+                      className="mini-btn"
+                      title="Crop image"
+                      onClick={() => setCroppingBlockId(selected.id)}
+                    >
+                      <Crop size={14} aria-hidden="true" />
+                      <span>Crop</span>
                     </button>
-                    <button type="button" className="mini-btn" onClick={() => onDuplicateBlock?.(selected.id)} title="Duplicate image">
-                      <Copy size={14} aria-hidden="true" />
-                      <span>Duplicate</span>
-                    </button>
-                  </>
-                ) : (
-                  <>
-                    <button type="button" className="mini-btn" onClick={() => onEditBlock?.(selected.id)}>
-                      <Pencil size={14} aria-hidden="true" />
-                      <span>Edit</span>
-                    </button>
-                    <button type="button" className="mini-btn" onClick={() => onRedrawBlock?.(selected.id)} title={selectedBox.actionLabel}>
-                      <RotateCw size={14} aria-hidden="true" />
-                      <span>{selected.kind === 'handwriting' ? 'Rewrite' : 'Redraw'}</span>
-                    </button>
-                  </>
-                )}
-                <span className="selection-sep" aria-hidden="true" />
-                <button
-                  type="button"
-                  className="mini-btn is-danger"
-                  aria-label={`Delete ${selectedBox.label.toLowerCase()}`}
-                  title={`Delete ${selectedBox.label.toLowerCase()}`}
-                  onClick={() => onDeleteBlock?.(selected.id)}
-                >
-                  <Trash2 size={14} aria-hidden="true" />
-                </button>
-              </div>
-            )
-          })()}
-          </div>
-        </div>
+                  )}
+                  <label className="mini-btn" title="Image opacity" style={{ gap: 6 }}>
+                    <span className="canva-float-label">Opacity</span>
+                    <input
+                      type="range"
+                      min={15}
+                      max={100}
+                      step={5}
+                      value={Math.round((selected.opacity ?? 1) * 100)}
+                      aria-label="Image opacity"
+                      className="float-range"
+                      style={{ '--fill': `${(((selected.opacity ?? 1) - 0.15) / 0.85) * 100}%` } as React.CSSProperties}
+                      onChange={(e) => onUpdateImageOpacity?.(selected.id, Number(e.target.value) / 100)}
+                    />
+                    <span className="canva-float-value">{Math.round((selected.opacity ?? 1) * 100)}%</span>
+                  </label>
+                </>
+              )}
+              <span className="selection-sep" aria-hidden="true" />
+              {selected.kind === 'image' ? (
+                <>
+                  <button type="button" className="mini-btn" onClick={() => onEditBlock?.(selected.id)}>
+                    <ImagePlus size={14} aria-hidden="true" />
+                    <span>Replace</span>
+                  </button>
+                  <button type="button" className="mini-btn" onClick={() => onDuplicateBlock?.(selected.id)} title="Duplicate image">
+                    <Copy size={14} aria-hidden="true" />
+                    <span>Duplicate</span>
+                  </button>
+                </>
+              ) : (
+                <>
+                  <button type="button" className="mini-btn" onClick={() => onEditBlock?.(selected.id)}>
+                    <Pencil size={14} aria-hidden="true" />
+                    <span>Edit</span>
+                  </button>
+                  <button type="button" className="mini-btn" onClick={() => onRedrawBlock?.(selected.id)} title={selectedBox.actionLabel}>
+                    <RotateCw size={14} aria-hidden="true" />
+                    <span>{selected.kind === 'handwriting' ? 'Rewrite' : 'Redraw'}</span>
+                  </button>
+                </>
+              )}
+              <span className="selection-sep" aria-hidden="true" />
+              <button
+                type="button"
+                className="mini-btn is-danger"
+                aria-label={`Delete ${selectedBox.label.toLowerCase()}`}
+                title={`Delete ${selectedBox.label.toLowerCase()}`}
+                onClick={() => onDeleteBlock?.(selected.id)}
+              >
+                <Trash2 size={14} aria-hidden="true" />
+              </button>
+            </div>
+          )
+        })()}
         {!readOnly && (() => {
           type StackEntry = { id: string; blocks: LetterBlock[] }
           const stack: StackEntry[] = []

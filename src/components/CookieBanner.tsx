@@ -2,6 +2,7 @@
 import { useEffect, useId, useRef, useState } from 'react'
 import { X } from 'lucide-react'
 import { Button } from './ui/Button'
+import { PeekingBird } from './PeekingBird'
 
 /*
  * Cookie consent (Doop P-04 banner, P-05 settings) + Google Consent Mode v2.
@@ -277,6 +278,7 @@ export function CookieBanner() {
           </div>
         )}
       </dialog>
+      <PeekingBird />
     </>
   )
 }

@@ -1,0 +1,872 @@
+/*
+ * mascot.css - Half-body 1:1 peeking bird mascot with horizontal wing,
+ * blink -> adjust glasses choreography, responsive pointer eyes, animated
+ * speech cloud, and Motion Primitives MorphingPopover feedback card.
+ */
+
+html,
+body {
+  overflow-x: clip;
+}
+
+.bird-anchor {
+  position: absolute;
+  width: 0;
+  height: 0;
+  z-index: 35;
+  pointer-events: none;
+  font-family: var(--font-sans);
+}
+
+/* Full vertical height aligned flush to the wall edge so strictly half horizontally is sliced */
+.bird-body-clip {
+  position: absolute;
+  top: -102px;
+  left: 0;
+  width: 148px;
+  height: 204px;
+  overflow: hidden;
+  pointer-events: none;
+}
+
+.bird-trigger {
+  position: absolute;
+  top: 6px;
+  left: 0;
+  width: 146px;
+  height: 188px;
+  padding: 0;
+  margin: 0;
+  border: 0;
+  background: transparent;
+  cursor: pointer;
+  pointer-events: auto;
+  transform-origin: 50% 50%;
+  transform: translateX(-164px) rotate(14deg);
+  transition: transform 620ms cubic-bezier(0.34, 1.38, 0.64, 1);
+  -webkit-tap-highlight-color: transparent;
+}
+
+.bird-trigger:focus-visible {
+  outline: 2px solid var(--color-accent);
+  outline-offset: 2px;
+  border-radius: 12px;
+}
+
+.bird-anchor.is-peeking .bird-trigger {
+  transform: translateX(-58px) rotate(22deg);
+}
+
+.bird-anchor.is-peeking .bird-trigger:hover,
+.bird-anchor.is-peeking.is-open .bird-trigger {
+  transform: translateX(-52px) rotate(24deg);
+}
+
+.bird-anchor.is-peeking.is-ducked .bird-trigger {
+  transform: translateX(-158px) rotate(14deg);
+  transition-duration: 280ms;
+}
+
+.bird-anchor.is-peeking.is-happy .bird-trigger {
+  transform: translateX(-50px) rotate(25deg);
+}
+
+.bird-svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+  filter: drop-shadow(0 6px 14px rgba(24, 0, 173, 0.14));
+}
+
+.bird-sway-wrap {
+  transform-box: fill-box;
+  transform-origin: 40% 60%;
+}
+
+.bird-anchor.is-peeking:not(.is-ducked) .bird-sway-wrap {
+  animation: bird-sway 4.2s ease-in-out infinite;
+}
+
+@keyframes bird-sway {
+  0%,
+  100% {
+    transform: rotate(0deg) translateY(0px);
+  }
+  50% {
+    transform: rotate(1.6deg) translateY(-1.5px);
+  }
+}
+
+/* Synced glasses adjust + lens gleam animation */
+.bird-glasses {
+  transform-box: fill-box;
+  transform-origin: 50% 50%;
+}
+
+.bird-anchor.is-adjusting .bird-glasses {
+  animation: bird-glasses-nudge 950ms cubic-bezier(0.25, 0.9, 0.35, 1);
+}
+
+@keyframes bird-glasses-nudge {
+  0%,
+  26% {
+    transform: translateY(0) rotate(0deg);
+  }
+  46% {
+    transform: translateY(-5.5px) rotate(-1.5deg);
+  }
+  62% {
+    transform: translateY(-4.5px) rotate(-0.5deg);
+  }
+  100% {
+    transform: translateY(0) rotate(0deg);
+  }
+}
+
+.bird-lens-gleam {
+  opacity: 0;
+  transform: translateX(-52px);
+}
+
+.bird-anchor.is-adjusting .bird-lens-gleam {
+  animation: bird-gleam-sweep 500ms ease-out 420ms;
+}
+
+@keyframes bird-gleam-sweep {
+  0% {
+    opacity: 0;
+    transform: translateX(-52px);
+  }
+  35% {
+    opacity: 0.72;
+  }
+  100% {
+    opacity: 0;
+    transform: translateX(58px);
+  }
+}
+
+/* Eyebrows, natural blink, and responsive pointer eyes */
+.bird-brows {
+  transition: transform 240ms cubic-bezier(0.34, 1.4, 0.64, 1);
+}
+
+.bird-trigger:hover .bird-brows,
+.bird-anchor.is-open .bird-brows,
+.bird-anchor.is-adjusting .bird-brows,
+.bird-anchor.is-happy .bird-brows {
+  transform: translateY(-4px);
+}
+
+.bird-blink-lid {
+  transform-box: fill-box;
+  transform-origin: 50% 0%;
+  transform: scaleY(0);
+  transition: transform 75ms ease-in;
+}
+
+.bird-anchor.is-blinking .bird-blink-lid {
+  transform: scaleY(1);
+}
+
+.bird-pupils {
+  transition: transform 42ms linear;
+}
+
+/* One horizontal curved blue wing with its joint locked on the tucked shoulder */
+.bird-horiz-wing {
+  position: absolute;
+  left: -34px;
+  top: 4px;
+  width: 96px;
+  height: 54px;
+  pointer-events: auto;
+  cursor: pointer;
+  z-index: 2;
+  opacity: 0;
+  transform-origin: 86% 62%;
+  transform: translateX(-40px) rotate(-8deg) scale(0.88);
+  transition:
+    transform 560ms cubic-bezier(0.34, 1.4, 0.64, 1),
+    opacity 220ms ease-out;
+  filter: drop-shadow(0 3px 6px rgba(24, 0, 173, 0.14));
+}
+
+.bird-anchor.is-peeking:not(.is-ducked) .bird-horiz-wing {
+  opacity: 1;
+  transform: translateX(0) rotate(0deg) scale(1);
+}
+
+.bird-anchor.is-peeking:not(.is-ducked) .bird-horiz-wing.is-hovering,
+.bird-anchor.is-peeking.is-open:not(.is-ducked) .bird-horiz-wing {
+  transform: rotate(6deg) scale(1.02);
+}
+
+.bird-anchor.is-adjusting .bird-horiz-wing {
+  animation: bird-wing-nudge-card 950ms cubic-bezier(0.25, 0.9, 0.35, 1);
+}
+
+.bird-anchor.is-happy .bird-horiz-wing {
+  animation: bird-wing-flap 420ms ease-in-out 3;
+}
+
+@keyframes bird-wing-nudge-card {
+  0% {
+    transform: rotate(0deg);
+  }
+  28% {
+    transform: rotate(44deg);
+  }
+  46% {
+    transform: rotate(54deg);
+  }
+  62% {
+    transform: rotate(52deg);
+  }
+  100% {
+    transform: rotate(0deg);
+  }
+}
+
+@keyframes bird-wing-flap {
+  0%,
+  100% {
+    transform: rotate(0deg);
+  }
+  50% {
+    transform: rotate(16deg);
+  }
+}
+
+/* ---------- Perched on a top edge (editor card or page hero) ---------- */
+.bird-anchor--top .bird-body-clip {
+  top: -83px;
+  left: -66px;
+  width: 132px;
+  height: 84px;
+}
+
+.bird-anchor--top .bird-trigger {
+  top: 17px;
+  left: 14px;
+  width: 104px;
+  height: 134px;
+  transform-origin: 50% 60%;
+  transform: translateY(84px);
+}
+
+.bird-anchor--top.is-peeking .bird-trigger {
+  transform: translateY(0);
+}
+
+.bird-anchor--top.is-peeking .bird-trigger:hover,
+.bird-anchor--top.is-peeking.is-open .bird-trigger,
+.bird-anchor--top.is-peeking.is-happy .bird-trigger {
+  transform: translateY(-6px);
+}
+
+.bird-anchor--top.is-peeking.is-adjusting .bird-trigger {
+  transform: translateY(-3px) rotate(2.5deg);
+}
+
+.bird-anchor--top.is-peeking.is-ducked .bird-trigger {
+  transform: translateY(84px);
+}
+
+.bird-anchor--top .bird-brows {
+  transition-duration: 200ms;
+}
+
+.bird-anchor--top.is-adjusting .bird-brows,
+.bird-face.is-adjusting .bird-brows {
+  transform: translateY(-9px);
+}
+
+/* Squashed flat it reads as a wing gripping the edge; stretched and leaned in it reaches the glasses */
+.bird-perch-wing {
+  position: absolute;
+  bottom: -8px;
+  width: 27px;
+  height: 45px;
+  transform-origin: 50% 100%;
+  transform: translateY(14px) scaleY(0);
+  transition: transform 420ms cubic-bezier(0.34, 1.4, 0.64, 1) 160ms;
+  pointer-events: none;
+}
+
+.bird-perch-wing--left {
+  left: -65px;
+}
+
+.bird-perch-wing--right {
+  right: -65px;
+}
+
+.bird-anchor.is-peeking:not(.is-ducked) .bird-perch-wing {
+  transform: scaleY(0.38);
+}
+
+.bird-anchor.is-adjusting .bird-perch-wing--right {
+  animation: bird-perch-nudge 950ms cubic-bezier(0.25, 0.9, 0.35, 1);
+}
+
+.bird-anchor.is-happy .bird-perch-wing {
+  animation: bird-perch-wave 420ms ease-in-out 3;
+}
+
+@keyframes bird-perch-nudge {
+  0%,
+  100% {
+    transform: scaleY(0.38);
+  }
+  28% {
+    transform: rotate(-24deg) scaleY(0.82);
+  }
+  46%,
+  62% {
+    transform: translateY(-6px) rotate(-26deg) scaleY(0.86);
+  }
+}
+
+@keyframes bird-perch-wave {
+  0%,
+  100% {
+    transform: scaleY(0.38);
+  }
+  50% {
+    transform: scaleY(0.8);
+  }
+}
+
+/* The bird is drawn smaller here, so the glasses travel further in SVG units */
+.bird-anchor--top.is-adjusting .bird-glasses,
+.bird-face.is-adjusting .bird-glasses {
+  animation: bird-glasses-nudge-top 950ms cubic-bezier(0.25, 0.9, 0.35, 1);
+}
+
+.bird-face.is-adjusting .bird-lens-gleam {
+  animation: bird-gleam-sweep 500ms ease-out 420ms;
+}
+
+@keyframes bird-glasses-nudge-top {
+  0%,
+  26%,
+  100% {
+    transform: translateY(0) rotate(0deg);
+  }
+  46%,
+  62% {
+    transform: translateY(-13px) rotate(-3deg);
+  }
+}
+
+/* ---------- Phone: just his face inside the header Feedback button ---------- */
+.site-header-feedback:has(.bird-face) > svg {
+  display: none;
+}
+
+.bird-face {
+  position: relative;
+  order: -1;
+  width: 26px;
+  height: 22px;
+  margin: -4px 0;
+  overflow: hidden;
+}
+
+.bird-face .bird-svg {
+  width: 26px;
+  height: 34px;
+  filter: none;
+}
+
+.bird-face.is-blinking .bird-blink-lid {
+  transform: scaleY(1);
+}
+
+/* ---------- MorphingPopover Root & Cloud Trigger ---------- */
+.mp-root {
+  position: relative;
+}
+
+.bird-cloud {
+  position: absolute;
+  z-index: 20;
+  width: 244px;
+  padding: 13px 28px 13px 16px;
+  border: 1.5px solid #cfd6df;
+  border-radius: 20px;
+  background: var(--color-bg);
+  color: var(--color-ink);
+  box-shadow: 0 10px 28px rgba(29, 29, 32, 0.08), 0 2px 6px rgba(29, 29, 32, 0.04);
+  pointer-events: auto;
+  cursor: pointer;
+  transition:
+    border-color 180ms ease-out,
+    box-shadow 180ms ease-out;
+}
+
+.bird-cloud:hover {
+  border-color: var(--color-accent);
+  box-shadow: 0 14px 32px rgba(242, 92, 5, 0.14), 0 2px 8px rgba(29, 29, 32, 0.06);
+}
+
+.bird-cloud:hover .bird-cloud-tail path:last-child {
+  stroke: var(--color-accent);
+}
+
+.bird-cloud--card-right {
+  left: 72px;
+  top: -118px;
+  transform-origin: 12% 100%;
+}
+
+.bird-cloud--card-top {
+  bottom: 98px;
+  transform-origin: 50% 100%;
+}
+
+.bird-cloud--top-left {
+  right: 76px;
+  bottom: 26px;
+  width: 206px;
+  transform-origin: 88% 100%;
+}
+
+.bird-cloud-tail {
+  position: absolute;
+  bottom: -16px;
+  width: 24px;
+  height: 18px;
+  overflow: visible;
+  pointer-events: none;
+}
+
+.bird-cloud--card-right .bird-cloud-tail {
+  left: 18px;
+}
+
+.bird-cloud--card-top .bird-cloud-tail {
+  left: var(--tail-x, 120px);
+}
+
+.bird-cloud--top-left .bird-cloud-tail {
+  right: 18px;
+  transform: scaleX(-1);
+}
+
+.bird-cloud-close {
+  position: absolute;
+  top: 7px;
+  right: 7px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 22px;
+  height: 22px;
+  border: 0;
+  border-radius: 999px;
+  background: transparent;
+  color: var(--color-muted);
+  cursor: pointer;
+  transition: background-color 120ms ease-out, color 120ms ease-out;
+}
+
+.bird-cloud-close:hover {
+  background: var(--color-panel);
+  color: var(--color-ink);
+}
+
+.bird-cloud-lines {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  text-align: left;
+}
+
+.bird-cloud-label {
+  display: inline-block;
+  margin: 0;
+  font-size: 14px;
+  font-weight: 600;
+  line-height: 1.38;
+  color: var(--color-ink);
+}
+
+.bird-cloud-line2-wrap {
+  display: grid;
+  grid-template-rows: 0fr;
+  opacity: 0;
+  transition:
+    grid-template-rows 360ms cubic-bezier(0.22, 1, 0.36, 1),
+    opacity 260ms ease-out;
+}
+
+.bird-cloud-line2-wrap.is-shown {
+  grid-template-rows: 1fr;
+  opacity: 1;
+}
+
+.bird-cloud-line2-inner {
+  overflow: hidden;
+}
+
+.bird-cloud-line2 {
+  margin: 3px 0 0;
+  font-size: 13.5px;
+  font-weight: 500;
+  line-height: 1.38;
+  color: var(--color-muted);
+}
+
+.bird-caret {
+  display: inline-block;
+  width: 1.5px;
+  height: 1em;
+  margin-left: 2px;
+  vertical-align: -2px;
+  background: var(--color-accent);
+  animation: bird-caret-blink 650ms steps(2) infinite;
+}
+
+@keyframes bird-caret-blink {
+  50% {
+    opacity: 0;
+  }
+}
+
+/* ---------- Motion Primitives MorphingPopover Content ---------- */
+.bird-mp-content {
+  position: absolute;
+  z-index: 25;
+  width: 292px;
+  border: 1px solid rgba(29, 29, 32, 0.11);
+  border-radius: 14px;
+  background: var(--color-bg);
+  color: var(--color-ink);
+  box-shadow:
+    0 12px 30px rgba(29, 29, 32, 0.12),
+    0 2px 6px rgba(29, 29, 32, 0.05);
+  pointer-events: auto;
+  overflow: hidden;
+}
+
+.bird-mp-content--right {
+  left: 86px;
+  top: -116px;
+}
+
+.bird-mp-content--card-top-right {
+  bottom: 94px;
+}
+
+.bird-mp-content--below {
+  top: 14px;
+  right: -66px;
+}
+
+/* Opened from the header button, so it has to sit above the header (z-index 50) */
+.bird-anchor:has(> .mp-root > .bird-mp-content--dock) {
+  z-index: 90;
+}
+
+.bird-mp-content--dock {
+  position: fixed;
+  z-index: 90;
+  max-width: calc(100vw - 24px);
+}
+
+.bird-mp-form {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+}
+
+/* Mood selector row */
+.bird-moods {
+  display: grid;
+  grid-template-columns: repeat(3, auto);
+  gap: 5px;
+  padding: 10px 10px 8px;
+  border-bottom: 1px solid rgba(29, 29, 32, 0.07);
+  background: #fafafa;
+}
+
+.bird-mood-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  height: 30px;
+  padding: 0 5px;
+  border: 1px solid var(--color-border);
+  border-radius: 9px;
+  background: var(--color-bg);
+  color: var(--color-ink);
+  font: 500 11.5px / 1 var(--font-sans);
+  cursor: pointer;
+  white-space: nowrap;
+  transition:
+    border-color 140ms ease-out,
+    background-color 140ms ease-out,
+    color 140ms ease-out,
+    transform 120ms ease-out;
+}
+
+.bird-mood-btn svg {
+  flex-shrink: 0;
+}
+
+.bird-mood-btn:hover {
+  border-color: #c5c6cc;
+  background: var(--color-panel);
+}
+
+.bird-mood-btn:active {
+  transform: scale(0.97);
+}
+
+.bird-mood-btn[aria-pressed='true'] {
+  border-color: var(--color-accent);
+  background: #fff4ed;
+  color: #b84200;
+  font-weight: 600;
+}
+
+/* Motion Primitives textarea with shared layoutId placeholder label */
+.bird-mp-field {
+  position: relative;
+}
+
+.bird-mp-floating-label {
+  position: absolute;
+  top: 12px;
+  left: 14px;
+  font-size: 13.5px;
+  font-weight: 500;
+  color: var(--color-muted);
+  pointer-events: none;
+  user-select: none;
+  transition: opacity 140ms ease-out;
+}
+
+.bird-mp-textarea {
+  display: block;
+  width: 100%;
+  min-height: 102px;
+  padding: 12px 14px;
+  border: 0;
+  background: transparent;
+  color: var(--color-ink);
+  font: 400 13.5px / 1.48 var(--font-sans);
+  resize: none;
+}
+
+.bird-mp-textarea:focus {
+  outline: none;
+}
+
+/* Optional email input separated cleanly by hairline */
+.bird-mp-email-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 0 14px;
+  border-top: 1px solid rgba(29, 29, 32, 0.08);
+  color: var(--color-muted);
+}
+
+.bird-mp-email-input {
+  flex: 1;
+  min-width: 0;
+  height: 38px;
+  border: 0;
+  background: transparent;
+  color: var(--color-ink);
+  font: 400 13px / 1 var(--font-sans);
+}
+
+.bird-mp-email-input::placeholder {
+  color: #8b8b93;
+}
+
+.bird-mp-email-input:focus {
+  outline: none;
+}
+
+/* Improved Motion Primitives bottom action bar */
+.bird-mp-actions {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 8px 12px 11px;
+  border-top: 1px solid rgba(29, 29, 32, 0.08);
+  background: #fafafa;
+}
+
+.bird-back-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 32px;
+  height: 32px;
+  border: 1px solid transparent;
+  border-radius: 9px;
+  background: transparent;
+  color: var(--color-ink);
+  cursor: pointer;
+  transition: background-color 140ms ease-out, border-color 140ms ease-out, transform 120ms ease-out;
+}
+
+.bird-back-btn:hover {
+  background: var(--color-bg);
+  border-color: var(--color-border);
+}
+
+.bird-back-btn:active {
+  transform: scale(0.95);
+}
+
+.bird-submit-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  height: 32px;
+  padding: 0 13px;
+  border: 1px solid rgba(29, 29, 32, 0.14);
+  border-radius: 9px;
+  background: var(--color-bg);
+  color: var(--color-muted);
+  font: 600 13px / 1 var(--font-sans);
+  cursor: pointer;
+  transition:
+    background-color 140ms ease-out,
+    border-color 140ms ease-out,
+    color 140ms ease-out,
+    box-shadow 140ms ease-out,
+    transform 120ms ease-out;
+}
+
+.bird-submit-btn.is-ready {
+  border-color: var(--color-accent);
+  background: var(--color-accent);
+  color: #ffffff;
+  box-shadow: 0 4px 12px rgba(242, 92, 5, 0.25);
+}
+
+.bird-submit-btn.is-ready:hover:not(:disabled) {
+  background: var(--color-accent-hover);
+  border-color: var(--color-accent-hover);
+}
+
+.bird-submit-btn:not(.is-ready):hover:not(:disabled) {
+  background: var(--color-panel);
+  color: var(--color-ink);
+}
+
+.bird-submit-btn:active:not(:disabled) {
+  transform: scale(0.97);
+}
+
+.bird-submit-btn:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+/* Sent confirmation card */
+.bird-sent-box {
+  padding: 16px;
+}
+
+.bird-sent-title {
+  margin: 0;
+  font-size: 14.5px;
+  font-weight: 600;
+  color: var(--color-ink);
+}
+
+.bird-sent-sub {
+  margin: 5px 0 0;
+  font-size: 12.5px;
+  line-height: 1.45;
+  color: var(--color-muted);
+}
+
+.bird-sent-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 7px;
+  margin-top: 12px;
+}
+
+.bird-sent-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 30px;
+  padding: 0 11px;
+  border: 1px solid var(--color-border);
+  border-radius: 8px;
+  background: var(--color-bg);
+  color: var(--color-ink);
+  font: 500 12px / 1 var(--font-sans);
+  text-decoration: none;
+  cursor: pointer;
+}
+
+.bird-sent-btn:hover {
+  background: var(--color-panel);
+}
+
+.bird-sent-btn--accent {
+  border-color: var(--color-accent);
+  background: var(--color-accent);
+  color: #ffffff;
+}
+
+.bird-sent-btn--accent:hover {
+  background: var(--color-accent-hover);
+}
+
+.bird-sent-links {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-top: 12px;
+  padding-top: 10px;
+  border-top: 1px solid rgba(29, 29, 32, 0.08);
+}
+
+.bird-sent-link {
+  border: 0;
+  background: transparent;
+  padding: 0;
+  font: 500 12px / 1.2 var(--font-sans);
+  color: var(--color-muted);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+  cursor: pointer;
+}
+
+.bird-sent-link:hover {
+  color: var(--color-ink);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .bird-trigger,
+  .bird-horiz-wing,
+  .bird-perch-wing,
+  .bird-glasses,
+  .bird-lens-gleam,
+  .bird-brows,
+  .bird-pupils,
+  .bird-sway-wrap,
+  .bird-cloud,
+  .bird-cloud-line2-wrap,
+  .bird-caret {
+    animation: none !important;
+    transition-duration: 1ms !important;
+  }
+}
