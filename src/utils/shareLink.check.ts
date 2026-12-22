@@ -1,5 +1,6 @@
 // Self-check for untrusted #letter= links. Run (no extra deps, Node 18+):
 //   npx esbuild src/utils/shareLink.check.ts --bundle --platform=node --format=esm --log-level=warning --outfile=node_modules/.cache/share-check.mjs && node node_modules/.cache/share-check.mjs
+import { createDoodleBlock } from '../data/templates'
 import {
   MAX_HASH_BODY,
   decodeLetterFromHash,
@@ -56,6 +57,20 @@ const run = async () => {
   const pb = pagedBack && hydrateSharedBlocks(pagedBack)[0]
   assert(pagedBack?.pg === 1 && pb?.kind === 'handwriting' && pb.pageBreakBefore === true, 'page break round trips')
   assert(p!.pg === undefined, 'old links carry no paged flag')
+
+  // Tilt, moved letter, blank lines and the exact doodle survive; bad values are refused or ignored.
+  const doodle = {
+    ...createDoodleBlock(50, 60, 'a cup', '#22358C'), rotation: 12, strokeHint: 12, status: 'done' as const,
+    points: Float32Array.from([-0.25, 0.5, 1, 0.125, 0.25, 0]),
+  }
+  const moved = blocks.map((b) => (b.kind === 'handwriting' ? { ...b, floating: true, rotation: -7, blankLinesBefore: 3 } : b))
+  const full = await decodeLetterFromHash(await encodeLetterToHash(serializeLetterPayload('clean-white', false, false, [...moved, doodle], { x: 40, y: -12 }, 3)))
+  assert(full?.ox === 40 && full.oy === -12 && full.mp === 3, 'letter position and page count round trip')
+  const [note, cup] = hydrateSharedBlocks(full!)
+  assert(note.kind === 'handwriting' && note.rotation === -7 && note.blankLinesBefore === 3, 'note tilt and blank lines round trip')
+  assert(cup.kind === 'drawing' && cup.rotation === 12 && cup.status === 'done' && cup.points?.join() === doodle.points.join(), 'the same doodle arrives')
+  const bad = hydrateSharedBlocks({ v: 1, t: 'clean-white', wx: false, st: false, b: [{ k: 'd', x: 1, y: 1, w: 50, h: 50, p: 'a', pp: [1, 2, 'x'] }] } as never)[0]
+  assert(bad.kind === 'drawing' && bad.points === null && bad.status === 'idle', 'bad strokes fall back to drawing it again')
 
   // Decompression bomb: tiny hash, >5 MB of JSON once inflated.
   const bomb = await encodeLetterToHash({ v: 1, t: 'clean-white', wx: false, st: false, b: [], to: 'a'.repeat(6_000_000) })

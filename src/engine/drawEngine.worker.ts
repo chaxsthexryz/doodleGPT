@@ -52,7 +52,7 @@ export type WorkerOutboundMessage =
 let handPen: Pen | null = null
 let sketchPen: Pen | null = null
 let wordsEncoder: Words | null = null
-const promptCache = new Map<string, Float32Array>()
+const promptCache = new Map<string, { pooled: Float32Array; tokens: Float32Array[] }>()
 
 let handLoadPromise: Promise<Pen> | null = null
 let drawLoadPromise: Promise<{ sketch: Pen; words: Words }> | null = null
@@ -308,13 +308,15 @@ async function fetchCachedBytes(
 
 function attachEncoder(pen: Pen, words: Words): void {
   promptCache.clear()
-  pen.encoder = (text: string) => {
+  const getEncoded = (text: string) => {
     const cached = promptCache.get(text)
     if (cached) return cached
-    const vec = words.encode(text)
-    promptCache.set(text, vec)
-    return vec
+    const encoded = words.encodeWithTokens(text, pen.max_word_tokens || 16)
+    promptCache.set(text, encoded)
+    return encoded
   }
+  pen.encoder = (text: string) => getEncoded(text).pooled
+  pen.tokenEncoder = (text: string) => getEncoded(text).tokens
 }
 
 async function ensureHand(url: string): Promise<Pen> {

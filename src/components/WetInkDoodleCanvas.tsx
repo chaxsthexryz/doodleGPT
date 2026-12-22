@@ -11,7 +11,8 @@ import { findFootprint, putPenDown } from '../vendor/wet-ink/simulation/pen-cont
 import { PENS } from '../vendor/wet-ink/simulation/pens.js'
 import { createPenPath } from '../vendor/wet-ink/hand/pen-path.js'
 import { SAMPLES_PER_SECOND, createTremor, performPaths } from '../vendor/wet-ink/hand/pen-motion.js'
-import { copyCanvasPngToClipboard, downloadBlob, extractTransparentInk, snapshotCanvas2D, type WetQuality } from '../utils/wetInkExport'
+import { copyCanvasPngToClipboard, downloadBlob, snapshotCanvas2D, type WetQuality } from '../utils/wetInkExport'
+import { extractAlphaCanvasWithBox, extractInkLayerWithBox } from '../utils/canvasOverlays'
 import { WET_NIB_KEYS, applyWetInkToSettings, applyWetNibToSettings, mapLegacyPenPreset } from '../utils/wetInkPresets'
 import { toast } from './ui/Toast'
 
@@ -123,8 +124,9 @@ const WetInkDoodleCanvas = forwardRef<WetInkDoodleHandle, WetInkDoodleProps>(fun
     try {
       const candidate = webglCanvas.getContext('webgl2', {
         antialias: false,
-        alpha: false,
-        preserveDrawingBuffer: false,
+        alpha: true,
+        premultipliedAlpha: true,
+        preserveDrawingBuffer: true,
         powerPreference: 'high-performance',
       })
       if (candidate && (candidate.getExtension('EXT_color_buffer_float') || candidate.getExtension('EXT_color_buffer_half_float'))) {
@@ -251,14 +253,58 @@ const WetInkDoodleCanvas = forwardRef<WetInkDoodleHandle, WetInkDoodleProps>(fun
       svgScene?.setPlanned(performancePlan, settings)
     }
 
+    const reducedMotion = () => typeof window !== 'undefined' && window.matchMedia?.('(prefers-reduced-motion: reduce)').matches
+
+    const completeInstant = () => {
+      if (activeMode === 'svg' && svgScene) {
+        svgScene.seek(Infinity)
+        return
+      }
+      if (!simulation) return
+      const target = performancePlan.highlightFrom || performancePlan.duration
+      while (time < target) {
+        movePerformedPen(1 / 30)
+        simulation.advance(1 / 30, 8, describeInkPhysics(settings), lastMedium.delivery(settings))
+      }
+      const physics = describeInkPhysics(settings)
+      const delivery = lastMedium.delivery(settings)
+      for (let i = 0; i < 45; i++) {
+        if (!simulation.advance(0.4, 6, physics, delivery)) break
+      }
+    }
+
+    const firstTouchTime = () => {
+      const heights = performancePlan.height
+      if (!heights?.length) return 0
+      for (let i = 0; i < heights.length; i++) {
+        if (heights[i] === 0) return Math.max(0, (i - 1) / SAMPLES_PER_SECOND)
+      }
+      return 0
+    }
+
+    const kickStartStrokes = () => {
+      if (!performancePlan.x?.length) return
+      if (reducedMotion()) {
+        completeInstant()
+        return
+      }
+      if (activeMode === 'svg' && svgScene) {
+        svgScene.advance(0.08)
+      } else if (simulation) {
+        movePerformedPen(0.08)
+        simulation.advance(0.08, quality().steps, describeInkPhysics(settings), lastMedium.delivery(settings))
+      }
+    }
+
     const restart = (bumpSeed = false) => {
       if (bumpSeed) curSeed += 1
       svgScene?.reset()
       planDoodle()
-      time = 0
+      time = firstTouchTime()
       currentMedium = PENS[settings.pen] ?? PENS['fountain-pen']
       lastMedium = currentMedium
       simulation?.clear()
+      kickStartStrokes()
       redrawAll = true
       needsDrawing = true
       wake()
@@ -337,6 +383,8 @@ const WetInkDoodleCanvas = forwardRef<WetInkDoodleHandle, WetInkDoodleProps>(fun
     }
     resizeCanvas()
     planDoodle()
+    time = firstTouchTime()
+    kickStartStrokes()
     drawFrame()
 
     const ro = new ResizeObserver(() => {
@@ -391,51 +439,81 @@ const WetInkDoodleCanvas = forwardRef<WetInkDoodleHandle, WetInkDoodleProps>(fun
 
     wake()
 
+    const captureExportCanvas = (transparent: boolean): HTMLCanvasElement => {
+      completeInstant()
+      if (activeMode === 'webgl' && simulation && renderer && gl) {
+        const prevW = canvas.width
+        const prevH = canvas.height
+        const maxDim = Math.min(4096, gl.getParameter(gl.MAX_RENDERBUFFER_SIZE) || 4096)
+        const targetLong = Math.min(2400, maxDim)
+        if (canvas.width !== targetLong || canvas.height !== targetLong) {
+          canvas.width = targetLong
+          canvas.height = targetLong
+        }
+        simulation.updateOptics(null, settings)
+        const scene = describeScene(settings, {
+          view: { x: 0, y: 0, zoom: 1 },
+          scatterTaps: Math.max(quality().scatterTaps, 8),
+          progress: 0,
+        })
+        renderer.draw(simulation, scene, transparent ? 'cutout' : 'everything', null)
+        const out = transparent
+          ? (extractAlphaCanvasWithBox(canvas, Math.max(6, Math.round(targetLong * 0.009)))?.canvas ?? snapshotCanvas2D(canvas))
+          : snapshotCanvas2D(canvas)
+        if (canvas.width !== prevW || canvas.height !== prevH) {
+          canvas.width = prevW
+          canvas.height = prevH
+        }
+        redrawAll = true
+        drawFrame()
+        return out
+      }
+      const prevW = canvas.width
+      const prevH = canvas.height
+      if (svgScene && (canvas.width !== 2400 || canvas.height !== 2400)) {
+        canvas.width = 2400
+        canvas.height = 2400
+        svgScene.draw({
+          page,
+          view: { x: 0, y: 0, zoom: 1 },
+          width: cssW,
+          height: cssH,
+          dpr: 2400 / Math.max(1, cssW),
+          settings,
+          seed: curSeed,
+        })
+      } else {
+        drawFrame()
+      }
+      const snap = snapshotCanvas2D(canvas)
+      if (canvas.width !== prevW || canvas.height !== prevH) {
+        canvas.width = prevW
+        canvas.height = prevH
+        drawFrame()
+      }
+      if (!transparent) return snap
+      return extractInkLayerWithBox(snap)?.canvas ?? snap
+    }
+
     apiRef.current = {
       replay() {
         restart(true)
       },
       dryNow() {
-        if (activeMode === 'svg' && svgScene) {
-          svgScene.seek(Infinity)
-          drawFrame()
-          return
-        }
-        if (!simulation) return
-        const target = performancePlan.highlightFrom || performancePlan.duration
-        while (time < target) {
-          movePerformedPen(1 / 30)
-          simulation.advance(1 / 30, 8, describeInkPhysics(settings), lastMedium.delivery(settings))
-        }
-        const physics = describeInkPhysics(settings)
-        const delivery = lastMedium.delivery(settings)
-        for (let i = 0; i < 45; i++) {
-          if (!simulation.advance(0.4, 6, physics, delivery)) break
-        }
+        completeInstant()
         redrawAll = true
         drawFrame()
       },
       exportPng(transparent, slug) {
-        drawFrame()
-        const snap = snapshotCanvas2D(canvas)
-        if (!transparent) {
-          snap.toBlob((blob) => {
-            if (blob) downloadBlob(blob, `${slug}-wet-ink.png`)
-            toast('Downloaded wet-ink sheet PNG')
-          }, 'image/png')
-          return
-        }
-        const cropped = extractTransparentInk(snap)
-        cropped.toBlob((blob) => {
-          if (blob) downloadBlob(blob, `${slug}-wet-ink-transparent.png`)
-          toast('Downloaded transparent wet-ink PNG')
+        const target = captureExportCanvas(transparent)
+        target.toBlob((blob) => {
+          if (blob) downloadBlob(blob, `${slug}-${transparent ? 'wet-ink-transparent' : 'wet-ink'}.png`)
+          toast(transparent ? 'Downloaded transparent wet-ink PNG' : 'Downloaded wet-ink sheet PNG')
         }, 'image/png')
       },
       copyPng(transparent, slug) {
-        drawFrame()
-        const snap = snapshotCanvas2D(canvas)
-        const targetCanvas = transparent ? extractTransparentInk(snap) : snap
-        void copyCanvasPngToClipboard(targetCanvas, `${slug}-wet-ink-transparent.png`).then((res) => {
+        const target = captureExportCanvas(transparent)
+        void copyCanvasPngToClipboard(target, `${slug}-${transparent ? 'wet-ink-transparent' : 'wet-ink'}.png`).then((res) => {
           toast(res === 'clipboard' ? 'Copied wet-ink PNG to clipboard' : 'Downloaded wet-ink PNG')
         })
       },

@@ -343,6 +343,7 @@ export function PaperPanel({
           <input
             ref={fileInputRef}
             type="file"
+            aria-label="Upload custom paper image or PDF"
             accept="image/png,image/jpeg,image/webp,application/pdf,.pdf"
             className="dlg-sr"
             onChange={(e) => {
@@ -444,7 +445,9 @@ export function DoodlePanel({
     <>
       {drawState.status === 'loading' && (
         <p className="ri-muted" role="status">
-          Preparing doodles…
+          {drawState.totalBytes > 0
+            ? `Loading sketch model (${Math.round((drawState.gotBytes / drawState.totalBytes) * 100)}%)…`
+            : 'Preparing doodles…'}
         </p>
       )}
       {drawState.status === 'error' && (

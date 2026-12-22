@@ -1,5 +1,3 @@
-import { jsPDF } from 'jspdf'
-
 /** Clean copy of the letter SVG cropped to one page: `y` is the page's top in the stacked sheet. */
 function cloneCleanSvg(svgEl: SVGSVGElement, width: number, height: number, y = 0): SVGSVGElement {
   const clone = svgEl.cloneNode(true) as SVGSVGElement
@@ -13,7 +11,31 @@ function cloneCleanSvg(svgEl: SVGSVGElement, width: number, height: number, y = 
   return clone
 }
 
-function triggerDownload(blob: Blob, filename: string): void {
+/** Removes everything drawn on other pages, so a cutting machine only gets this page. */
+function dropOffPage(clean: SVGSVGElement, height: number): void {
+  // getBBox needs the copy in the document (the live preview may be hidden on phones).
+  clean.style.cssText = 'position:absolute;left:0;top:0;visibility:hidden;pointer-events:none'
+  document.body.appendChild(clean)
+  try {
+    const shapes = Array.from(clean.querySelectorAll<SVGGraphicsElement>('path, rect, circle, ellipse, line, image, text')).filter(
+      (el) => !el.closest('defs, clipPath, mask, pattern, marker')
+    )
+    const off = shapes.filter((el) => {
+      const b = el.getBBox()
+      const m = el.getCTM()
+      if (!m) return false
+      const ys = [b.x, b.x + b.width].flatMap((x) => [b.y, b.y + b.height].map((y) => m.b * x + m.d * y + m.f))
+      return Math.max(...ys) < -4 || Math.min(...ys) > height + 4
+    })
+    off.forEach((el) => el.remove())
+    clean.querySelectorAll('g').forEach((g) => !g.querySelector('path, rect, circle, ellipse, line, image, text, use') && g.remove())
+  } finally {
+    clean.remove()
+    clean.removeAttribute('style')
+  }
+}
+
+export function triggerDownload(blob: Blob, filename: string): void {
   const url = URL.createObjectURL(blob)
   const link = document.createElement('a')
   link.href = url
@@ -33,18 +55,25 @@ export function exportLetterAsSvg(
   y = 0
 ): void {
   const clean = cloneCleanSvg(svgEl, width, height, y)
+  dropOffPage(clean, height)
   const serialized = new XMLSerializer().serializeToString(clean)
   triggerDownload(new Blob([serialized], { type: 'image/svg+xml;charset=utf-8' }), filename)
 }
 
-async function renderSvgToCanvas(
+/** One page as pixels; `omit` is a selector for parts to leave out (the video draws the ink itself). */
+export async function renderSvgToCanvas(
   svgEl: SVGSVGElement,
   width: number,
   height: number,
   scale = 2.5,
-  y = 0
+  y = 0,
+  omit?: string
 ): Promise<HTMLCanvasElement> {
   const clean = cloneCleanSvg(svgEl, width, height, y)
+  if (omit) clean.querySelectorAll(omit).forEach((el) => el.remove())
+  // Drawn at its final size, so thin ruled lines stay crisp instead of being resampled.
+  clean.setAttribute('width', String(Math.round(width * scale)))
+  clean.setAttribute('height', String(Math.round(height * scale)))
   const serialized = new XMLSerializer().serializeToString(clean)
   const svgBlob = new Blob([serialized], { type: 'image/svg+xml;charset=utf-8' })
   const url = URL.createObjectURL(svgBlob)
@@ -89,26 +118,43 @@ export async function exportLetterAsPng(
   triggerDownload(blob, filename)
 }
 
+// Printer sheets in points, portrait.
+const SHEETS: ReadonlyArray<[number, number]> = [
+  [612, 792], // Letter
+  [595.28, 841.89], // A4
+]
+
+/** Letter or A4, whichever is closer to the page's shape, with the page as large as it fits, centred and never stretched. */
+export function pdfPlacement(width: number, height: number) {
+  const land = width > height
+  const [sw, sh] = SHEETS.map(([a, b]) => (land ? [b, a] : [a, b])).sort(
+    (p, q) => Math.abs(Math.log(p[0] / p[1] / (width / height))) - Math.abs(Math.log(q[0] / q[1] / (width / height)))
+  )[0]
+  const k = Math.min(sw / width, sh / height)
+  return { sheet: [sw, sh], x: (sw - width * k) / 2, y: (sh - height * k) / 2, w: width * k, h: height * k }
+}
+
 export async function exportLetterAsPdf(
   svgEl: SVGSVGElement,
   width: number,
   height: number,
-  orientation: 'portrait' | 'landscape',
+  paperColor: string,
   filename = 'tackii.pdf',
   longEdgePx?: number,
   /** Top of each page to include, in sheet coordinates: one PDF page per entry. */
   pageYs: number[] = [0]
 ): Promise<void> {
-  const doc = new jsPDF({
-    orientation,
-    unit: 'pt',
-    format: [width, height],
-    compress: true,
-  })
+  const { jsPDF } = await import('jspdf')
+  const { sheet, x, y, w, h } = pdfPlacement(width, height)
+  const orientation = width > height ? 'landscape' : 'portrait'
+  const doc = new jsPDF({ orientation, unit: 'pt', format: sheet, compress: true })
   for (let i = 0; i < pageYs.length; i++) {
     const canvas = await renderSvgToCanvas(svgEl, width, height, exportScale(width, height, longEdgePx), pageYs[i])
-    if (i > 0) doc.addPage([width, height], orientation)
-    doc.addImage(canvas.toDataURL('image/png'), 'PNG', 0, 0, width, height, undefined, 'FAST')
+    if (i > 0) doc.addPage(sheet, orientation)
+    // The paper runs to the sheet's edge, so the small leftover strip doesn't show as a white border.
+    doc.setFillColor(paperColor)
+    doc.rect(0, 0, sheet[0], sheet[1], 'F')
+    doc.addImage(canvas.toDataURL('image/png'), 'PNG', x, y, w, h, undefined, 'FAST')
   }
   doc.save(filename)
   window.dispatchEvent(new CustomEvent('tackii:export-complete'))

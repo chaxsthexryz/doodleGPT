@@ -370,6 +370,31 @@
   background: color-mix(in srgb, var(--color-ink-red) 10%, var(--color-bg));
   color: var(--color-ink-red);
 }
+/* "Undo", "Start fresh": sits beside the message as its own button. */
+.ui-toast-action {
+  flex: none;
+  margin-left: 6px;
+  padding: 0 14px;
+  min-height: 44px;
+  border: 0;
+  border-radius: var(--radius-lg);
+  background: var(--color-ink);
+  color: var(--color-bg);
+  font: 600 var(--text-sm) / 1 var(--font-sans);
+  cursor: pointer;
+  pointer-events: auto;
+  animation: ui-toast-in 380ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+.ui-toast-action:focus-visible {
+  outline: 2px solid var(--color-select);
+  outline-offset: 2px;
+}
+.ui-toast:not(:first-child) .ui-toast-action {
+  pointer-events: none;
+}
+.ui-toast[data-leaving] .ui-toast-action {
+  animation: ui-toast-out 200ms cubic-bezier(0.4, 0, 1, 1) forwards;
+}
 /* The check draws itself as the toast lands. */
 .ui-toast[data-tone='success'] .ui-toast-icon path {
   stroke-dasharray: 24;

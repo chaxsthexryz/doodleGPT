@@ -57,6 +57,10 @@ function writeStorage(storage: Storage | undefined, key: string, value: string) 
   }
 }
 
+function isEditorPage(): boolean {
+  return typeof document !== 'undefined' && Boolean(document.querySelector('.ed-card'))
+}
+
 function isWithinCooldown(): boolean {
   const raw = readStorage(window.localStorage, DISMISSED_AT_KEY)
   if (!raw) return false
@@ -298,7 +302,7 @@ function SharedCloudLabel({
   )
 }
 
-export function PeekingBird() {
+export function PeekingBird({ initialOpenFeedback = false }: { initialOpenFeedback?: boolean } = {}) {
   const [layout, setLayout] = useState<LayoutState>(() =>
     typeof window !== 'undefined' ? measureLayout() : HIDDEN_LAYOUT
   )
@@ -306,6 +310,7 @@ export function PeekingBird() {
   const [blinking, setBlinking] = useState(false)
   const [adjustingGlasses, setAdjustingGlasses] = useState(false)
   const [ducked, setDucked] = useState(false)
+  const [hiddenOnPage, setHiddenOnPage] = useState(false)
   const [happy, setHappy] = useState(false)
   const [hovering, setHovering] = useState(false)
 
@@ -332,6 +337,8 @@ export function PeekingBird() {
   const cloudTriggeredRef = useRef(false)
   const isOpenRef = useRef(false)
   isOpenRef.current = isOpen
+  const hiddenOnPageRef = useRef(false)
+  hiddenOnPageRef.current = hiddenOnPage
   const modeRef = useRef(layout.mode)
   modeRef.current = layout.mode
   const adjustingRef = useRef(false)
@@ -379,8 +386,9 @@ export function PeekingBird() {
     }
 
     const canAutoShow = () => {
+      if (!isEditorPage()) return false
       if (modeRef.current === 'none') return false
-      if (cloudTriggeredRef.current || isOpenRef.current) return false
+      if (cloudTriggeredRef.current || isOpenRef.current || hiddenOnPageRef.current) return false
       if (isDemo) return true
       if (readStorage(window.localStorage, SENT_FLAG_KEY)) return false
       if (readStorage(window.sessionStorage, SESSION_SHOWN_KEY)) return false
@@ -426,8 +434,31 @@ export function PeekingBird() {
 
     later(2150, adjustGlasses)
 
-    if (isDemo) {
+    if (isDemo && isEditorPage()) {
       later(3180, showCloud)
+    }
+
+    let activityArmed = false
+    const onEditorActivity = (e: Event) => {
+      if (activityArmed || !isEditorPage()) return
+      const target = e.target as Element | null
+      if (!target?.closest?.('.ed-card')) return
+      activityArmed = true
+      window.removeEventListener('pointerdown', onEditorActivity, true)
+      window.removeEventListener('keydown', onEditorActivity, true)
+      window.removeEventListener('input', onEditorActivity, true)
+      later(20000 + Math.random() * 25000, () => {
+        if (!canAutoShow()) return
+        setBlinking(true)
+        later(160, () => setBlinking(false))
+        showCloud()
+      })
+    }
+
+    if (isEditorPage()) {
+      window.addEventListener('pointerdown', onEditorActivity, { capture: true, passive: true })
+      window.addEventListener('keydown', onEditorActivity, { capture: true, passive: true })
+      window.addEventListener('input', onEditorActivity, { capture: true, passive: true })
     }
 
     const onExport = () => {
@@ -442,6 +473,9 @@ export function PeekingBird() {
 
     return () => {
       timers.forEach((id) => window.clearTimeout(id))
+      window.removeEventListener('pointerdown', onEditorActivity, true)
+      window.removeEventListener('keydown', onEditorActivity, true)
+      window.removeEventListener('input', onEditorActivity, true)
       window.removeEventListener(EXPORT_COMPLETE_EVENT, onExport)
     }
   }, [adjustGlasses])
@@ -526,8 +560,10 @@ export function PeekingBird() {
           ? { top: Math.round(r.bottom + 8), right: Math.max(12, Math.round(document.documentElement.clientWidth - r.right)) }
           : { top: 72, right: 12 }
       )
-      setPeeking(true)
-      setDucked(false)
+      if (isEditorPage()) {
+        setPeeking(true)
+        setDucked(false)
+      }
       setSent(false)
       setCloudShown(true)
       setLine1Chars(LINE1_FULL.length)
@@ -543,11 +579,12 @@ export function PeekingBird() {
     }
     document.addEventListener('click', onDocClick)
     window.addEventListener('tackii:open-feedback', openFromHeader)
+    if (initialOpenFeedback) requestAnimationFrame(openFromHeader)
     return () => {
       document.removeEventListener('click', onDocClick)
       window.removeEventListener('tackii:open-feedback', openFromHeader)
     }
-  }, [])
+  }, [initialOpenFeedback])
 
   const closeAll = () => {
     writeStorage(window.localStorage, DISMISSED_AT_KEY, String(Date.now()))
@@ -566,6 +603,13 @@ export function PeekingBird() {
   }
 
   const handleBirdClick = () => {
+    if (!isEditorPage()) {
+      setIsOpen(false)
+      setCloudShown(false)
+      setDucked(true)
+      setHiddenOnPage(true)
+      return
+    }
     if (!isOpen) {
       openPopover()
       return
@@ -689,6 +733,7 @@ export function PeekingBird() {
     blinking && 'is-blinking',
     adjustingGlasses && 'is-adjusting',
     ducked && 'is-ducked',
+    hiddenOnPage && 'is-hidden',
     happy && 'is-happy',
     isOpen && 'is-open',
   ]
@@ -716,8 +761,8 @@ export function PeekingBird() {
           type="button"
           className="bird-trigger"
           data-mp-keep="true"
-          aria-label={isOpen ? 'Close feedback' : 'Open feedback'}
-          aria-expanded={isOpen}
+          aria-label={!isEditorPage() ? 'Hide bird' : isOpen ? 'Close feedback' : 'Open feedback'}
+          aria-expanded={isEditorPage() ? isOpen : undefined}
           onClick={handleBirdClick}
           onMouseEnter={hoverOn}
           onMouseLeave={() => setHovering(false)}

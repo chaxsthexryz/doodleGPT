@@ -50,6 +50,8 @@ import type {
 import { extractDocumentText, loadCustomPaperFile, loadPageImageFile } from './utils/customUpload'
 import { exportLetterAsPdf, exportLetterAsPng, exportLetterAsSvg } from './utils/exportLetter'
 import { exportLetterAsVideo } from './utils/exportVideo'
+import { clearDraft, loadDraft, useAutosave } from './utils/autosave'
+import { DRAFT_KEY, DRAFT_VERSION, customPaperSize, readLetterDraft, type EditorState, type LetterDraft } from './utils/editorState'
 import { addFreehandStroke, eraseFreehandAt } from './utils/freehand'
 import {
   MAX_LETTER_CHARS,
@@ -59,7 +61,9 @@ import {
   textFromBlocks,
   type LetterStyle,
 } from './utils/letterText'
+import { findFreeSpot } from './utils/freeSpot'
 import { pageAt, pageTop, paginate } from './utils/paginate'
+import { toPenText } from './utils/penText'
 import { clonePageSnapshot, rebuildFromPages, snapshotPages, type PageSnapshot } from './utils/pageOps'
 import {
   decodeLetterFromHash,
@@ -173,12 +177,45 @@ const STARTER_DOODLE: DrawingBlock = {
 const INITIAL_BLOCKS: LetterBlock[] = [...syncBlocksFromText(SAMPLE_LETTER, [], INITIAL_STYLE).blocks, STARTER_DOODLE]
 const CURSIVE_INITIAL_BLOCKS: LetterBlock[] = syncBlocksFromText(CURSIVE_SAMPLE, [], CURSIVE_INITIAL_STYLE).blocks
 
-interface HistorySnapshot {
-  text: string
-  blocks: LetterBlock[]
-  minPages: number
-  customTitle: string | null
-  letterOffset?: { x: number; y: number }
+/** What the editor opens with. */
+const initialState = (isCursive: boolean): EditorState => ({
+  text: isCursive ? CURSIVE_SAMPLE : SAMPLE_LETTER,
+  blocks: isCursive ? CURSIVE_INITIAL_BLOCKS : INITIAL_BLOCKS,
+  minPages: 1,
+  letterOffset: { x: 0, y: 0 },
+  hand: isCursive ? CURSIVE_HAND : DEFAULT_HAND,
+  penType: isCursive ? 'fountain' : 'gel',
+  inkColor: INK_PRESETS[0].color,
+  strokeWidth: DEFAULT_STROKE,
+  templateId: 'lined-notebook',
+  customPaper: null,
+  showWaxSeal: false,
+  showStamp: false,
+})
+
+const isFlowing = (b: LetterBlock): b is HandwritingBlock => b.kind === 'handwriting' && !b.floating
+
+/** Still being written or sketched by the model (or about to be). */
+const isPending = (b: LetterBlock) =>
+  !b.hidden &&
+  ((b.kind === 'handwriting' && Boolean(b.text.trim())) || (b.kind === 'drawing' && Boolean(b.prompt.trim()))) &&
+  b.status !== 'done' &&
+  b.status !== 'error'
+
+function customTemplate(base: PaperTemplate, paper: CustomPaper): PaperTemplate {
+  const size = customPaperSize(paper)
+  return {
+    ...base,
+    ...size,
+    name: paper.name,
+    subtitle: 'Uploaded paper',
+    orientation: size.width === 960 ? 'landscape' : 'portrait',
+    paperColor: '#FFFFFF',
+    lineSpacing: undefined,
+    marginX: undefined,
+    supportsWaxSeal: false,
+    supportsStamp: false,
+  }
 }
 
 const DEFAULT_DOC_TITLE = 'Untitled'
@@ -207,6 +244,7 @@ function App({ preset = 'default' }: { preset?: 'default' | 'cursive' } = {}) {
   const [selectedBlockId, setSelectedBlockId] = useState<string | null>(null)
   const [letterOffset, setLetterOffset] = useState<{ x: number; y: number }>({ x: 0, y: 0 })
   const [isPaused, setIsPaused] = useState(false)
+  const [draftReady, setDraftReady] = useState(false)
   const [speed, setSpeed] = useState<PlaybackSpeed>(1)
   const [copiedPage, setCopiedPage] = useState<PageSnapshot | null>(null)
   const [exporting, setExporting] = useState<string | null>(null)
@@ -222,7 +260,10 @@ function App({ preset = 'default' }: { preset?: 'default' | 'cursive' } = {}) {
   const [shareOpen, setShareOpen] = useState(false)
   const [currentPage, setCurrentPage] = useState(0)
   const [scrollRequest, setScrollRequest] = useState<{ page: number; nonce: number }>()
-  const [tab, setTab] = useState<'text' | 'preview'>('text')
+  // Phones show one pane at a time: open on the writing, not on a text box.
+  const [tab, setTab] = useState<'text' | 'preview'>(() =>
+    isPhone() && new URLSearchParams(window.location.search).get('mode') !== 'doodle' ? 'preview' : 'text'
+  )
   const [leftMode, setLeftMode] = useState<'write' | 'doodle'>(() =>
     new URLSearchParams(window.location.search).get('mode') === 'doodle' ? 'doodle' : 'write'
   )
@@ -242,37 +283,25 @@ function App({ preset = 'default' }: { preset?: 'default' | 'cursive' } = {}) {
   blocksRef.current = blocks
   const textRef = useRef(text)
   textRef.current = text
-  const minPagesRef = useRef(minPages)
-  minPagesRef.current = minPages
-  const customTitleRef = useRef(customTitle)
-  customTitleRef.current = customTitle
   const copiedPageRef = useRef(copiedPage)
   copiedPageRef.current = copiedPage
-  const letterOffsetRef = useRef(letterOffset)
-  letterOffsetRef.current = letterOffset
-  const undoStackRef = useRef<HistorySnapshot[]>([])
-  const redoStackRef = useRef<HistorySnapshot[]>([])
+  const undoStackRef = useRef<EditorState[]>([])
+  const redoStackRef = useRef<EditorState[]>([])
   const lastTextHistoryAtRef = useRef(0)
+  /** Counts presses (mouse, touch, key), so a whole drag or swipe can be one undo step. */
+  const pressRef = useRef(0)
+  const pushedPressRef = useRef(-1)
+  /** False until the first edit: an untouched sample or link is never saved as a draft. */
+  const editedRef = useRef(false)
+  const starterCupUntouchedRef = useRef(false)
+  const tabEscapedRef = useRef(false)
+  const pendingTextSyncRef = useRef(false)
+  const exportAbortRef = useRef<AbortController | null>(null)
 
   const baseTemplate = PAPER_TEMPLATES[templateId]
   const template: PaperTemplate = useMemo(() => {
     if (!customPaper) return baseTemplate
-    const landscape = customPaper.width > customPaper.height
-    const width = landscape ? 960 : 800
-    const height = Math.max(520, Math.min(1280, Math.round(width * (customPaper.height / Math.max(1, customPaper.width)))))
-    return {
-      ...baseTemplate,
-      name: customPaper.name,
-      subtitle: 'Uploaded paper',
-      width,
-      height,
-      orientation: landscape ? 'landscape' : 'portrait',
-      paperColor: '#FFFFFF',
-      lineSpacing: undefined,
-      marginX: undefined,
-      supportsWaxSeal: false,
-      supportsStamp: false,
-    }
+    return customTemplate(baseTemplate, customPaper)
   }, [baseTemplate, customPaper])
   const pages = useMemo(() => paginate(blocks, template, minPages), [blocks, template, minPages])
   const pageCount = pages.pageCount
@@ -381,12 +410,154 @@ function App({ preset = 'default' }: { preset?: 'default' | 'cursive' } = {}) {
     [runBlock]
   )
 
+  useEffect(() => {
+    document.body.classList.toggle('is-shared-view', isSharedView)
+    return () => {
+      document.body.classList.remove('is-shared-view')
+    }
+  }, [isSharedView])
+
+  const stateRef = useRef<EditorState>(null!)
+  stateRef.current = {
+    text,
+    blocks,
+    minPages,
+    letterOffset,
+    hand,
+    penType: activePenType,
+    inkColor: activeInk,
+    strokeWidth,
+    templateId,
+    customPaper,
+    showWaxSeal,
+    showStamp,
+  }
+  // Text and blocks can be ahead of the last render. Edits always replace blocks, never change them, so sharing them is safe.
+  const readState = useCallback((): EditorState => ({ ...stateRef.current, text: textRef.current, blocks: blocksRef.current }), [])
+
+  useEffect(() => {
+    const onPress = (e: Event) => {
+      if (!(e as KeyboardEvent).repeat) pressRef.current += 1
+    }
+    window.addEventListener('pointerdown', onPress, true)
+    window.addEventListener('keydown', onPress, true)
+    return () => {
+      window.removeEventListener('pointerdown', onPress, true)
+      window.removeEventListener('keydown', onPress, true)
+    }
+  }, [])
+
+  /** Remembers the editor as it is now. With `oncePerPress`, later calls from the same drag, swipe or held key add nothing. */
+  const pushHistory = useCallback(
+    (oncePerPress = false) => {
+      editedRef.current = true
+      lastTextHistoryAtRef.current = 0
+      if (oncePerPress && pushedPressRef.current === pressRef.current) return
+      pushedPressRef.current = pressRef.current
+      undoStackRef.current.push(readState())
+      if (undoStackRef.current.length > HISTORY_LIMIT) undoStackRef.current.shift()
+      redoStackRef.current = []
+      setHistoryTick((t) => t + 1)
+    },
+    [readState]
+  )
+
+  /** Puts a remembered state back (undo, redo, saved draft, fresh start) and finishes any writing it was cut off in. */
+  const applyState = useCallback(
+    (s: EditorState) => {
+      Object.values(debounceTimersRef.current).forEach((t) => window.clearTimeout(t))
+      for (const b of blocksRef.current) penEngine.cancelBlockJobs(b.id)
+      // The text can be a few letters ahead of its blocks, so they are matched up again.
+      const synced = syncBlocksFromText(s.text, s.blocks, {
+        ...s.hand,
+        inkColor: s.inkColor,
+        penType: s.penType,
+        strokeWidth: s.strokeWidth,
+      }).blocks
+      blocksRef.current = synced
+      textRef.current = s.text
+      lastTextHistoryAtRef.current = 0
+      setText(s.text)
+      setBlocks(synced)
+      setMinPages(s.minPages)
+      setLetterOffset(s.letterOffset)
+      setHand(s.hand)
+      setActivePenType(s.penType)
+      setActiveInk(s.inkColor)
+      setStrokeWidth(s.strokeWidth)
+      setTemplateId(s.templateId)
+      setCustomPaper(s.customPaper)
+      setShowWaxSeal(s.showWaxSeal)
+      setShowStamp(s.showStamp)
+      setSelectedBlockId(null)
+      for (const b of synced) if (b.kind !== 'image' && b.kind !== 'freehand' && b.status !== 'done') runBlock(b)
+    },
+    [runBlock]
+  )
+
+  const stepHistory = useCallback(
+    (from: EditorState[], to: EditorState[]) => {
+      const next = from.pop()
+      if (!next) return
+      editedRef.current = true
+      to.push(readState())
+      applyState(next)
+      setHistoryTick((t) => t + 1)
+    },
+    [applyState, readState]
+  )
+  const handleUndo = useCallback(() => stepHistory(undoStackRef.current, redoStackRef.current), [stepHistory])
+  const handleRedo = useCallback(() => stepHistory(redoStackRef.current, undoStackRef.current), [stepHistory])
+
+  /** Empties the editor's memory and shows the sample letter in its starting style. */
+  const startFresh = useCallback(() => {
+    void clearDraft(DRAFT_KEY)
+    editedRef.current = false
+    starterCupUntouchedRef.current = !isCursive
+    undoStackRef.current = []
+    redoStackRef.current = []
+    setHistoryTick((t) => t + 1)
+    setCustomTitle(null)
+    setLeftMode('write')
+    applyState(initialState(isCursive))
+  }, [applyState, isCursive])
+
+  /** The normal way in: the saved letter if there is one, else the sample. */
+  const openEditor = useCallback(
+    async (isCancelled?: () => boolean) => {
+      const draft = isCursive ? null : readLetterDraft(await loadDraft(DRAFT_KEY, DRAFT_VERSION))
+      // Someone already typing while the draft loads keeps what they typed.
+      if (isCancelled?.() || editedRef.current) return
+      if (!draft) {
+        starterCupUntouchedRef.current = !isCursive
+        return applyState(initialState(isCursive))
+      }
+      starterCupUntouchedRef.current = false
+      setCustomTitle(draft.title)
+      applyState(draft.state)
+      toast('Picked up where you left off', undefined, { label: 'Start fresh', onClick: startFresh })
+    },
+    [applyState, isCursive, startFresh]
+  )
+
+  useAutosave(
+    DRAFT_KEY,
+    DRAFT_VERSION,
+    draftReady && !isCursive,
+    () => (editedRef.current ? ({ state: readState(), title: customTitle } satisfies LetterDraft) : null),
+    [text, blocks, minPages, letterOffset, hand, activePenType, activeInk, strokeWidth, templateId, customPaper, showWaxSeal, showStamp, customTitle]
+  )
+
   // Subscribe to the engine and write the sample letter (or hydrate a shared #letter= link).
   useEffect(() => {
     const unsub = penEngine.subscribe(setEngine)
     let cancelled = false
 
     const init = async () => {
+      const start = async () => {
+        await openEditor(() => cancelled)
+        if (!cancelled) setDraftReady(true)
+      }
       const hash = window.location.hash
       if (hash.startsWith('#letter=')) {
         try {
@@ -405,9 +576,12 @@ function App({ preset = 'default' }: { preset?: 'default' | 'cursive' } = {}) {
             const sharedText = textFromBlocks(hw)
             const { blocks: synced } = syncBlocksFromText(
               sharedText,
-              [...hw, ...hydrated.filter((b) => b.kind !== 'handwriting' || b.floating)],
+              shared.pg ? hydrated : [...hw, ...hydrated.filter((b) => !isFlowing(b))],
               letterStyleRef.current
             )
+            const num = (v: unknown) => (typeof v === 'number' && Number.isFinite(v) ? v : 0)
+            setLetterOffset({ x: num(shared.ox), y: num(shared.oy) })
+            setMinPages(Math.max(1, Math.min(50, Math.floor(num(shared.mp)))))
             setTemplateId(shared.t)
             setShowWaxSeal(Boolean(shared.wx))
             setShowStamp(Boolean(shared.st))
@@ -419,8 +593,11 @@ function App({ preset = 'default' }: { preset?: 'default' | 'cursive' } = {}) {
             return
           }
         } catch {
-          // Malformed shared link: fall through to the sample letter.
+          // Malformed shared link: same as an unreadable one, below.
         }
+        if (cancelled) return
+        window.history.replaceState(null, '', window.location.pathname + window.location.search)
+        toast("This letter link is broken or was cut off. Ask for it again.", 'error')
       }
       const params = new URLSearchParams(window.location.search)
       // Hand-off from Cursive's "Full Letters" link: start the letter with that text.
@@ -428,13 +605,42 @@ function App({ preset = 'default' }: { preset?: 'default' | 'cursive' } = {}) {
       if (handoffText) {
         window.history.replaceState(null, '', window.location.pathname)
         loadLetter(handoffText, syncBlocksFromText(handoffText, [], letterStyleRef.current).blocks)
+        setDraftReady(true)
         return
       }
       const handoffDoodle = params.get('doodle')?.trim()
       if (handoffDoodle) {
+        let savedHandoff: {
+          prompt?: string
+          points?: number[] | null
+          ink?: string
+          penType?: PenType
+          seed?: number
+          strokes?: number | null
+          source?: string
+        } | null = null
+        try {
+          const raw = sessionStorage.getItem('tackii.doodle.handoff')
+          sessionStorage.removeItem('tackii.doodle.handoff')
+          if (raw) savedHandoff = JSON.parse(raw)
+        } catch {
+          savedHandoff = null
+        }
         const inkParam = params.get('ink')
         const seedParam = Number(params.get('seed'))
         const strokesParam = Number(params.get('strokes'))
+        const hasExactPoints =
+          savedHandoff &&
+          savedHandoff.prompt === handoffDoodle &&
+          Array.isArray(savedHandoff.points) &&
+          savedHandoff.points.length >= 6
+        const exactPts = hasExactPoints ? Float32Array.from(savedHandoff!.points!) : null
+        const resolvedSeed =
+          hasExactPoints && typeof savedHandoff?.seed === 'number'
+            ? Math.floor(savedHandoff.seed)
+            : Number.isFinite(seedParam) && seedParam > 0
+              ? Math.floor(seedParam)
+              : newSeed()
         const extraBlock: DrawingBlock = {
           ...createDoodleBlock(
             290,
@@ -443,9 +649,23 @@ function App({ preset = 'default' }: { preset?: 'default' | 'cursive' } = {}) {
             inkParam && /^#[0-9a-f]{6}$/i.test(inkParam) ? inkParam : INITIAL_STYLE.inkColor,
             DOODLE
           ),
-          seed: Number.isFinite(seedParam) && seedParam > 0 ? Math.floor(seedParam) : newSeed(),
+          penType: savedHandoff?.penType ?? INITIAL_STYLE.penType,
+          seed: resolvedSeed,
           strokeHint: Number.isFinite(strokesParam) && strokesParam > 0 ? Math.floor(strokesParam) : null,
-          source: Number.isFinite(strokesParam) && strokesParam === 12 ? 'icons' : '',
+          source:
+            typeof savedHandoff?.source === 'string'
+              ? savedHandoff.source
+              : Number.isFinite(strokesParam) && strokesParam === 12
+                ? 'icons'
+                : '',
+          ...(exactPts
+            ? {
+                points: exactPts,
+                candidates: [{ seed: resolvedSeed, points: exactPts }],
+                selectedCandidateIndex: 0,
+                status: 'done' as const,
+              }
+            : {}),
         }
         const nextBlocks = [...blocksRef.current, extraBlock]
         blocksRef.current = nextBlocks
@@ -453,119 +673,30 @@ function App({ preset = 'default' }: { preset?: 'default' | 'cursive' } = {}) {
         setSelectedBlockId(extraBlock.id)
         setLeftMode('doodle')
         window.history.replaceState(null, '', window.location.pathname)
+        if (!exactPts) {
+          void penEngine.ensureDrawReady()
+          blocksRef.current.filter(isPending).forEach(runBlock)
+        }
+        setDraftReady(true)
+        return
       }
 
-      blocksRef.current.forEach((b) => {
-        if (b.kind === 'handwriting' || (b.kind === 'drawing' && b.status !== 'done')) runBlock(b)
-      })
+      await start()
     }
 
     void init()
     return () => {
       cancelled = true
       unsub()
+      exportAbortRef.current?.abort()
       Object.values(debounceTimersRef.current).forEach((t) => window.clearTimeout(t))
     }
-  }, [runBlock, loadLetter])
-
-  // Defer background preload of sketch + word encoder until 4s after handwriting is ready so initial LCP/crawls stay fast.
-  useEffect(() => {
-    if (engine.hand.status !== 'ready') return
-    if (engine.draw.status !== 'idle') return
-    const timer = window.setTimeout(() => {
-      void penEngine.ensureDrawReady().catch(() => {})
-    }, 4000)
-    return () => window.clearTimeout(timer)
-  }, [engine.hand.status, engine.draw.status])
-
-  useEffect(() => {
-    document.body.classList.toggle('is-shared-view', isSharedView)
-    return () => {
-      document.body.classList.remove('is-shared-view')
-    }
-  }, [isSharedView])
-
-  const pushHistory = useCallback(() => {
-    const snap: HistorySnapshot = {
-      text: textRef.current,
-      blocks: blocksRef.current.map((b) =>
-        b.kind === 'handwriting'
-          ? { ...b, items: [...b.items] }
-          : b.kind === 'drawing'
-            ? { ...b, candidates: b.candidates.map((c) => ({ ...c })) }
-            : b.kind === 'image'
-              ? { ...b }
-              : { ...b, strokes: b.strokes.map((st) => [...st]) }
-      ),
-      minPages: minPagesRef.current,
-      customTitle: customTitleRef.current,
-      letterOffset: { ...letterOffsetRef.current },
-    }
-    undoStackRef.current.push(snap)
-    if (undoStackRef.current.length > HISTORY_LIMIT) undoStackRef.current.shift()
-    redoStackRef.current = []
-    setHistoryTick((t) => t + 1)
-  }, [])
-
-  const restoreHistorySnapshot = useCallback(
-    (snap: HistorySnapshot) => {
-      window.clearTimeout(debounceTimersRef.current.text)
-      window.clearTimeout(debounceTimersRef.current.rewrite)
-      const keepIds = new Set(snap.blocks.map((b) => b.id))
-      for (const b of blocksRef.current) {
-        if (!keepIds.has(b.id)) penEngine.cancelBlockJobs(b.id)
-      }
-      blocksRef.current = snap.blocks
-      textRef.current = snap.text
-      minPagesRef.current = snap.minPages
-      customTitleRef.current = snap.customTitle
-      const nextOffset = snap.letterOffset ?? { x: 0, y: 0 }
-      letterOffsetRef.current = nextOffset
-      setText(snap.text)
-      setBlocks(snap.blocks)
-      setMinPages(snap.minPages)
-      setCustomTitle(snap.customTitle)
-      setLetterOffset(nextOffset)
-      setSelectedBlockId(null)
-      for (const b of snap.blocks) {
-        if (b.kind === 'handwriting' && b.status !== 'done' && !b.items.length) runHandwritingBlock(b)
-        else if (b.kind === 'drawing' && b.status !== 'done' && !b.points) runDrawingBlock(b)
-      }
-    },
-    [runDrawingBlock, runHandwritingBlock]
-  )
-
-  const handleUndo = useCallback(() => {
-    const prev = undoStackRef.current.pop()
-    if (!prev) return
-    redoStackRef.current.push({
-      text: textRef.current,
-      blocks: blocksRef.current,
-      minPages: minPagesRef.current,
-      customTitle: customTitleRef.current,
-      letterOffset: { ...letterOffsetRef.current },
-    })
-    restoreHistorySnapshot(prev)
-    setHistoryTick((t) => t + 1)
-  }, [restoreHistorySnapshot])
-
-  const handleRedo = useCallback(() => {
-    const next = redoStackRef.current.pop()
-    if (!next) return
-    undoStackRef.current.push({
-      text: textRef.current,
-      blocks: blocksRef.current,
-      minPages: minPagesRef.current,
-      customTitle: customTitleRef.current,
-      letterOffset: { ...letterOffsetRef.current },
-    })
-    restoreHistorySnapshot(next)
-    setHistoryTick((t) => t + 1)
-  }, [restoreHistorySnapshot])
+  }, [runBlock, loadLetter, openEditor])
 
   /** Text area → blocks: keep unchanged paragraphs, write new or edited ones. */
   const applyText = useCallback(
     (next: string) => {
+      pendingTextSyncRef.current = false
       const res = syncBlocksFromText(next, blocksRef.current, letterStyleRef.current)
       res.removed.forEach((id) => penEngine.cancelBlockJobs(id))
       const staleIds = new Set(res.stale.map((b) => b.id))
@@ -600,7 +731,15 @@ function App({ preset = 'default' }: { preset?: 'default' | 'cursive' } = {}) {
     }
     lastTextHistoryAtRef.current = now
     const next = value.slice(0, MAX_LETTER_CHARS)
+    if (starterCupUntouchedRef.current && (!next.trim() || !next.includes('Welcome to tackii'))) {
+      starterCupUntouchedRef.current = false
+      penEngine.cancelBlockJobs('draw-starter-1')
+      const cleaned = blocksRef.current.filter((b) => b.id !== 'draw-starter-1')
+      blocksRef.current = cleaned
+      setBlocks(cleaned)
+    }
     setText(next)
+    pendingTextSyncRef.current = true
     window.clearTimeout(debounceTimersRef.current.text)
     debounceTimersRef.current.text = window.setTimeout(() => applyText(next), TEXT_SYNC_MS)
   }
@@ -625,6 +764,7 @@ function App({ preset = 'default' }: { preset?: 'default' | 'cursive' } = {}) {
   const handleReplayAll = () => {
     setIsPaused(false)
     penEngine.setPaused(false)
+    setSpeed(1)
     setReplayAllNonce((n) => n + 1)
   }
 
@@ -640,13 +780,13 @@ function App({ preset = 'default' }: { preset?: 'default' | 'cursive' } = {}) {
     setBlocks((prev) => prev.map((b) => (b.kind === 'handwriting' && !b.floating ? { ...b, ...patch } : b)))
 
   const handleHandChange = (patch: Partial<HandStyle>, regenerate: boolean) => {
-    pushHistory()
+    pushHistory(true)
     setHand((h) => ({ ...h, ...patch }))
     if (selectedFloatingNote) {
       handleUpdateFloatingNote(selectedFloatingNote.id, patch, regenerate)
       return
     }
-    updateAllFlowing(patch)
+    updateAllFlowing(regenerate ? { ...patch, status: 'queued' } : patch)
     if (regenerate) rewriteAll()
   }
 
@@ -656,7 +796,9 @@ function App({ preset = 'default' }: { preset?: 'default' | 'cursive' } = {}) {
       ? { writer: selectedFloatingNote.writer, scale: selectedFloatingNote.scale, temperature: selectedFloatingNote.temperature }
       : hand
     setHand(sourceHand)
-    setBlocks((prev) => prev.map((b) => (b.kind === 'handwriting' ? { ...b, ...sourceHand } : b)))
+    setBlocks((prev) =>
+      prev.map((b) => (b.kind === 'handwriting' ? { ...b, ...sourceHand, status: b.hidden ? b.status : 'queued' } : b))
+    )
     window.clearTimeout(debounceTimersRef.current.rewrite)
     debounceTimersRef.current.rewrite = window.setTimeout(() => {
       for (const b of blocksRef.current) if (b.kind === 'handwriting' && !b.hidden) runHandwritingBlock(b)
@@ -682,13 +824,13 @@ function App({ preset = 'default' }: { preset?: 'default' | 'cursive' } = {}) {
       handleUpdateFloatingNote(selectedFloatingNote.id, { seed: newSeed() }, true)
       return
     }
-    setBlocks((prev) => prev.map((b) => (b.kind === 'handwriting' && !b.floating ? { ...b, seed: newSeed() } : b)))
+    setBlocks((prev) => prev.map((b) => (b.kind === 'handwriting' && !b.floating ? { ...b, seed: newSeed(), status: 'queued' } : b)))
     rewriteAll()
   }
 
   // Ink, pen and stroke width restyle the selected floating text box / doodle, or else the main letter + new strokes.
   const handleSetInk = (color: string) => {
-    pushHistory()
+    pushHistory(true)
     if (selectedDoodle) return handleUpdateDrawing(selectedDoodle.id, { inkColor: color })
     if (selectedFloatingNote) return handleUpdateFloatingNote(selectedFloatingNote.id, { inkColor: color })
     setActiveInk(color)
@@ -696,7 +838,7 @@ function App({ preset = 'default' }: { preset?: 'default' | 'cursive' } = {}) {
   }
 
   const handleSetPen = (penType: PenType) => {
-    pushHistory()
+    pushHistory(true)
     const nibStyle = penType === 'fountain' ? 'fountain' : 'monoline'
     if (selectedDoodle) return handleUpdateDrawing(selectedDoodle.id, { penType, nibStyle })
     if (selectedFloatingNote) return handleUpdateFloatingNote(selectedFloatingNote.id, { penType, nibStyle })
@@ -705,7 +847,7 @@ function App({ preset = 'default' }: { preset?: 'default' | 'cursive' } = {}) {
   }
 
   const handleSetStrokeWidth = (w: number) => {
-    pushHistory()
+    pushHistory(true)
     if (selectedDoodle) return handleUpdateDrawing(selectedDoodle.id, { strokeWidth: w })
     if (selectedFloatingNote) return handleUpdateFloatingNote(selectedFloatingNote.id, { strokeWidth: w })
     setStrokeWidth(w)
@@ -767,22 +909,8 @@ function App({ preset = 'default' }: { preset?: 'default' | 'cursive' } = {}) {
     try {
       const uploaded = await loadCustomPaperFile(file)
       const prevTpl = template
-      const landscape = uploaded.width > uploaded.height
-      const width = landscape ? 960 : 800
-      const height = Math.max(520, Math.min(1280, Math.round(width * (uploaded.height / Math.max(1, uploaded.width)))))
-      const nextTpl: PaperTemplate = {
-        ...baseTemplate,
-        name: uploaded.name,
-        subtitle: 'Uploaded paper',
-        width,
-        height,
-        orientation: landscape ? 'landscape' : 'portrait',
-        paperColor: '#FFFFFF',
-        lineSpacing: undefined,
-        marginX: undefined,
-        supportsWaxSeal: false,
-        supportsStamp: false,
-      }
+      const nextTpl = customTemplate(baseTemplate, uploaded)
+      pushHistory()
       setCustomPaper(uploaded)
       setShowWaxSeal(false)
       setShowStamp(false)
@@ -797,6 +925,7 @@ function App({ preset = 'default' }: { preset?: 'default' | 'cursive' } = {}) {
 
   const handleClearCustomPaper = () => {
     if (!customPaper) return
+    pushHistory()
     const prevTpl = template
     const nextTpl = PAPER_TEMPLATES[templateId]
     setCustomPaper(null)
@@ -805,37 +934,46 @@ function App({ preset = 'default' }: { preset?: 'default' | 'cursive' } = {}) {
     reflowBoxesForTemplate(prevTpl, nextTpl, false)
   }
 
-  /** Spawn new overlays (doodles, floating text notes, images) in the middle of page k, cascading slightly if occupied. */
+  /** Spawn new overlays (doodles, floating text notes, images) in an open spot on page k, away from existing text and items. */
   const findCenterSpot = (k: number, tpl: PaperTemplate, itemW: number, itemH: number) => {
     const top = pageTop(k, tpl)
-    const cx = Math.round((tpl.width - itemW) / 2)
-    const cy = Math.round(top + (tpl.height - itemH) / 2)
-    const minX = 16
-    const maxX = Math.max(minX, tpl.width - itemW - 16)
-    const minY = top + 16
-    const maxY = Math.max(minY, top + tpl.height - itemH - 16)
-    const existing: Array<{ x: number; y: number }> = []
-    for (const b of blocks) {
-      if ((b.kind === 'drawing' || b.kind === 'image' || (b.kind === 'handwriting' && b.floating)) && pageAt(b.y + 40, tpl) === k) {
-        existing.push({ x: b.x, y: b.y })
+    const pageBottom = top + tpl.height
+    const area = {
+      x: 16,
+      y: top + 16,
+      w: Math.max(itemW, tpl.width - 32),
+      h: Math.max(itemH, tpl.height - 32),
+    }
+    const taken: Array<{ x: number; y: number; w: number; h: number }> = []
+    for (const b of blocksRef.current) {
+      if (b.hidden) continue
+      if (b.kind === 'handwriting' && !b.floating) {
+        const p = pages.blocks[b.id]
+        if (p) {
+          for (const box of p.boxes) {
+            if (box.y + box.h > top && box.y < pageBottom) {
+              taken.push({
+                x: box.x + letterOffset.x,
+                y: box.y + letterOffset.y,
+                w: box.w,
+                h: box.h,
+              })
+            }
+          }
+        }
+      } else if (b.kind === 'drawing' || b.kind === 'image') {
+        if (b.y + b.height > top && b.y < pageBottom) {
+          taken.push({ x: b.x, y: b.y, w: b.width, h: b.height })
+        }
+      } else if (b.kind === 'handwriting' && b.floating) {
+        const w = b.width || 280
+        const h = Math.max(80, Math.ceil(b.text.length / 26) * 34 + 28)
+        if (b.y + h > top && b.y < pageBottom) {
+          taken.push({ x: b.x, y: b.y, w, h })
+        }
       }
     }
-    const offsets = [
-      [0, 0],
-      [24, 24],
-      [-24, -24],
-      [24, -24],
-      [-24, 24],
-      [48, 48],
-      [-48, -48],
-    ]
-    for (const [dx, dy] of offsets) {
-      const x = Math.round(Math.max(minX, Math.min(maxX, cx + dx)))
-      const y = Math.round(Math.max(minY, Math.min(maxY, cy + dy)))
-      const crowded = existing.some((b) => Math.abs(b.x - x) < 16 && Math.abs(b.y - y) < 16)
-      if (!crowded) return { x, y }
-    }
-    return { x: Math.round(Math.max(minX, Math.min(maxX, cx))), y: Math.round(Math.max(minY, Math.min(maxY, cy))) }
+    return findFreeSpot(itemW, itemH, area, taken)
   }
 
   const addDoodle = (prompt: string, at?: { x: number; y: number }) => {
@@ -1035,7 +1173,13 @@ function App({ preset = 'default' }: { preset?: 'default' | 'cursive' } = {}) {
   }
 
   const handleUpdateFloatingNote = (id: string, patch: Partial<HandwritingBlock>, regenerate = false, delayMs = 240) => {
-    setBlocks((prev) => prev.map((b) => (b.id === id && b.kind === 'handwriting' && b.floating ? { ...b, ...patch } : b)))
+    setBlocks((prev) =>
+      prev.map((b) =>
+        b.id === id && b.kind === 'handwriting' && b.floating
+          ? { ...b, ...patch, ...(regenerate ? { status: 'queued' as const } : {}) }
+          : b
+      )
+    )
     if (!regenerate) return
     window.clearTimeout(debounceTimersRef.current[id])
     debounceTimersRef.current[id] = window.setTimeout(() => {
@@ -1049,12 +1193,17 @@ function App({ preset = 'default' }: { preset?: 'default' | 'cursive' } = {}) {
       const doc = await extractDocumentText(file)
       const imported = doc.text.slice(0, MAX_LETTER_CHARS)
       const nextBlocks = syncBlocksFromText(imported, [], letterStyleRef.current).blocks
+      starterCupUntouchedRef.current = false
       pushHistory()
       setCustomTitle(doc.title)
       setMinPages(1)
       setLeftMode('write')
       loadLetter(imported, nextBlocks)
-      toast(`Imported "${doc.title}"`)
+      if (doc.text.length > MAX_LETTER_CHARS) {
+        toast(`Imported "${doc.title}" (first ${MAX_LETTER_CHARS.toLocaleString()} characters)`)
+      } else {
+        toast(`Imported "${doc.title}"`)
+      }
     } catch (err) {
       toast(err instanceof Error ? err.message : "Couldn't import this document.", 'error')
     }
@@ -1074,6 +1223,7 @@ function App({ preset = 'default' }: { preset?: 'default' | 'cursive' } = {}) {
   }
 
   const handleDeleteBlock = (id: string) => {
+    if (id === 'draw-starter-1') starterCupUntouchedRef.current = false
     pushHistory()
     penEngine.cancelBlockJobs(id)
     window.clearTimeout(debounceTimersRef.current[id])
@@ -1233,7 +1383,7 @@ function App({ preset = 'default' }: { preset?: 'default' | 'cursive' } = {}) {
     pastePage: handlePastePage,
   }
 
-  // Esc deselects; Delete removes block; Ctrl/Cmd+Z/Y undo/redo; Ctrl/Cmd+D/C/V duplicate or copy/paste.
+  // Esc exits Draw / deselects; Delete removes block; Arrows nudge; Ctrl/Cmd+Z/Y undo/redo; Ctrl/Cmd+D/C/V duplicate or copy/paste.
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       const tag = (document.activeElement?.tagName || '').toLowerCase()
@@ -1250,6 +1400,10 @@ function App({ preset = 'default' }: { preset?: 'default' | 'cursive' } = {}) {
       }
       if ((e.target as Element | null)?.closest?.('[role="dialog"], dialog')) return
       if (document.querySelector('[role="dialog"][aria-modal="true"], dialog[open]')) return
+      if (e.key === 'Escape' && tool !== 'select') {
+        setTool('select')
+        return
+      }
       if (e.key === 'Escape' && selectedBlockId) {
         setSelectedBlockId(null)
         return
@@ -1259,6 +1413,33 @@ function App({ preset = 'default' }: { preset?: 'default' | 'cursive' } = {}) {
         e.preventDefault()
         handleDeleteBlockRef.current(editableBlockId)
         return
+      }
+      if (!mod && !e.altKey && (e.key === 'ArrowLeft' || e.key === 'ArrowRight' || e.key === 'ArrowUp' || e.key === 'ArrowDown')) {
+        const step = e.shiftKey ? 10 : 2
+        const dx = e.key === 'ArrowLeft' ? -step : e.key === 'ArrowRight' ? step : 0
+        const dy = e.key === 'ArrowUp' ? -step : e.key === 'ArrowDown' ? step : 0
+        if (selectedBlockId === '__handwriting__') {
+          e.preventDefault()
+          pushHistory(true)
+          setLetterOffset((o) => ({ x: Math.round(o.x + dx), y: Math.round(o.y + dy) }))
+          return
+        }
+        if (editableBlockId) {
+          const target = blocksRef.current.find((b) => b.id === editableBlockId)
+          if (target && (target.kind === 'drawing' || target.kind === 'image' || (target.kind === 'handwriting' && target.floating))) {
+            e.preventDefault()
+            pushHistory(true)
+            if (target.id === 'draw-starter-1') starterCupUntouchedRef.current = false
+            setBlocks((prev) =>
+              prev.map((b) =>
+                b.id === editableBlockId && (b.kind === 'drawing' || b.kind === 'image' || (b.kind === 'handwriting' && b.floating))
+                  ? { ...b, x: Math.round(b.x + dx), y: Math.round(b.y + dy) }
+                  : b
+              )
+            )
+            return
+          }
+        }
       }
       if (!mod || e.altKey) return
       if (key === 'z') {
@@ -1271,21 +1452,22 @@ function App({ preset = 'default' }: { preset?: 'default' | 'cursive' } = {}) {
       } else if (key === 'd') {
         e.preventDefault()
         if (editableBlockId) handleDuplicateBlockRef.current(editableBlockId)
-        else pageOpsRef.current.duplicatePage(pageOpsRef.current.page)
-      } else if (key === 'c' && !editableBlockId) {
+        else if (selectedBlockId !== '__handwriting__') pageOpsRef.current.duplicatePage(pageOpsRef.current.page)
+      } else if (key === 'c' && !editableBlockId && selectedBlockId !== '__handwriting__') {
         if (window.getSelection()?.toString()) return
         e.preventDefault()
         pageOpsRef.current.copyPage(pageOpsRef.current.page)
-      } else if (key === 'v' && !editableBlockId && copiedPageRef.current) {
+      } else if (key === 'v' && !editableBlockId && selectedBlockId !== '__handwriting__' && copiedPageRef.current) {
         e.preventDefault()
         pageOpsRef.current.pastePage(pageOpsRef.current.page)
       }
     }
     window.addEventListener('keydown', onKeyDown)
     return () => window.removeEventListener('keydown', onKeyDown)
-  }, [selectedBlockId])
+  }, [selectedBlockId, tool, pushHistory])
 
   const handleUpdatePosition = useCallback((id: string, x: number, y: number) => {
+    if (id === 'draw-starter-1') starterCupUntouchedRef.current = false
     setBlocks((prev) =>
       prev.map((b) =>
         b.id === id && (b.kind === 'drawing' || b.kind === 'image' || (b.kind === 'handwriting' && b.floating)) ? { ...b, x, y } : b
@@ -1317,8 +1499,9 @@ function App({ preset = 'default' }: { preset?: 'default' | 'cursive' } = {}) {
   }, [])
 
   const handleUpdateDrawing = (id: string, patch: Partial<DrawingBlock>, regenerate = false, liveTune = false) => {
-    if (regenerate) {
-      pushHistory()
+    if (id === 'draw-starter-1') starterCupUntouchedRef.current = false
+    if (regenerate || liveTune) {
+      pushHistory(true)
     }
     let latest: DrawingBlock | null = null
     setBlocks((prev) =>
@@ -1342,6 +1525,7 @@ function App({ preset = 'default' }: { preset?: 'default' | 'cursive' } = {}) {
 
   const handleResetSample = () => {
     pushHistory()
+    starterCupUntouchedRef.current = !isCursive
     setIsSharedView(false)
     if (window.location.hash.startsWith('#letter=')) {
       window.history.replaceState(null, '', window.location.pathname + window.location.search)
@@ -1359,13 +1543,14 @@ function App({ preset = 'default' }: { preset?: 'default' | 'cursive' } = {}) {
         ? syncBlocksFromText(resetText, [], letterStyleRef.current).blocks
         : [
             ...syncBlocksFromText(resetText, [], letterStyleRef.current).blocks,
-            { ...STARTER_DOODLE, candidates: [], points: null, status: 'idle' },
+            { ...STARTER_DOODLE },
           ]
     )
   }
 
   const handleClearLetter = () => {
     pushHistory()
+    starterCupUntouchedRef.current = false
     setCustomTitle(null)
     setMinPages(1)
     setLetterOffset({ x: 0, y: 0 })
@@ -1380,7 +1565,7 @@ function App({ preset = 'default' }: { preset?: 'default' | 'cursive' } = {}) {
   }
 
   const handleEraseAt = (x: number, y: number, radius: number) => {
-    pushHistory()
+    pushHistory(true)
     setBlocks((prev) => eraseFreehandAt(prev, x, y, radius))
   }
 
@@ -1390,6 +1575,19 @@ function App({ preset = 'default' }: { preset?: 'default' | 'cursive' } = {}) {
     setScrollRequest((r) => ({ page: target, nonce: (r?.nonce ?? 0) + 1 }))
   }
 
+  /** Wait for pending generation to finish and snap playback to complete so exports contain every stroke. */
+  const waitForWritingComplete = async () => {
+    setIsPaused(false)
+    penEngine.setPaused(false)
+    setSpeed('instant')
+    const start = performance.now()
+    while (performance.now() - start < 45000) {
+      if (!pendingTextSyncRef.current && !blocksRef.current.some(isPending)) break
+      await new Promise((r) => window.setTimeout(r, 80))
+    }
+    await new Promise<void>((r) => requestAnimationFrame(() => requestAnimationFrame(() => r())))
+  }
+
   /** Runs an export with the live SVG, then toasts the result. Rethrows so DownloadDialog can roll back. */
   const exportWithToast = async (name: string, job: (svg: SVGSVGElement) => void | Promise<void>) => {
     try {
@@ -1397,7 +1595,9 @@ function App({ preset = 'default' }: { preset?: 'default' | 'cursive' } = {}) {
       await job(svgRef.current)
       toast(`Downloaded ${name}`)
     } catch (err) {
-      toast(`Couldn't save the ${name}. Try again.`, 'error')
+      if ((err as { name?: string } | null)?.name !== 'AbortError') {
+        toast(`Couldn't save the ${name}. Try again.`, 'error')
+      }
       throw err
     }
   }
@@ -1419,6 +1619,7 @@ function App({ preset = 'default' }: { preset?: 'default' | 'cursive' } = {}) {
     return exportWithToast(list.length > 1 ? `${list.length} PNGs` : 'PNG', async (svg) => {
       setExporting('png')
       try {
+        await waitForWritingComplete()
         // shortcut: one download per page (no zip library); browsers may ask once to allow multiple downloads.
         for (const k of list) {
           await exportLetterAsPng(svg, template.width, template.height, `${base}${pageSuffix(k)}.png`, opts?.pixels, pageTop(k, template))
@@ -1434,34 +1635,59 @@ function App({ preset = 'default' }: { preset?: 'default' | 'cursive' } = {}) {
     exportWithToast('PDF', async (svg) => {
       setExporting('pdf')
       try {
+        await waitForWritingComplete()
         const list = scope(opts)
         const name = list.length === 1 && pageCount > 1 ? `${base}${pageSuffix(list[0])}.pdf` : `${base}.pdf`
-        await exportLetterAsPdf(svg, template.width, template.height, template.orientation, name, opts?.pixels, list.map((k) => pageTop(k, template)))
+        await exportLetterAsPdf(svg, template.width, template.height, template.paperColor, name, opts?.pixels, list.map((k) => pageTop(k, template)))
       } finally {
         setExporting(null)
       }
     })
 
   const handleExportSvg = () =>
-    exportWithToast('SVG', (svg) =>
-      exportLetterAsSvg(svg, template.width, template.height, `${base}${pageSuffix(page)}.svg`, pageTop(page, template))
-    )
+    exportWithToast('SVG', async (svg) => {
+      setExporting('svg')
+      try {
+        await waitForWritingComplete()
+        await exportLetterAsSvg(svg, template.width, template.height, `${base}${pageSuffix(page)}.svg`, pageTop(page, template))
+      } finally {
+        setExporting(null)
+      }
+    })
 
   const handleExportVideo = () =>
     exportWithToast('video', async (svg) => {
+      const ac = new AbortController()
+      exportAbortRef.current = ac
       setExporting('video')
       setVideoProgress(0)
       try {
-        await exportLetterAsVideo({ svgEl: svg, template, blocks, pages, onProgress: (pct) => setVideoProgress(pct) })
+        await waitForWritingComplete()
+        if (ac.signal.aborted) throw new DOMException('Aborted', 'AbortError')
+        await exportLetterAsVideo({
+          svgEl: svg,
+          template,
+          blocks: blocksRef.current,
+          pages,
+          letterOffset,
+          name: base,
+          signal: ac.signal,
+          onProgress: (pct) => setVideoProgress(pct),
+        })
       } finally {
+        if (exportAbortRef.current === ac) exportAbortRef.current = null
         setExporting(null)
         setVideoProgress(null)
       }
     })
 
+  const handleCancelExport = () => {
+    exportAbortRef.current?.abort()
+  }
+
   const [shareUrl, setShareUrl] = useState('')
   const handleCopyShareLink = async (env?: ShareEnvelope) => {
-    const payload: SharedLetterPayload = serializeLetterPayload(templateId, showWaxSeal, showStamp, blocks)
+    const payload: SharedLetterPayload = serializeLetterPayload(templateId, showWaxSeal, showStamp, blocks, letterOffset, minPages)
     if (env?.to) payload.to = env.to.slice(0, 40)
     if (env?.from) payload.fr = env.from.slice(0, 40)
     if (env) payload.sl = env.seal
@@ -1485,6 +1711,7 @@ function App({ preset = 'default' }: { preset?: 'default' | 'cursive' } = {}) {
     setEnvelopeOpen(false)
     setIsPaused(false)
     penEngine.setPaused(false)
+    setSpeed(1)
     setReplayAllNonce((n) => n + 1)
   }
 
@@ -1494,6 +1721,22 @@ function App({ preset = 'default' }: { preset?: 'default' | 'cursive' } = {}) {
     penEngine.setPaused(false)
     setSpeed('instant')
   }
+
+  const handleStartOwnLetter = useCallback(async () => {
+    for (const b of blocksRef.current) penEngine.cancelBlockJobs(b.id)
+    window.clearTimeout(debounceTimersRef.current.text)
+    window.clearTimeout(debounceTimersRef.current.rewrite)
+    setIsSharedView(false)
+    setEnvelopeOpen(false)
+    setEnvelopeInfo(null)
+    setIsPaused(false)
+    penEngine.setPaused(false)
+    if (window.location.hash.startsWith('#letter=')) {
+      window.history.replaceState(null, '', window.location.pathname + window.location.search)
+    }
+    await openEditor()
+    setDraftReady(true)
+  }, [openEditor])
 
   void historyTick
   const canUndo = undoStackRef.current.length > 0
@@ -1507,6 +1750,14 @@ function App({ preset = 'default' }: { preset?: 'default' | 'cursive' } = {}) {
       (b.status === 'generating' || ((b.status === 'queued' || b.status === 'idle') && b.items.length === 0))
   )
 
+  const unsupportedChars = useMemo(
+    () => toPenText(selectedFloatingNote ? selectedFloatingNote.text : text).unsupported,
+    [selectedFloatingNote, text]
+  )
+  const hasLocalMedia = useMemo(
+    () => Boolean(customPaper) || blocks.some((b) => b.kind === 'image' && !b.hidden),
+    [blocks, customPaper]
+  )
   const pillHand: HandStyle = selectedFloatingNote
     ? { writer: selectedFloatingNote.writer, scale: selectedFloatingNote.scale, temperature: selectedFloatingNote.temperature }
     : hand
@@ -1551,7 +1802,7 @@ function App({ preset = 'default' }: { preset?: 'default' | 'cursive' } = {}) {
       <div className="app-shell">
         <RecipientView
           active
-          onStartOwnLetter={handleResetSample}
+          onStartOwnLetter={() => void handleStartOwnLetter()}
           to={envelopeInfo?.to}
           from={envelopeInfo?.from}
           sealColor={sealHex(envelopeInfo)}
@@ -1566,6 +1817,7 @@ function App({ preset = 'default' }: { preset?: 'default' | 'cursive' } = {}) {
             blocks={blocks}
             pages={pages}
             selectedBlockId={null}
+            letterOffset={letterOffset}
             showWaxSeal={showWaxSeal}
             showStamp={showStamp}
             isPaused={isPaused}
@@ -1616,7 +1868,10 @@ function App({ preset = 'default' }: { preset?: 'default' | 'cursive' } = {}) {
         <section className="ed-card" aria-label="Letter editor">
           <TopBar
             title={docTitle}
-            onTitleChange={(next) => setCustomTitle(next.trim() ? next.trim() : null)}
+            onTitleChange={(next) => {
+              editedRef.current = true
+              setCustomTitle(next.trim() ? next.trim() : null)
+            }}
             pageCount={pageCount}
             wordCount={wordCount}
             exporting={exporting}
@@ -1658,6 +1913,7 @@ function App({ preset = 'default' }: { preset?: 'default' | 'cursive' } = {}) {
                 <input
                   ref={docInputRef}
                   type="file"
+                  aria-label="Import document (.txt, .md, .docx)"
                   accept=".txt,.md,.docx,text/plain,application/vnd.openxmlformats-officedocument.wordprocessingml.document"
                   className="dlg-sr"
                   onChange={(e) => {
@@ -1669,6 +1925,7 @@ function App({ preset = 'default' }: { preset?: 'default' | 'cursive' } = {}) {
                 <input
                   ref={imageInputRef}
                   type="file"
+                  aria-label="Upload page image"
                   accept="image/png,image/jpeg,image/webp,image/gif"
                   className="dlg-sr"
                   onChange={(e) => {
@@ -1719,6 +1976,7 @@ function App({ preset = 'default' }: { preset?: 'default' | 'cursive' } = {}) {
                       } else {
                         if (selectedFloatingNote || selectedImage) setSelectedBlockId(null)
                         setLeftMode('doodle')
+                        void penEngine.ensureDrawReady()
                       }
                     }}
                     onDragStart={(e) => {
@@ -1753,6 +2011,7 @@ function App({ preset = 'default' }: { preset?: 'default' | 'cursive' } = {}) {
                   onClick={() => {
                     if (selectedFloatingNote || selectedImage) setSelectedBlockId(null)
                     setLeftMode('doodle')
+                    void penEngine.ensureDrawReady()
                   }}
                 >
                   <Sparkles size={12} aria-hidden="true" />
@@ -1954,7 +2213,7 @@ function App({ preset = 'default' }: { preset?: 'default' | 'cursive' } = {}) {
                       min={20}
                       max={100}
                       value={Math.round((selectedImage.opacity ?? 1) * 100)}
-                      onPointerDown={pushHistory}
+                      onPointerDown={() => pushHistory(true)}
                       onChange={(e) => handleUpdateImage(selectedImage.id, { opacity: Number(e.target.value) / 100 })}
                     />
                   </div>
@@ -1988,9 +2247,35 @@ function App({ preset = 'default' }: { preset?: 'default' | 'cursive' } = {}) {
                     maxLength={MAX_LETTER_CHARS}
                     spellCheck
                     placeholder={'Dear Clara,\n\nType or paste your letter here. Leave a blank line between paragraphs.'}
+                    onFocus={() => {
+                      tabEscapedRef.current = false
+                    }}
+                    onMouseDown={() => {
+                      tabEscapedRef.current = false
+                    }}
+                    onPaste={(e) => {
+                      const pasted = e.clipboardData?.getData('text/plain') ?? ''
+                      if (!pasted) return
+                      const el = e.currentTarget
+                      const start = el.selectionStart ?? text.length
+                      const end = el.selectionEnd ?? start
+                      const totalLen = text.length - (end - start) + pasted.length
+                      if (totalLen > MAX_LETTER_CHARS) {
+                        toast(`Letters can be up to ${MAX_LETTER_CHARS.toLocaleString()} characters. Extra text was cut.`)
+                      }
+                    }}
                     onChange={(e) => handleTextChange(e.target.value)}
                     onKeyDown={(e) => {
+                      if (e.key === 'Escape') {
+                        tabEscapedRef.current = true
+                        return
+                      }
                       if (e.key === 'Tab' && !e.ctrlKey && !e.metaKey && !e.altKey) {
+                        if (tabEscapedRef.current) {
+                          tabEscapedRef.current = false
+                          return
+                        }
+                        if (e.shiftKey) return
                         e.preventDefault()
                         const el = e.currentTarget
                         const start = el.selectionStart ?? text.length
@@ -2000,10 +2285,19 @@ function App({ preset = 'default' }: { preset?: 'default' | 'cursive' } = {}) {
                         requestAnimationFrame(() => {
                           el.setSelectionRange(start + 4, start + 4)
                         })
+                      } else if (e.key.length === 1 || e.key === 'Backspace' || e.key === 'Delete' || e.key === 'Enter') {
+                        tabEscapedRef.current = false
                       }
                     }}
                   />
                 </>
+              )}
+
+              {unsupportedChars.length > 0 && (
+                <div className="ed-pen-warn" role="status">
+                  The pen cannot write {unsupportedChars.slice(0, 6).join(' ')}
+                  {unsupportedChars.length > 6 ? '…' : ''} yet, so those characters are left out.
+                </div>
               )}
 
               <footer className="ed-text-foot">
@@ -2028,7 +2322,8 @@ function App({ preset = 'default' }: { preset?: 'default' | 'cursive' } = {}) {
 
             <section className="ed-preview" aria-label="Handwritten preview">
               <div className="ed-settings ed-settings-roomy" role="toolbar" aria-label="Letter style">
-                <Popover
+                <div className="ed-settings-pills">
+                  <Popover
                   label="Letter size"
                   {...panelProps('size')}
                   className="ed-popover ed-popover-slim"
@@ -2132,12 +2427,19 @@ function App({ preset = 'default' }: { preset?: 'default' | 'cursive' } = {}) {
                     onSelectTemplate={handleSelectTemplate}
                     onUploadPaper={(file) => void handleUploadPaper(file)}
                     onClearCustomPaper={handleClearCustomPaper}
-                    onToggleWaxSeal={() => setShowWaxSeal((v) => !v)}
-                    onToggleStamp={() => setShowStamp((v) => !v)}
+                    onToggleWaxSeal={() => {
+                      pushHistory()
+                      setShowWaxSeal((v) => !v)
+                    }}
+                    onToggleStamp={() => {
+                      pushHistory()
+                      setShowStamp((v) => !v)
+                    }}
                     onResetSample={handleResetSample}
                     onClearLetter={handleClearLetter}
                   />
                 </Popover>
+                </div>
                 <span className="ed-settings-end">
                   {tool !== 'select' && (
                     <ChipTrack
@@ -2170,7 +2472,7 @@ function App({ preset = 'default' }: { preset?: 'default' | 'cursive' } = {}) {
                 replayAllNonce={replayAllNonce}
                 redrawBlockNonce={redrawBlockNonce}
                 onSelectBlock={handleSelectBlock}
-                onBlockTransformStart={pushHistory}
+                onBlockTransformStart={() => pushHistory(true)}
                 onUpdateBlockPosition={handleUpdatePosition}
                 onUpdateBlockSize={handleUpdateSize}
                 onUpdateBlockRotation={handleUpdateRotation}
@@ -2179,6 +2481,10 @@ function App({ preset = 'default' }: { preset?: 'default' | 'cursive' } = {}) {
                 onDropImageFile={(file, x, y) => void addImageFromFile(file, { x, y })}
                 onRequestAddImage={(x, y) => {
                   pendingImageTargetRef.current = { mode: 'add', at: { x, y } }
+                  imageInputRef.current?.click()
+                }}
+                onReplaceImage={(id) => {
+                  pendingImageTargetRef.current = { mode: 'replace', blockId: id }
                   imageInputRef.current?.click()
                 }}
                 onEditBlock={(id) => {
@@ -2301,13 +2607,21 @@ function App({ preset = 'default' }: { preset?: 'default' | 'cursive' } = {}) {
         onExportPdf={handleExportPdf}
         onExportSvg={handleExportSvg}
         onExportVideo={handleExportVideo}
+        onCancelExport={handleCancelExport}
         exporting={exporting}
         videoProgress={videoProgress}
         pageCount={pageCount}
         currentPage={page}
       />
 
-      <ShareDialog open={shareOpen} onClose={() => setShareOpen(false)} onCopyShareLink={handleCopyShareLink} shareCopied={shareCopied} shareUrl={shareUrl} />
+      <ShareDialog
+        open={shareOpen}
+        onClose={() => setShareOpen(false)}
+        onCopyShareLink={handleCopyShareLink}
+        shareCopied={shareCopied}
+        shareUrl={shareUrl}
+        hasLocalMedia={hasLocalMedia}
+      />
 
       <ToastStack />
     </div>

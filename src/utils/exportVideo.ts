@@ -1,6 +1,7 @@
 import type { LetterBlock, PaperTemplate, PenType } from '../types/letter'
 import { flatToPolyline, layoutDrawingBlock, layoutHandwritingBlock, leadingIndentSpaces, type StrokePolyline } from './strokeLayout'
-import { pageAt, pageTop, sheetHeight, type Pagination } from './paginate'
+import { renderSvgToCanvas, triggerDownload } from './exportLetter'
+import { pageAt, pageTop, type Pagination } from './paginate'
 import { penLook, penStrokePath, resolvePenType, type PenLook } from './penTypes'
 
 interface PreparedStroke {
@@ -12,6 +13,10 @@ interface PreparedStroke {
 interface PreparedBlock {
   x: number
   y: number
+  /** Tilt in radians around (cx, cy), in the block's own coordinates. */
+  tilt: number
+  cx: number
+  cy: number
   penType: PenType
   look: PenLook
   strokes: PreparedStroke[]
@@ -31,34 +36,6 @@ function pickVideoMime(): { mimeType: string; ext: string } {
     }
   }
   return { mimeType: '', ext: 'webm' }
-}
-
-async function renderPaperBackgroundImage(
-  svgEl: SVGSVGElement,
-  width: number,
-  height: number
-): Promise<HTMLImageElement> {
-  const clone = svgEl.cloneNode(true) as SVGSVGElement
-  clone.querySelectorAll('[data-ui-only="true"], [data-block-layer="true"]').forEach((el) => el.remove())
-  clone.setAttribute('xmlns', 'http://www.w3.org/2000/svg')
-  clone.setAttribute('width', String(width))
-  clone.setAttribute('height', String(height))
-  clone.removeAttribute('style')
-  clone.removeAttribute('class')
-
-  const serialized = new XMLSerializer().serializeToString(clone)
-  const blob = new Blob([serialized], { type: 'image/svg+xml;charset=utf-8' })
-  const url = URL.createObjectURL(blob)
-  try {
-    return await new Promise<HTMLImageElement>((resolve, reject) => {
-      const img = new Image()
-      img.onload = () => resolve(img)
-      img.onerror = () => reject(new Error('Could not render paper background for video'))
-      img.src = url
-    })
-  } finally {
-    URL.revokeObjectURL(url)
-  }
 }
 
 function drawPenNib(ctx: CanvasRenderingContext2D, x: number, y: number, color: string): void {
@@ -109,9 +86,15 @@ export async function exportLetterAsVideo(params: {
   blocks: LetterBlock[]
   /** Paginated handwriting (App's paginate() result for these blocks). */
   pages: Pagination
+  /** How far the whole letter was moved on the page. */
+  letterOffset: { x: number; y: number }
+  /** File name without the extension. */
+  name: string
+  /** Aborting stops the recording and saves nothing. */
+  signal?: AbortSignal
   onProgress?: (pct: number) => void
-}): Promise<{ ext: string }> {
-  const { svgEl, template, blocks, pages, onProgress } = params
+}): Promise<void> {
+  const { svgEl, template, blocks, pages, letterOffset, name, signal, onProgress } = params
   if (typeof MediaRecorder === 'undefined') {
     throw new Error('This browser does not support video recording')
   }
@@ -120,7 +103,10 @@ export async function exportLetterAsVideo(params: {
   const outHeight = Math.round((outWidth * template.height) / template.width)
   const scale = outWidth / template.width
 
-  const paperImg = await renderPaperBackgroundImage(svgEl, template.width, sheetHeight(pages.pageCount, template))
+  const papers: HTMLCanvasElement[] = []
+  for (let k = 0; k < pages.pageCount; k++) {
+    papers.push(await renderSvgToCanvas(svgEl, template.width, template.height, scale, pageTop(k, template), '[data-block-layer="true"]'))
+  }
 
   const prepared: PreparedBlock[] = []
   let grandTotalPoints = 0
@@ -134,6 +120,9 @@ export async function exportLetterAsVideo(params: {
       prepared.push({
         x: 0,
         y: 0,
+        tilt: 0,
+        cx: 0,
+        cy: 0,
         penType: block.penType,
         look,
         strokes: strokes.map((pts, i) => ({ points: pts, fullPath: new Path2D(penStrokePath(pts, block.penType, look.width, i)) })),
@@ -142,7 +131,7 @@ export async function exportLetterAsVideo(params: {
       grandTotalPoints += total
       continue
     }
-    // Flowing handwriting strokes are already in sheet coordinates; floating notes & doodles are relative to their box.
+    // Flowing handwriting strokes are in sheet coordinates (plus the letter's own offset); floating notes & doodles are relative to their box.
     const layout =
       block.kind === 'handwriting'
         ? block.floating
@@ -150,15 +139,28 @@ export async function exportLetterAsVideo(params: {
           : (pages.blocks[block.id] ?? { strokes: [], totalPoints: 0 })
         : layoutDrawingBlock(block.points, block.width, block.height)
     if (!layout.totalPoints) continue
-    const origin = block.kind === 'handwriting' && !block.floating ? { x: 0, y: 0 } : { x: block.x, y: block.y }
+    const origin = block.kind === 'handwriting' && !block.floating ? letterOffset : { x: block.x, y: block.y }
     const penType = resolvePenType(block)
     const look = penLook(penType, block.strokeWidth, block.inkColor)
     const strokes: PreparedStroke[] = layout.strokes.map((pts, i) => ({
       points: pts,
       fullPath: new Path2D(penStrokePath(pts, penType, look.width, i)),
     }))
+    let cx = block.width / 2
+    let cy = block.kind === 'drawing' ? block.height / 2 : 0
+    if (block.kind === 'handwriting') {
+      // Text notes tilt around the middle of their ink, as on the page.
+      const xs = layout.strokes.flatMap((st) => st.map((p) => p[0]))
+      const ys = layout.strokes.flatMap((st) => st.map((p) => p[1]))
+      const mid = (v: number[]) => (v.reduce((a, b) => Math.min(a, b)) + v.reduce((a, b) => Math.max(a, b))) / 2
+      cx = mid(xs)
+      cy = mid(ys)
+    }
     prepared.push({
       ...origin,
+      tilt: ((block.rotation ?? 0) * Math.PI) / 180,
+      cx,
+      cy,
       penType,
       look,
       strokes,
@@ -198,8 +200,15 @@ export async function exportLetterAsVideo(params: {
   recorder.start(100)
   let page = 0 // the page on screen; follows the pen tip
 
+  const toSheet = (b: PreparedBlock, [px, py]: [number, number]) => {
+    const [dx, dy] = [px - b.cx, py - b.cy]
+    const [c, s] = [Math.cos(b.tilt), Math.sin(b.tilt)]
+    return { x: b.x + b.cx + dx * c - dy * s, y: b.y + b.cy + dx * s + dy * c, color: b.look.color }
+  }
+
   try {
     for (let frameIdx = 0; frameIdx <= totalFrames; frameIdx++) {
+      signal?.throwIfAborted()
       const t0 = performance.now()
       const progress = Math.min(1, frameIdx / writeFrames)
       const targetPoints = Math.floor(progress * grandTotalPoints)
@@ -207,7 +216,7 @@ export async function exportLetterAsVideo(params: {
       ctx.save()
       ctx.clearRect(0, 0, outWidth, outHeight)
       const top = pageTop(page, template)
-      ctx.drawImage(paperImg, 0, top, template.width, template.height, 0, 0, outWidth, outHeight)
+      ctx.drawImage(papers[page], 0, 0, outWidth, outHeight)
       ctx.scale(scale, scale)
       ctx.translate(0, -top)
 
@@ -217,7 +226,9 @@ export async function exportLetterAsVideo(params: {
       for (const blk of prepared) {
         if (remaining <= 0) break
         ctx.save()
-        ctx.translate(blk.x, blk.y)
+        ctx.translate(blk.x + blk.cx, blk.y + blk.cy)
+        ctx.rotate(blk.tilt)
+        ctx.translate(-blk.cx, -blk.cy)
         ctx.fillStyle = blk.look.color
         ctx.strokeStyle = blk.look.color
         ctx.lineWidth = blk.look.width
@@ -234,15 +245,14 @@ export async function exportLetterAsVideo(params: {
             paint(st.fullPath)
             remaining -= st.points.length
             if (remaining === 0 && st.points.length > 0 && frameIdx < writeFrames) {
-              const tip = st.points[st.points.length - 1]
-              activeTip = { x: blk.x + tip[0], y: blk.y + tip[1], color: blk.look.color }
+              activeTip = toSheet(blk, st.points[st.points.length - 1])
             }
           } else {
             const partial = st.points.slice(0, remaining)
             paint(new Path2D(penStrokePath(partial, blk.penType, blk.look.width, si)))
             const tip = partial[partial.length - 1]
             if (tip && frameIdx < writeFrames) {
-              activeTip = { x: blk.x + tip[0], y: blk.y + tip[1], color: blk.look.color }
+              activeTip = toSheet(blk, tip)
             }
             remaining = 0
           }
@@ -270,14 +280,5 @@ export async function exportLetterAsVideo(params: {
 
   await stopped
   onProgress?.(100)
-  const videoBlob = new Blob(chunks, { type: mimeType || 'video/webm' })
-  const url = URL.createObjectURL(videoBlob)
-  const link = document.createElement('a')
-  link.href = url
-  link.download = `tackii-${template.id}.${ext}`
-  document.body.appendChild(link)
-  link.click()
-  document.body.removeChild(link)
-  setTimeout(() => URL.revokeObjectURL(url), 1500)
-  return { ext }
+  triggerDownload(new Blob(chunks, { type: mimeType || 'video/webm' }), `${name}.${ext}`)
 }

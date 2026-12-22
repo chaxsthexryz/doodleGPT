@@ -1,13 +1,12 @@
 import { SpeedButton, speedMultiplier, DEFAULT_SPEED, type SpeedId } from './ui/SpeedButton'
 import { StageBar, stageRoom, useStage } from './ui/StageBar'
-import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import {
   ArrowDownToLine,
   ArrowUpToLine,
   ChevronDown,
   Copy,
   Crop,
-  Dices,
   Download,
   Droplets,
   FastForward,
@@ -51,7 +50,7 @@ import {
   type InkTransform,
   EMPTY_TEXT_SRC,
 } from '../utils/canvasOverlays'
-import { WetInkSignatureRenderer } from '../utils/wetInkThumbRenderer'
+import { WetInkSignatureRenderer, type LiveWetInkSession, type WetSignatureBitmap } from '../utils/wetInkThumbRenderer'
 import { CroppedOverlayImage } from './ui/CroppedOverlayImage'
 import { LayersPopover } from './ui/LayersPopover'
 import { StudioPageRail } from './ui/StudioPageRail'
@@ -91,7 +90,18 @@ import {
   applyWetInkToSettings,
   applyWetNibToSettings,
   mapLegacyPenPreset,
+  toWetText,
 } from '../utils/wetInkPresets'
+import { clearDraft, loadDraft, useAutosave } from '../utils/autosave'
+import {
+  cloneStrokes,
+  readWetDraft,
+  type CanvasSizeId,
+  type SerializedStroke,
+  type WetDraft,
+  type WetSheetStyle,
+  type WetStudioPage,
+} from '../utils/wetSheet'
 import { Button } from './ui/Button'
 import { ChipTrack } from './ui/Chip'
 import { ColorPickerBar } from './ui/ColorPickerBar'
@@ -142,6 +152,7 @@ interface WetController {
   applyPaperPreset: (presetName: string) => void
   setQuality: (nextQuality: WetQuality, fromUser?: boolean) => void
   setFreehand: (on: boolean) => void
+  wake: () => void
   captureInkLayer: () => FrozenInkLayer | null
   captureExportInk: (targetLongEdge: number) => FrozenInkLayer | null
   captureThumbnailUrl: () => string | null
@@ -158,28 +169,29 @@ interface WetController {
     variation?: number
     seed: number
   }) => { src: string; width: number; height: number; waitingForLearned: boolean } | null
-  exportFreehandStrokes: () => any[]
-  loadPageState: (opts: { text: string; strokes: any[] }) => void
+  startFloatingWetInk: (opts: {
+    text: string
+    hand: string
+    nibId: string
+    specialInkId: string | null
+    inkColor: string
+    letterSize?: number
+    nibWidth?: number
+    flex?: number
+    variation?: number
+    seed: number
+  }) => { session: LiveWetInkSession | null; waitingForLearned: boolean } | null
+  exportFreehandStrokes: () => SerializedStroke[]
+  loadSheet: (sheet: { text: string; freehandStrokes: SerializedStroke[]; style: WetSheetStyle }, instant?: boolean) => void
+  clearFreehandStrokes: () => void
   replay: () => void
+  newTake: (instant?: boolean) => void
   dryNow: () => void
   /** True while the pen is still writing the text (before Dry now or the end of the take). */
   isWriting: () => boolean
-  undoStroke: () => void
   clearSheet: () => void
   getRawSvg: () => string
   destroy: () => void
-}
-
-interface WetStudioPage {
-  id: string
-  text: string
-  freehandStrokes: any[]
-  images: CanvasImageItem[]
-  inkTransform: InkTransform
-  inkHidden: boolean
-  bgMode: 'paper' | 'transparent' | 'photo'
-  bgPhoto: { src: string; name: string; width: number; height: number } | null
-  thumbUrl: string | null
 }
 
 interface TextBoxPct {
@@ -190,15 +202,16 @@ interface TextBoxPct {
 }
 
 interface WetCanvasSnapshot {
+  text: string
+  freehandStrokes: SerializedStroke[]
   images: CanvasImageItem[]
   inkTransform: InkTransform
   inkHidden: boolean
+  bgMode: 'paper' | 'transparent' | 'photo'
+  bgPhoto: { src: string; name: string; width: number; height: number } | null
+  style: WetSheetStyle
   selectedId: 'ink' | string | null
 }
-
-
-
-type CanvasSizeId = 'fit' | 'square' | 'portrait' | 'story' | 'wide' | 'a4' | 'custom'
 
 const CANVAS_SIZES: Array<{ id: CanvasSizeId; label: string; aspect?: number }> = [
   { id: 'fit', label: 'Fit' },
@@ -314,12 +327,15 @@ export function WetInkStudio({
   preset = 'calligraphy',
   embedded = false,
   initialInkColor,
+  active = true,
 }: {
   preset?: 'calligraphy' | 'signature'
   embedded?: boolean
   initialInkColor?: string
+  active?: boolean
 } = {}) {
   const isSignature = preset === 'signature'
+  const draftKey = isSignature ? 'signature-pad' : 'wet-ink'
   const handoffRef = useRef<WetInkHandoff | null | undefined>(undefined)
   if (handoffRef.current === undefined) {
     handoffRef.current = readInitialHandoff()
@@ -391,10 +407,20 @@ export function WetInkStudio({
   const undoStackRef = useRef<WetCanvasSnapshot[]>([])
   const redoStackRef = useRef<WetCanvasSnapshot[]>([])
   const sliderSnapRef = useRef<WetCanvasSnapshot | null>(null)
+  const pressRef = useRef(0)
+  const pushedPressRef = useRef(-1)
+  const lastTextHistoryAtRef = useRef(0)
+  const editedRef = useRef(false)
+  const pendingDraftToastRef = useRef(false)
+  const activeRef = useRef(active)
+  activeRef.current = active
   const pendingImgSpotRef = useRef<{ xPct: number; yPct: number } | null>(null)
   const floatTextTimerRef = useRef<number | null>(null)
   const onLearnedReadyRef = useRef<(() => void) | null>(null)
   const onAnimFinishedRef = useRef<((snap: FrozenInkLayer) => void) | null>(null)
+  const onStrokeCommitRef = useRef<((beforeStrokes: SerializedStroke[]) => void) | null>(null)
+  const [controllerResetKey, setControllerResetKey] = useState(0)
+  const [draftReady, setDraftReady] = useState(false)
 
   const [tab, setTab] = useState<'text' | 'preview'>('preview')
   const [openPop, setOpenPop] = useState<PopId | null>(null)
@@ -450,12 +476,29 @@ export function WetInkStudio({
   }
   const [canvasSize, setCanvasSize] = useState<CanvasSizeId>('fit')
   const [customSize, setCustomSize] = useState({ w: 1080, h: 1350 })
+  const [customDraftW, setCustomDraftW] = useState('1080')
+  const [customDraftH, setCustomDraftH] = useState('1350')
   const [bgColor, setBgColor] = useState('#fde7ef')
   const panRef = useRef<{ pointerId: number; x: number; y: number; left: number; top: number; moved: boolean } | null>(null)
   const [barDock, setBarDock] = useState<HTMLDivElement | null>(null)
   useStage(stageScrollRef, frameRef)
   const [isPanning, setIsPanning] = useState(false)
   const [historyVersion, setHistoryVersion] = useState(0)
+  const initialStyleSnapshot: WetSheetStyle = {
+    hand: initialHandId,
+    nibId: initialNibId,
+    specialInkId: initialSpecialInkId,
+    inkColor: initialInkColorVal,
+    nibWidth: initialNibWidthVal,
+    letterSize: initialLetterSizeVal,
+    variation: 0.75,
+    flex: initialFlexVal,
+    paperPreset: initialPaperName,
+    ruling: initialRulingVal,
+    canvasSize: 'fit',
+    customSize: { w: 1080, h: 1350 },
+    bgColor: '#fde7ef',
+  }
   const [pages, setPages] = useState<WetStudioPage[]>(() => [
     {
       id: 'page-1',
@@ -466,6 +509,7 @@ export function WetInkStudio({
       inkHidden: false,
       bgMode: 'paper',
       bgPhoto: null,
+      style: { ...initialStyleSnapshot, customSize: { ...initialStyleSnapshot.customSize } },
       thumbUrl: null,
     },
   ])
@@ -480,6 +524,9 @@ export function WetInkStudio({
 
   const bgModeRef = useRef(bgMode)
   bgModeRef.current = bgMode
+  const freehandOnRef = useRef(freehandOn)
+  freehandOnRef.current = freehandOn
+  const lastStrokesRef = useRef<SerializedStroke[]>([])
   const frozenInkRef = useRef(frozenInk)
   frozenInkRef.current = frozenInk
   const inkTransformRef = useRef(inkTransform)
@@ -491,6 +538,17 @@ export function WetInkStudio({
   const dryNowOnRef = useRef(dryNowOn)
   dryNowOnRef.current = dryNowOn
   const pendingAnchorRef = useRef<{ cx: number; cy: number } | null>(null)
+  const speedIdRef = useRef(speedId)
+  speedIdRef.current = speedId
+  const [liveTextIds, setLiveTextIds] = useState<string[]>([])
+  const liveTextIdsRef = useRef<string[]>(liveTextIds)
+  liveTextIdsRef.current = liveTextIds
+  const liveCanvasMapRef = useRef<Map<string, HTMLCanvasElement>>(new Map())
+  const activeLiveRef = useRef<{ id: string; session: LiveWetInkSession } | null>(null)
+  const liveQueueRef = useRef<Array<{ id: string; data: CanvasTextData }>>([])
+  const liveRafRef = useRef<number>(0)
+  const liveLastTsRef = useRef<number>(0)
+  const flushLiveTextRef = useRef<() => CanvasImageItem[]>(() => canvasStateRef.current.images)
 
   const unfreezeForRedraw = (clearSel = false, resetTransform = false) => {
     setFrozenInk(null)
@@ -605,11 +663,37 @@ export function WetInkStudio({
   }, [moreOpen])
 
   useEffect(() => {
+    const onPress = (e: Event) => {
+      if (!(e as KeyboardEvent).repeat) pressRef.current += 1
+    }
+    window.addEventListener('pointerdown', onPress, true)
+    window.addEventListener('keydown', onPress, true)
+    return () => {
+      window.removeEventListener('pointerdown', onPress, true)
+      window.removeEventListener('keydown', onPress, true)
+    }
+  }, [])
+
+  useEffect(() => {
+    if (active) {
+      controllerRef.current?.wake()
+    }
+  }, [active])
+
+  useEffect(() => {
     const webglCanvas = webglRef.current
     const svgCanvas = svgCanvasRef.current
     if (!webglCanvas || !svgCanvas) return
 
     let disposed = false
+    const onContextLost = (e: Event) => {
+      e.preventDefault()
+    }
+    const onContextRestored = () => {
+      if (!disposed) setControllerResetKey((k) => k + 1)
+    }
+    webglCanvas.addEventListener('webglcontextlost', onContextLost)
+    webglCanvas.addEventListener('webglcontextrestored', onContextRestored)
     let gl: WebGL2RenderingContext | null = null
     try {
       const candidate = webglCanvas.getContext('webgl2', {
@@ -703,9 +787,10 @@ export function WetInkStudio({
     let currentMedium = lastMedium
     let performancePlan: any = { x: new Float32Array(0), y: new Float32Array(0), height: new Float32Array(0), pressure: new Float32Array(0), turn: new Float32Array(0), tools: [], duration: 0, highlightFrom: 0 }
     let tremor = createTremor(seed)
-    let freehandStrokes: any[] = []
+    let freehandStrokes: SerializedStroke[] = []
     let freehandClock = 0
-    let freehandRun: any = null
+    let freehandRun: SerializedStroke | null = null
+    let preStrokeSnapshot: SerializedStroke[] = []
     let pointerState: {
       down: boolean
       from: { x: number; y: number }
@@ -789,10 +874,6 @@ export function WetInkStudio({
       setTextBoxPct(blank ? null : measureTextBoxPct(performancePlan, page))
       tremor = createTremor(seed)
       svgScene?.setPlanned(performancePlan, settings)
-      freehandStrokes = []
-      freehandClock = 0
-      freehandRun = null
-      setFreehandCount(0)
     }
 
     const captureBlankPaper = () => {
@@ -835,7 +916,7 @@ export function WetInkStudio({
         const prevW = canvas.width
         const prevH = canvas.height
         const maxDim = Math.min(4096, gl.getParameter(gl.MAX_RENDERBUFFER_SIZE) || 4096)
-        const baseLong = targetLongEdge ? Math.min(targetLongEdge, maxDim) : Math.max(prevW, prevH, 1600)
+        const baseLong = targetLongEdge ? Math.min(Math.max(targetLongEdge, 3200), maxDim) : Math.max(prevW, prevH, 1600)
         const desiredLong = Math.min(baseLong, maxDim)
         const aspect = page.width / Math.max(1, page.height)
         const renderW = aspect >= 1 ? desiredLong : Math.max(1, Math.round(desiredLong * aspect))
@@ -890,6 +971,11 @@ export function WetInkStudio({
         captureBlankPaper()
       } else {
         simulation?.clear()
+      }
+      if (freehandStrokes.length > 0) {
+        replayPlannedAndFreehand()
+        wake()
+        return
       }
       if (instant) {
         completeAndDryInstant(true)
@@ -1058,10 +1144,12 @@ export function WetInkStudio({
         pressure: e.pointerType === 'pen' ? Math.max(0.08, e.pressure) : 0.45,
       }
       freehandClock = Math.max(freehandClock, performancePlan?.duration ?? 0)
+      preStrokeSnapshot = cloneStrokes(freehandStrokes)
+      const { medium: _dropMed, ...cleanSettings } = settings
+      void _dropMed
       freehandRun = {
         start: freehandClock,
-        settings: { ...settings },
-        medium: currentMedium,
+        settings: cleanSettings,
         segments: [],
       }
       freehandStrokes.push(freehandRun)
@@ -1095,10 +1183,14 @@ export function WetInkStudio({
 
     const onPointerUp = () => {
       if (pointerState) pointerState.down = false
-      if (freehandRun && freehandRun.segments.length === 0) {
-        freehandStrokes.pop()
-      }
+      const finished = freehandRun
+      if (!finished) return
       freehandRun = null
+      if (finished.segments.length === 0) {
+        freehandStrokes.pop()
+      } else {
+        onStrokeCommitRef.current?.(preStrokeSnapshot)
+      }
       setFreehandCount(freehandStrokes.length)
     }
 
@@ -1108,8 +1200,9 @@ export function WetInkStudio({
     canvas.addEventListener('pointercancel', onPointerUp)
 
     const ro = new ResizeObserver(() => {
-      cssW = Math.max(1, canvas.clientWidth)
-      cssH = Math.max(1, canvas.clientHeight)
+      if (!activeRef.current || canvas.clientWidth === 0 || canvas.clientHeight === 0) return
+      cssW = canvas.clientWidth
+      cssH = canvas.clientHeight
       clearTimeout(fitTimer)
       fitTimer = window.setTimeout(() => {
         if (disposed) return
@@ -1186,6 +1279,7 @@ export function WetInkStudio({
         wake()
       } else if (
         (bgModeRef.current !== 'paper' || hasPendingAnchor || selectedIdRef.current === 'ink' || freezeWhenDoneRef.current) &&
+        !freehandOnRef.current &&
         !frozenInkRef.current &&
         !changePending &&
         (!blank || freehandStrokes.length > 0)
@@ -1236,13 +1330,16 @@ export function WetInkStudio({
       for (let i = 0; i < freehandStrokes.length; i++) {
         const run = freehandStrokes[i]
         const runSettings = { ...run.settings }
-        const med = PENS[runSettings.pen] ?? run.medium ?? PENS['fountain-pen']
+        const med = PENS[runSettings.pen] ?? PENS['fountain-pen']
         for (const seg of run.segments) {
           if (activeMode === 'svg' && svgScene) {
             svgScene.penDown(seg.from, seg.to, seg.seconds, seg.pressure, runSettings, med, seg.turn)
           } else if (simulation) {
             const fp = findFootprint(med, runSettings, seg.pressure, seg.turn)
             putPenDown(simulation, fp, seg.from, seg.to, seg.seconds, seg.pressure)
+            if (simulation.stampCount > 6000) {
+              simulation.advance(0.06, 4, describeInkPhysics(runSettings), med.delivery(runSettings))
+            }
           }
           freehandClock = Math.max(freehandClock, seg.at + seg.seconds)
         }
@@ -1255,6 +1352,69 @@ export function WetInkStudio({
       }
       redrawAll = true
       drawFrame()
+    }
+
+    const buildFloatingWetPlan = (opts: {
+      text: string
+      hand: string
+      nibId: string
+      specialInkId: string | null
+      inkColor: string
+      letterSize?: number
+      nibWidth?: number
+      flex?: number
+      variation?: number
+      seed: number
+    }) => {
+      const clean = String(opts.text || '').trim()
+      if (!clean) return null
+      if (!floatRenderer) {
+        floatRenderer = new WetInkSignatureRenderer({
+          page: { width: 176, height: 96 },
+          canvasW: 1920,
+          canvasH: 1048,
+          simDetail: 1536,
+        })
+      }
+      const boxPage = { width: 176, height: 96 }
+      const boxSettings: Record<string, any> = {
+        ...DEFAULT_PARAMETERS,
+        letters: opts.hand,
+        letterSize: opts.letterSize ?? (clean.includes('\n') || clean.length > 18 ? 7.2 : 9.4),
+        slant: settings.slant,
+        skipping: 0,
+        ruling: 'none',
+      }
+      applyWetNibToSettings(boxSettings, opts.nibId, opts.specialInkId)
+      if (typeof opts.nibWidth === 'number') boxSettings.nibWidth = opts.nibWidth
+      if (typeof opts.flex === 'number') boxSettings.flex = opts.flex
+      if (typeof opts.variation === 'number') boxSettings.variation = opts.variation
+      applyWetInkToSettings(boxSettings, opts.inkColor, opts.specialInkId)
+
+      let paths: any[] = []
+      let waitingForLearned = false
+      if (opts.hand === 'own') {
+        paths = layOutHandwriting(clean, boxSettings, boxPage, opts.seed)
+      } else {
+        const learnedWords = learnedHandwriting.find(clean, opts.hand)
+        if (!learnedWords) {
+          waitingForLearned = true
+          if (!floatRenderer.available) return { plan: null, boxSettings, waitingForLearned: true }
+          paths = layOutHandwriting(clean, boxSettings, boxPage, opts.seed)
+        } else {
+          paths = layOutHandwriting(clean, boxSettings, boxPage, opts.seed, learnedWords)
+          if (!paths?.length) {
+            paths = layOutHandwriting(clean, boxSettings, boxPage, opts.seed)
+          }
+        }
+      }
+      if (!floatRenderer.available || !paths?.length) {
+        return waitingForLearned ? { plan: null, boxSettings, waitingForLearned: true } : null
+      }
+      const plan = performPaths(paths, boxSettings, boxPage, opts.seed, {
+        calligraphic: boxSettings.calligraphy,
+      })
+      return { plan, boxSettings, waitingForLearned }
     }
 
     controllerRef.current = {
@@ -1297,7 +1457,7 @@ export function WetInkStudio({
         applyWetNibToSettings(settings, nextNibId, activeSpecialInk)
         currentMedium = PENS[settings.pen] ?? PENS['fountain-pen']
         lastMedium = currentMedium
-        if ((activeExample || String(settings.text || '').trim()) && freehandStrokes.length === 0) {
+        if (activeExample || String(settings.text || '').trim()) {
           restart(false, instant)
         } else {
           redrawAll = true
@@ -1309,15 +1469,16 @@ export function WetInkStudio({
         instantOnLearnedReady = instant
         applyWetInkToSettings(settings, nextColor, nextSpecialId)
         svgScene?.setPlanned(performancePlan, settings)
-        if ((activeExample || String(settings.text || '').trim()) && freehandStrokes.length === 0) {
+        for (const run of freehandStrokes) {
+          if (run?.settings) applyWetInkToSettings(run.settings, nextColor, nextSpecialId)
+        }
+        if (activeExample || String(settings.text || '').trim()) {
           restart(false, instant)
           return
         }
         if (freehandStrokes.length > 0) {
-          for (const run of freehandStrokes) {
-            if (run?.settings) applyWetInkToSettings(run.settings, nextColor, nextSpecialId)
-          }
           replayPlannedAndFreehand()
+          wake()
           return
         }
         redrawAll = true
@@ -1333,9 +1494,8 @@ export function WetInkStudio({
         if (simulation && renderer && blank && freehandStrokes.length === 0) {
           captureBlankPaper()
         } else if (simulation && renderer) {
-          const prevInk = freehandStrokes.length === 0
-          if (prevInk && (!blank || activeExample)) {
-            captureBlankPaper()
+          captureBlankPaper()
+          if (!blank || activeExample || freehandStrokes.length > 0) {
             restart(false, dryNowOnRef.current)
             return
           }
@@ -1351,98 +1511,106 @@ export function WetInkStudio({
       setFreehand(on) {
         freehandEnabled = on
       },
+      wake() {
+        resizeCanvas()
+        redrawAll = true
+        needsDrawing = true
+        wake()
+      },
       replay() {
         instantOnLearnedReady = false
         restart(true, false)
       },
+      newTake(instant = false) {
+        instantOnLearnedReady = instant
+        restart(true, instant)
+      },
       dryNow() {
         completeAndDryInstant(true)
       },
-      undoStroke() {
-        if (freehandStrokes.length === 0) return
-        freehandStrokes.pop()
-        setFreehandCount(freehandStrokes.length)
-        replayPlannedAndFreehand()
-      },
-      exportFreehandStrokes() {
-        return freehandStrokes.map((s) => ({
-          ...s,
-          segments: s.segments.map((seg: any) => ({ ...seg, from: { ...seg.from }, to: { ...seg.to } })),
-        }))
-      },
-      loadPageState(opts) {
-        activeExample = null
-        clearTimeout(replanTimer)
-        settings.text = opts.text
-        settings.textOffsetMm = { x: 0, y: 0 }
-        svgScene?.reset()
-        blank = !String(opts.text || '').trim() && opts.strokes.length === 0
-        planPerformance()
-        freehandStrokes = opts.strokes.map((s) => ({
-          ...s,
-          segments: s.segments.map((seg: any) => ({ ...seg, from: { ...seg.from }, to: { ...seg.to } })),
-        }))
-        setFreehandCount(freehandStrokes.length)
-        blank = !String(opts.text || '').trim() && freehandStrokes.length === 0
+      clearFreehandStrokes() {
+        freehandStrokes = []
+        freehandClock = 0
+        freehandRun = null
+        setFreehandCount(0)
+        blank = !activeExample && !String(settings.text || '').trim()
         replayPlannedAndFreehand()
         wake()
       },
-      renderFloatingWetInk(opts) {
-        const clean = String(opts.text || '').trim()
-        if (!clean) return null
-        if (!floatRenderer) {
-          floatRenderer = new WetInkSignatureRenderer({
-            page: { width: 176, height: 96 },
-            canvasW: 1920,
-            canvasH: 1048,
-            simDetail: 1536,
-          })
-        }
-        const boxPage = { width: 176, height: 96 }
-        const boxSettings: Record<string, any> = {
-          ...DEFAULT_PARAMETERS,
-          letters: opts.hand,
-          letterSize: opts.letterSize ?? (clean.includes('\n') || clean.length > 18 ? 7.2 : 9.4),
-          slant: 14,
-          skipping: 0,
-          ruling: 'none',
-        }
-        applyWetNibToSettings(boxSettings, opts.nibId)
-        if (typeof opts.nibWidth === 'number') boxSettings.nibWidth = opts.nibWidth
-        if (typeof opts.flex === 'number') boxSettings.flex = opts.flex
-        if (typeof opts.variation === 'number') boxSettings.variation = opts.variation
-        applyWetInkToSettings(boxSettings, opts.inkColor, opts.specialInkId)
-
-        let paths: any[] = []
-        let waitingForLearned = false
-        if (opts.hand === 'own') {
-          paths = layOutHandwriting(clean, boxSettings, boxPage, opts.seed)
-        } else {
-          const learnedWords = learnedHandwriting.find(clean, opts.hand)
-          if (!learnedWords) {
-            waitingForLearned = true
-            if (!floatRenderer.available) return { src: '', width: 0, height: 0, waitingForLearned: true }
-            paths = layOutHandwriting(clean, boxSettings, boxPage, opts.seed)
-          } else {
-            paths = layOutHandwriting(clean, boxSettings, boxPage, opts.seed, learnedWords)
-            if (!paths?.length) {
-              paths = layOutHandwriting(clean, boxSettings, boxPage, opts.seed)
-            }
+      exportFreehandStrokes() {
+        return cloneStrokes(freehandStrokes)
+      },
+      loadSheet(sheet, instant = true) {
+        activeExample = null
+        clearTimeout(replanTimer)
+        const preset = PAPER_PRESETS.find((p: { name: string }) => p.name === sheet.style.paperPreset)
+        if (preset) {
+          for (const k of PAPER_PRESET_KEYS) {
+            settings[k] = preset.values[k] ?? DEFAULT_PARAMETERS[k]
           }
         }
-        if (!floatRenderer.available || !paths?.length) {
-          return waitingForLearned ? { src: '', width: 0, height: 0, waitingForLearned: true } : null
+        settings.text = sheet.text
+        settings.textOffsetMm = { x: 0, y: 0 }
+        settings.letters = sheet.style.hand
+        settings.letterSize = sheet.style.letterSize
+        settings.variation = sheet.style.variation
+        settings.ruling = sheet.style.ruling
+        activeSpecialInk = sheet.style.specialInkId
+        applyWetNibToSettings(settings, sheet.style.nibId, sheet.style.specialInkId)
+        settings.nibWidth = sheet.style.nibWidth
+        settings.flex = sheet.style.flex
+        applyWetInkToSettings(settings, sheet.style.inkColor, sheet.style.specialInkId)
+        currentMedium = PENS[settings.pen] ?? PENS['fountain-pen']
+        lastMedium = currentMedium
+        freehandStrokes = cloneStrokes(sheet.freehandStrokes)
+        freehandRun = null
+        freehandClock = freehandStrokes.reduce(
+          (m, r) => Math.max(m, ...r.segments.map((s) => s.at + s.seconds)),
+          0
+        )
+        setFreehandCount(freehandStrokes.length)
+        blank = !String(sheet.text || '').trim()
+        if (simulation && renderer) {
+          simulation.makePaper(settings)
+          captureBlankPaper()
         }
-        const plan = performPaths(paths, boxSettings, boxPage, opts.seed, {
-          calligraphic: boxSettings.calligraphy,
-        })
-        const bmp = floatRenderer.render(plan, boxSettings, opts.seed)
+        if (instant || freehandStrokes.length > 0) {
+          svgScene?.reset()
+          planPerformance()
+          replayPlannedAndFreehand()
+          wake()
+        } else {
+          restart(false, false)
+        }
+      },
+      renderFloatingWetInk(opts) {
+        const built = buildFloatingWetPlan(opts)
+        if (!built) return null
+        if (!built.plan || !floatRenderer?.available) {
+          return built.waitingForLearned ? { src: '', width: 0, height: 0, waitingForLearned: true } : null
+        }
+        const bmp = floatRenderer.render(built.plan, built.boxSettings, opts.seed)
         if (!bmp) return null
         return {
           src: bmp.dataUrl,
           width: bmp.width,
           height: bmp.height,
-          waitingForLearned,
+          waitingForLearned: built.waitingForLearned,
+        }
+      },
+      startFloatingWetInk(opts) {
+        const built = buildFloatingWetPlan(opts)
+        if (!built) return null
+        if (!built.plan || !floatRenderer?.available) {
+          return built.waitingForLearned ? { session: null, waitingForLearned: true } : null
+        }
+        const session = floatRenderer.startLive(built.plan, built.boxSettings, opts.seed)
+        if (!session) {
+          return built.waitingForLearned ? { session: null, waitingForLearned: true } : null
+        }
+        return {
+          session,
+          waitingForLearned: built.waitingForLearned,
         }
       },
       clearSheet() {
@@ -1515,6 +1683,8 @@ export function WetInkStudio({
         ro.disconnect()
         learnedHandwriting.worker?.terminate?.()
         floatRenderer?.dispose()
+        webglCanvas.removeEventListener('webglcontextlost', onContextLost)
+        webglCanvas.removeEventListener('webglcontextrestored', onContextRestored)
         canvas.removeEventListener('pointerdown', onPointerDown)
         canvas.removeEventListener('pointermove', onPointerMove)
         canvas.removeEventListener('pointerup', onPointerUp)
@@ -1526,7 +1696,7 @@ export function WetInkStudio({
       controllerRef.current?.destroy()
       controllerRef.current = null
     }
-  }, [])
+  }, [controllerResetKey])
 
   const pillProps = (id: PopId) => ({
     open: openPop === id,
@@ -1549,16 +1719,46 @@ export function WetInkStudio({
   const visibleInks = isSignature
     ? WET_STANDARD_INKS.filter((c) => (SIGNATURE_INK_IDS as readonly string[]).includes(c.id))
     : WET_STANDARD_INKS
-  const composeExportCanvas = async (transparentOnly: boolean, targetLongEdge = 2400): Promise<HTMLCanvasElement> => {
+  const composeExportCanvas = async (
+    transparentOnly: boolean,
+    targetLongEdge = 2400,
+    sheetOverride?: WetStudioPage
+  ): Promise<HTMLCanvasElement> => {
+    const useBgMode = sheetOverride ? sheetOverride.bgMode : bgMode
+    const useBgPhoto = sheetOverride ? sheetOverride.bgPhoto : bgPhoto
+    const useImages = sheetOverride ? sheetOverride.images : canvasStateRef.current.images
+    const useInkTransform = sheetOverride ? sheetOverride.inkTransform : inkTransform
+    const useInkHidden = sheetOverride ? sheetOverride.inkHidden : inkHidden
+    const useCanvasSize = sheetOverride ? sheetOverride.style.canvasSize : canvasSize
+    const useCustomSize = sheetOverride ? sheetOverride.style.customSize : customSize
+    const useSizeAspect = CANVAS_SIZES.find((sz) => sz.id === useCanvasSize)?.aspect
+    const usePhotoAspect =
+      useBgMode === 'photo' && useBgPhoto ? clampAspect(useBgPhoto.width / Math.max(1, useBgPhoto.height)) : null
+    const useAspect = isSignature
+      ? usePhotoAspect
+      : useCanvasSize === 'custom'
+        ? clampAspect(useCustomSize.w / Math.max(1, useCustomSize.h))
+        : useSizeAspect ?? usePhotoAspect
+
     const rect = frameRef.current?.getBoundingClientRect()
     const aspect =
-      frameAspect
-        ? frameAspect
+      useAspect
+        ? useAspect
         : rect && rect.height > 0
           ? rect.width / rect.height
           : pageRef.current.width / Math.max(1, pageRef.current.height)
-    const expW = aspect >= 1 ? targetLongEdge : Math.max(1, Math.round(targetLongEdge * aspect))
-    const expH = aspect >= 1 ? Math.max(1, Math.round(targetLongEdge / aspect)) : targetLongEdge
+    const expW =
+      !transparentOnly && !isSignature && useCanvasSize === 'custom'
+        ? Math.max(100, Math.min(8000, Math.round(useCustomSize.w)))
+        : aspect >= 1
+          ? targetLongEdge
+          : Math.max(1, Math.round(targetLongEdge * aspect))
+    const expH =
+      !transparentOnly && !isSignature && useCanvasSize === 'custom'
+        ? Math.max(100, Math.min(8000, Math.round(useCustomSize.h)))
+        : aspect >= 1
+          ? Math.max(1, Math.round(targetLongEdge / aspect))
+          : targetLongEdge
     const out = document.createElement('canvas')
     out.width = expW
     out.height = expH
@@ -1572,14 +1772,14 @@ export function WetInkStudio({
         im.src = src
       })
 
-    if (!transparentOnly && bgMode === 'photo' && bgPhoto) {
-      const bgIm = await loadImg(bgPhoto.src)
+    if (!transparentOnly && useBgMode === 'photo' && useBgPhoto) {
+      const bgIm = await loadImg(useBgPhoto.src)
       const sc = Math.max(expW / bgIm.naturalWidth, expH / bgIm.naturalHeight)
       const dw = bgIm.naturalWidth * sc
       const dh = bgIm.naturalHeight * sc
       ctx.drawImage(bgIm, (expW - dw) / 2, (expH - dh) / 2, dw, dh)
-    } else if (!transparentOnly && bgMode === 'paper') {
-      const pUrl = paperBgUrl || controllerRef.current?.getPaperBgUrl()
+    } else if (!transparentOnly && useBgMode === 'paper') {
+      const pUrl = (!sheetOverride && paperBgUrl) || controllerRef.current?.getPaperBgUrl()
       if (pUrl) {
         const bgIm = await loadImg(pUrl)
         ctx.drawImage(bgIm, 0, 0, expW, expH)
@@ -1607,28 +1807,28 @@ export function WetInkStudio({
       ctx.restore()
     }
 
-    for (const imItem of images.filter((i) => !i.hidden && i.zOrder === 'behind')) {
+    for (const imItem of useImages.filter((i) => !i.hidden && i.zOrder === 'behind')) {
       await drawOverlay(imItem)
     }
 
-    const inkSnap = inkHidden
+    const inkSnap = useInkHidden
       ? null
-      : (controllerRef.current?.captureExportInk(targetLongEdge) ?? frozenInkRef.current ?? null)
+      : (controllerRef.current?.captureExportInk(targetLongEdge) ?? (!sheetOverride ? frozenInkRef.current : null) ?? null)
     if (inkSnap) {
       const box = inkSnap.boxPct
-      const wPx = (box.width / 100) * expW * inkTransform.scale
-      const hPx = (box.height / 100) * expH * inkTransform.scale
-      const cx = ((box.left + box.width / 2 + inkTransform.dxPct) / 100) * expW
-      const cy = ((box.top + box.height / 2 + inkTransform.dyPct) / 100) * expH
+      const wPx = (box.width / 100) * expW * useInkTransform.scale
+      const hPx = (box.height / 100) * expH * useInkTransform.scale
+      const cx = ((box.left + box.width / 2 + useInkTransform.dxPct) / 100) * expW
+      const cy = ((box.top + box.height / 2 + useInkTransform.dyPct) / 100) * expH
       ctx.save()
-      ctx.globalAlpha = inkTransform.opacity
+      ctx.globalAlpha = useInkTransform.opacity
       ctx.translate(cx, cy)
-      ctx.rotate((inkTransform.rotation * Math.PI) / 180)
+      ctx.rotate((useInkTransform.rotation * Math.PI) / 180)
       ctx.drawImage(inkSnap.canvas, -wPx / 2, -hPx / 2, wPx, hPx)
       ctx.restore()
     }
 
-    for (const imItem of images.filter((i) => !i.hidden && i.zOrder === 'front')) {
+    for (const imItem of useImages.filter((i) => !i.hidden && i.zOrder === 'front')) {
       await drawOverlay(imItem)
     }
 
@@ -1655,17 +1855,25 @@ export function WetInkStudio({
         const cy = Math.max(0, y0 - pad)
         const cw = Math.min(expW - cx, x1 - x0 + 1 + pad * 2)
         const ch = Math.min(expH - cy, y1 - y0 + 1 + pad * 2)
+        const cropScale = isSignature ? Math.max(1, targetLongEdge / Math.max(cw, ch)) : 1
         const cropped = document.createElement('canvas')
-        cropped.width = cw
-        cropped.height = ch
-        cropped.getContext('2d')!.drawImage(out, cx, cy, cw, ch, 0, 0, cw, ch)
+        cropped.width = Math.round(cw * cropScale)
+        cropped.height = Math.round(ch * cropScale)
+        const cctx = cropped.getContext('2d')!
+        cctx.imageSmoothingQuality = 'high'
+        cctx.drawImage(out, cx, cy, cw, ch, 0, 0, cropped.width, cropped.height)
         return cropped
       }
     }
     return out
   }
 
+  const hasExportContent = (!inkHidden && (Boolean(text.trim()) || freehandCount > 0)) || images.some((im) => !im.hidden)
+
   const handleExportPng = async (transparentOnly: boolean) => {
+    flushLiveTextRef.current()
+    if (transparentOnly && !hasExportContent) return
+    if (!transparentOnly && !hasExportContent && bgMode !== 'photo') return
     const out = await composeExportCanvas(transparentOnly, exportRes === '4k' ? 3840 : 2400)
     out.toBlob((blob) => {
       if (blob) {
@@ -1685,6 +1893,8 @@ export function WetInkStudio({
   }
 
   const handleCopyPng = async () => {
+    flushLiveTextRef.current()
+    if (!hasExportContent) return
     const out = await composeExportCanvas(true, exportRes === '4k' ? 3840 : 2400)
     const res = await copyCanvasPngToClipboard(out, isSignature ? 'tackii-signature.png' : 'tackii-ink-transparent.png')
     toast(res === 'clipboard' ? 'Copied transparent PNG to clipboard' : 'Downloaded transparent PNG')
@@ -1692,6 +1902,8 @@ export function WetInkStudio({
 
   /** The whole sheet as one SVG: background, images and text boxes as pictures, the main writing as vector paths. */
   const handleExportSvg = async () => {
+    const liveImages = flushLiveTextRef.current()
+    if (!hasExportContent) return
     const inkSvg = inkHidden ? '' : (controllerRef.current?.getRawSvg() ?? '')
     const rect = frameRef.current?.getBoundingClientRect()
     const aspect = frameAspect ?? (rect && rect.height > 0 ? rect.width / rect.height : pageRef.current.width / Math.max(1, pageRef.current.height))
@@ -1734,7 +1946,7 @@ export function WetInkStudio({
       )
     }
 
-    for (const im of images.filter((i) => !i.hidden && i.zOrder === 'behind')) await overlay(im)
+    for (const im of liveImages.filter((i) => !i.hidden && i.zOrder === 'behind')) await overlay(im)
 
     const inner = inkSvg.match(/<svg[^>]*viewBox="([^"]+)"[^>]*>([\s\S]*)<\/svg>\s*$/)
     if (inner) {
@@ -1751,7 +1963,7 @@ export function WetInkStudio({
       )
     }
 
-    for (const im of images.filter((i) => !i.hidden && i.zOrder === 'front')) await overlay(im)
+    for (const im of liveImages.filter((i) => !i.hidden && i.zOrder === 'front')) await overlay(im)
 
     if (!parts.length) return
     const svgText =
@@ -1797,7 +2009,8 @@ export function WetInkStudio({
     e.target.value = ''
     if (!file) return
     const loaded = await readImageFileAsDataUrl(file)
-    ensureInkFrozen()
+    pushHistory()
+    if (!freehandOnRef.current) ensureInkFrozen()
     setBgPhoto({ src: loaded.src, name: file.name, width: loaded.width, height: loaded.height })
     setBgMode('photo')
     setOpenPop(null)
@@ -1815,6 +2028,7 @@ export function WetInkStudio({
   const isSolidBg = bgMode === 'photo' && bgPhoto?.name === SOLID_BG_NAME
 
   const applySolidBackground = (color: string) => {
+    pushHistory(captureCanvasSnapshot(), true)
     const rect = frameRef.current?.getBoundingClientRect()
     const aspect = frameAspect ?? (rect && rect.height > 0 ? rect.width / rect.height : 1.25)
     const c = document.createElement('canvas')
@@ -1823,19 +2037,31 @@ export function WetInkStudio({
     const cx = c.getContext('2d')!
     cx.fillStyle = color
     cx.fillRect(0, 0, 8, 8)
-    ensureInkFrozen()
+    if (!freehandOnRef.current) ensureInkFrozen()
     setBgColor(color)
     setBgPhoto({ src: c.toDataURL('image/png'), name: SOLID_BG_NAME, width: 1200, height: Math.round(1200 / aspect) })
     setBgMode('photo')
   }
 
-  const changeCanvasSize = (next: CanvasSizeId, nextCustom = customSize) => {
+  const changeCanvasSize = (next: CanvasSizeId, nextCustom = customSize, record = true) => {
+    if (record) pushHistory()
     // The page reshapes and the ink is rewritten for it. Like a Hand or Pen change, keep the ink's spot as an
     // anchor so the redraw is frozen back in place, instead of leaving the whole canvas (paper included) shifted.
     refreshInkInPlace(() => {
       setCanvasSize(next)
       setCustomSize(nextCustom)
+      setCustomDraftW(String(nextCustom.w))
+      setCustomDraftH(String(nextCustom.h))
     })
+  }
+
+  const commitCustomSize = (wStr = customDraftW, hStr = customDraftH) => {
+    const nw = Math.max(100, Math.min(8000, Math.round(Number(wStr) || customSize.w)))
+    const nh = Math.max(100, Math.min(8000, Math.round(Number(hStr) || customSize.h)))
+    setCustomDraftW(String(nw))
+    setCustomDraftH(String(nh))
+    if (nw === customSize.w && nh === customSize.h && canvasSize === 'custom') return
+    changeCanvasSize('custom', { w: nw, h: nh }, true)
   }
 
   const inkHitAt = (clientX: number, clientY: number) => {
@@ -1905,27 +2131,65 @@ export function WetInkStudio({
   const clampZoom = (v: number) => Math.max(0.6, Math.min(2, Math.round(v * 100) / 100))
 
   const canvasStateRef = useRef({
+    text,
     images,
     inkTransform,
     inkHidden,
+    bgMode,
+    bgPhoto,
     selectedId,
     freehandOn,
     freehandCount,
     hasInk,
+    style: {
+      hand,
+      nibId,
+      specialInkId,
+      inkColor,
+      nibWidth,
+      letterSize,
+      variation,
+      flex,
+      paperPreset,
+      ruling,
+      canvasSize,
+      customSize,
+      bgColor,
+    } satisfies WetSheetStyle,
   })
   canvasStateRef.current = {
+    text,
     images,
     inkTransform,
     inkHidden,
+    bgMode,
+    bgPhoto,
     selectedId,
     freehandOn,
     freehandCount,
     hasInk,
+    style: {
+      hand,
+      nibId,
+      specialInkId,
+      inkColor,
+      nibWidth,
+      letterSize,
+      variation,
+      flex,
+      paperPreset,
+      ruling,
+      canvasSize,
+      customSize: { ...customSize },
+      bgColor,
+    },
   }
 
-  const captureCanvasSnapshot = (): WetCanvasSnapshot => {
+  const captureCanvasSnapshot = useCallback((): WetCanvasSnapshot => {
     const cur = canvasStateRef.current
     return {
+      text: cur.text,
+      freehandStrokes: controllerRef.current?.exportFreehandStrokes() ?? [],
       images: cur.images.map((im) => ({
         ...im,
         textData: im.textData ? { ...im.textData } : undefined,
@@ -1933,28 +2197,63 @@ export function WetInkStudio({
       })),
       inkTransform: { ...cur.inkTransform },
       inkHidden: cur.inkHidden,
+      bgMode: cur.bgMode,
+      bgPhoto: cur.bgPhoto ? { ...cur.bgPhoto } : null,
+      style: { ...cur.style, customSize: { ...cur.style.customSize } },
       selectedId: cur.selectedId,
     }
-  }
+  }, [])
 
-  const pushHistory = (snap: WetCanvasSnapshot = captureCanvasSnapshot()) => {
+  const pushHistory = useCallback((snap: WetCanvasSnapshot = captureCanvasSnapshot(), oncePerPress = false) => {
+    editedRef.current = true
+    lastTextHistoryAtRef.current = 0
+    if (oncePerPress && pushedPressRef.current === pressRef.current) return
+    pushedPressRef.current = pressRef.current
     undoStackRef.current = [...undoStackRef.current, snap].slice(-40)
     redoStackRef.current = []
     setHistoryVersion((v) => v + 1)
+  }, [captureCanvasSnapshot])
+
+  onStrokeCommitRef.current = (beforeStrokes: SerializedStroke[]) => {
+    lastStrokesRef.current = controllerRef.current?.exportFreehandStrokes() ?? []
+    const snap = captureCanvasSnapshot()
+    snap.freehandStrokes = beforeStrokes
+    pushHistory(snap)
   }
 
-  const restoreSnapshot = (snap: WetCanvasSnapshot) => {
-    const tDiff =
-      Math.abs(snap.inkTransform.dxPct - DEFAULT_INK_TRANSFORM.dxPct) > 0.01 ||
-      Math.abs(snap.inkTransform.dyPct - DEFAULT_INK_TRANSFORM.dyPct) > 0.01 ||
-      Math.abs(snap.inkTransform.scale - DEFAULT_INK_TRANSFORM.scale) > 0.005 ||
-      Math.abs(snap.inkTransform.rotation - DEFAULT_INK_TRANSFORM.rotation) > 0.05 ||
-      Math.abs(snap.inkTransform.opacity - DEFAULT_INK_TRANSFORM.opacity) > 0.005
-    if (snap.inkHidden || tDiff) {
-      ensureInkFrozen()
+  const setLiveIdsSync = (next: string[]) => {
+    liveTextIdsRef.current = next
+    setLiveTextIds(next)
+  }
+
+  const cancelAllLiveText = useCallback(() => {
+    if (liveRafRef.current) {
+      cancelAnimationFrame(liveRafRef.current)
+      liveRafRef.current = 0
     }
+    activeLiveRef.current?.session.cancel()
+    activeLiveRef.current = null
+    liveQueueRef.current = []
+    liveTextIdsRef.current = []
+    setLiveTextIds([])
+  }, [])
+
+  useEffect(() => {
+    return () => {
+      if (liveRafRef.current) cancelAnimationFrame(liveRafRef.current)
+      activeLiveRef.current?.session.cancel()
+    }
+  }, [])
+
+  const restoreSnapshot = useCallback((snap: WetCanvasSnapshot) => {
+    cancelAllLiveText()
+    editedRef.current = true
+    lastTextHistoryAtRef.current = 0
+    setFrozenInk(null)
+    frozenInkRef.current = null
     setEditingTextId(null)
     setCroppingId(null)
+    setText(snap.text)
     setImages(
       snap.images.map((im) => ({
         ...im,
@@ -1964,8 +2263,26 @@ export function WetInkStudio({
     )
     setInkTransform({ ...snap.inkTransform })
     setInkHidden(snap.inkHidden)
+    setBgMode(snap.bgMode)
+    setBgPhoto(snap.bgPhoto ? { ...snap.bgPhoto } : null)
+    setHand(snap.style.hand)
+    setNibId(snap.style.nibId)
+    setSpecialInkId(snap.style.specialInkId)
+    setInkColor(snap.style.inkColor)
+    setNibWidth(snap.style.nibWidth)
+    setLetterSize(snap.style.letterSize)
+    setVariation(snap.style.variation)
+    setFlex(snap.style.flex)
+    setPaperPreset(snap.style.paperPreset)
+    setRuling(snap.style.ruling)
+    setCanvasSize(snap.style.canvasSize)
+    setCustomSize({ ...snap.style.customSize })
+    setCustomDraftW(String(snap.style.customSize.w))
+    setCustomDraftH(String(snap.style.customSize.h))
+    setBgColor(snap.style.bgColor)
     setSelectedId(snap.selectedId)
-  }
+    controllerRef.current?.loadSheet({ text: snap.text, freehandStrokes: snap.freehandStrokes, style: snap.style }, true)
+  }, [])
 
   // Editing a text box happens in the side panel: move the cursor there and flash it once so it's easy to find.
   useEffect(() => {
@@ -2019,6 +2336,222 @@ export function WetInkStudio({
     return { ...fallback, pending: false, isWet: false }
   }
 
+  const commitLiveBitmapToImages = (id: string, bmp: WetSignatureBitmap, pending = false) => {
+    const updater = (prev: CanvasImageItem[]) =>
+      prev.map((im) => {
+        if (im.id !== id || im.kind !== 'text' || !im.textData) return im
+        return {
+          ...im,
+          src: bmp.dataUrl,
+          naturalWidth: bmp.width,
+          naturalHeight: bmp.height,
+          textData: { ...im.textData, pending },
+        }
+      })
+    const next = updater(canvasStateRef.current.images)
+    canvasStateRef.current.images = next
+    setImages(next)
+  }
+
+  const startLiveRaf = () => {
+    if (liveRafRef.current) cancelAnimationFrame(liveRafRef.current)
+    liveLastTsRef.current = performance.now()
+    const stepLiveLoop = (now: number) => {
+      liveRafRef.current = 0
+      const active = activeLiveRef.current
+      if (!active) return
+      const dt = Math.min(Math.max((now - liveLastTsRef.current) / 1000, 0), 0.05)
+      liveLastTsRef.current = now
+      const targetCanvas = liveCanvasMapRef.current.get(active.id) ?? null
+      const finished = active.session.step(dt, speedMultiplier(speedIdRef.current), targetCanvas)
+      const hasMoreQueued = liveQueueRef.current.length > 0
+      if (finished || (hasMoreQueued && !active.session.isWriting())) {
+        const bmp = active.session.finishNow(targetCanvas)
+        activeLiveRef.current = null
+        if (bmp) commitLiveBitmapToImages(active.id, bmp, false)
+        setLiveIdsSync(liveTextIdsRef.current.filter((x) => x !== active.id))
+        pumpNextLive()
+        return
+      }
+      liveRafRef.current = requestAnimationFrame(stepLiveLoop)
+    }
+    liveRafRef.current = requestAnimationFrame(stepLiveLoop)
+  }
+
+  const pumpNextLive = () => {
+    while (liveQueueRef.current.length > 0) {
+      const next = liveQueueRef.current.shift()!
+      const liveItem = canvasStateRef.current.images.find((im) => im.id === next.id && im.kind === 'text' && im.textData)
+      if (!liveItem || !liveItem.textData || (next.data.renderMode ?? 'wet-ink') === 'font' || !next.data.text.trim()) {
+        setLiveIdsSync(liveTextIdsRef.current.filter((x) => x !== next.id))
+        continue
+      }
+      const started = controllerRef.current?.startFloatingWetInk({
+        text: next.data.text,
+        hand: next.data.hand ?? hand,
+        nibId: next.data.nibId ?? nibId,
+        specialInkId: next.data.specialInkId ?? null,
+        inkColor: next.data.color,
+        letterSize: next.data.letterSize,
+        nibWidth: next.data.nibWidth,
+        flex: next.data.flex,
+        variation: next.data.variation,
+        seed: next.data.seed ?? 42,
+      })
+      if (started?.session) {
+        const session = started.session
+        const upd = canvasStateRef.current.images.map((im) => {
+          if (im.id !== next.id || im.kind !== 'text' || !im.textData) return im
+          const nextWPct =
+            im.naturalWidth > 0
+              ? Math.max(8, Math.min(86, im.widthPct * (session.width / Math.max(1, im.naturalWidth))))
+              : Math.max(7, Math.min(58, Math.round((session.width / 960) * 56)))
+          return {
+            ...im,
+            naturalWidth: session.width,
+            naturalHeight: session.height,
+            widthPct: nextWPct,
+            textData: { ...im.textData, pending: started.waitingForLearned },
+          }
+        })
+        canvasStateRef.current.images = upd
+        setImages(upd)
+        const c = liveCanvasMapRef.current.get(next.id)
+        if (c) {
+          if (c.width !== session.width) c.width = session.width
+          if (c.height !== session.height) c.height = session.height
+          c.getContext('2d')?.clearRect(0, 0, c.width, c.height)
+        }
+        activeLiveRef.current = { id: next.id, session }
+        if (!liveTextIdsRef.current.includes(next.id)) {
+          setLiveIdsSync([...liveTextIdsRef.current, next.id])
+        }
+        startLiveRaf()
+        return
+      }
+      const fallback = renderTextLayerDataUrl(next.data)
+      const upd = canvasStateRef.current.images.map((im) => {
+        if (im.id !== next.id || im.kind !== 'text' || !im.textData) return im
+        return {
+          ...im,
+          src: fallback.src,
+          naturalWidth: fallback.width,
+          naturalHeight: fallback.height,
+          textData: { ...im.textData, pending: Boolean(started?.waitingForLearned) },
+        }
+      })
+      canvasStateRef.current.images = upd
+      setImages(upd)
+      setLiveIdsSync(liveTextIdsRef.current.filter((x) => x !== next.id))
+    }
+  }
+
+  const flushAllLiveText = (): CanvasImageItem[] => {
+    if (liveRafRef.current) {
+      cancelAnimationFrame(liveRafRef.current)
+      liveRafRef.current = 0
+    }
+    const patches = new Map<string, { src: string; width: number; height: number; pending: boolean }>()
+    const active = activeLiveRef.current
+    activeLiveRef.current = null
+    if (active) {
+      const bmp = active.session.finishNow(liveCanvasMapRef.current.get(active.id) ?? null)
+      if (bmp) {
+        patches.set(active.id, { src: bmp.dataUrl, width: bmp.width, height: bmp.height, pending: false })
+      }
+    }
+    const remaining = liveQueueRef.current.splice(0, liveQueueRef.current.length)
+    for (const q of remaining) {
+      if ((q.data.renderMode ?? 'wet-ink') === 'font' || !q.data.text.trim()) continue
+      const rendered = renderTextLayerAsset(q.data)
+      patches.set(q.id, { src: rendered.src, width: rendered.width, height: rendered.height, pending: rendered.pending })
+    }
+    if (liveTextIdsRef.current.length > 0) setLiveIdsSync([])
+    if (patches.size === 0) return canvasStateRef.current.images
+    const nextImages = canvasStateRef.current.images.map((im) => {
+      const p = patches.get(im.id)
+      if (!p || im.kind !== 'text' || !im.textData) return im
+      return {
+        ...im,
+        src: p.src,
+        naturalWidth: p.width,
+        naturalHeight: p.height,
+        textData: { ...im.textData, pending: p.pending },
+      }
+    })
+    canvasStateRef.current.images = nextImages
+    setImages(nextImages)
+    return nextImages
+  }
+  flushLiveTextRef.current = flushAllLiveText
+
+  const stopLiveForId = (id: string) => {
+    liveQueueRef.current = liveQueueRef.current.filter((q) => q.id !== id)
+    if (liveTextIdsRef.current.includes(id)) {
+      setLiveIdsSync(liveTextIdsRef.current.filter((x) => x !== id))
+    }
+    if (activeLiveRef.current?.id === id) {
+      if (liveRafRef.current) {
+        cancelAnimationFrame(liveRafRef.current)
+        liveRafRef.current = 0
+      }
+      activeLiveRef.current.session.cancel()
+      activeLiveRef.current = null
+      pumpNextLive()
+    }
+  }
+
+  const startLiveForTextBox = (id: string, data: CanvasTextData) => {
+    if (dryNowOnRef.current || (data.renderMode ?? 'wet-ink') === 'font' || !data.text.trim()) return
+    liveQueueRef.current = liveQueueRef.current.filter((q) => q.id !== id)
+    if (activeLiveRef.current) {
+      const prev = activeLiveRef.current
+      activeLiveRef.current = null
+      if (liveRafRef.current) {
+        cancelAnimationFrame(liveRafRef.current)
+        liveRafRef.current = 0
+      }
+      if (prev.id === id) {
+        prev.session.cancel()
+      } else {
+        const bmp = prev.session.finishNow(liveCanvasMapRef.current.get(prev.id) ?? null)
+        if (bmp) commitLiveBitmapToImages(prev.id, bmp, false)
+        setLiveIdsSync(liveTextIdsRef.current.filter((x) => x !== prev.id))
+      }
+    }
+    liveQueueRef.current.push({ id, data })
+    if (!liveTextIdsRef.current.includes(id)) {
+      setLiveIdsSync([...liveTextIdsRef.current, id])
+    }
+    pumpNextLive()
+  }
+
+  const replayAllFloatingText = () => {
+    cancelAllLiveText()
+    const items = canvasStateRef.current.images.filter(
+      (im) => im.kind === 'text' && !im.hidden && im.textData && (im.textData.renderMode ?? 'wet-ink') !== 'font' && im.textData.text.trim()
+    )
+    if (!items.length) return
+    for (const im of items) {
+      liveQueueRef.current.push({ id: im.id, data: im.textData! })
+      const c = liveCanvasMapRef.current.get(im.id)
+      if (c) c.getContext('2d')?.clearRect(0, 0, c.width, c.height)
+    }
+    setLiveIdsSync(items.map((i) => i.id))
+    requestAnimationFrame(() => pumpNextLive())
+  }
+
+  const deleteOverlayById = (id: string) => {
+    stopLiveForId(id)
+    pushHistory()
+    const next = canvasStateRef.current.images.filter((im) => im.id !== id)
+    canvasStateRef.current.images = next
+    setImages(next)
+    if (selectedId === id) setSelectedId(null)
+    if (editingTextId === id) setEditingTextId(null)
+    if (croppingId === id) setCroppingId(null)
+  }
+
   onAnimFinishedRef.current = (snap: FrozenInkLayer) => {
     freezeWhenDoneRef.current = false
     applyFrozenSnapWithAnchor(snap, pendingAnchorRef.current)
@@ -2033,6 +2566,13 @@ export function WetInkStudio({
         applyFrozenSnapWithAnchor(snap, anchor)
         pendingAnchorRef.current = null
       }
+    }
+    const pendingIds = canvasStateRef.current.images
+      .filter((im) => im.kind === 'text' && im.textData?.renderMode !== 'font' && im.textData?.pending)
+      .map((im) => ({ id: im.id, data: im.textData! }))
+    if (pendingIds.length > 0 && !dryNowOnRef.current) {
+      for (const p of pendingIds) startLiveForTextBox(p.id, p.data)
+      return
     }
     setImages((prev) => {
       if (!prev.some((im) => im.kind === 'text' && im.textData?.renderMode !== 'font' && im.textData?.pending)) {
@@ -2069,20 +2609,68 @@ export function WetInkStudio({
       hand,
       nibId,
       specialInkId,
+      letterSize,
+      variation,
+      nibWidth,
+      flex,
       seed: Math.floor(Math.random() * 10000),
     }
-    const rendered = renderTextLayerAsset(textData)
-    const widthPct = rendered.isWet
-      ? Math.max(7, Math.min(58, Math.round((rendered.width / 960) * 56)))
-      : Math.max(10, Math.min(42, Math.round((rendered.width / 1200) * 100)))
+    const id = `txt-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`
+    let src = EMPTY_TEXT_SRC
+    let width = 320
+    let height = 140
+    let widthPct = 24
+    let pending = false
+    let startLive = false
+
+    if (dryNowOnRef.current) {
+      const rendered = renderTextLayerAsset(textData)
+      src = rendered.src
+      width = rendered.width
+      height = rendered.height
+      pending = rendered.pending
+      widthPct = rendered.isWet
+        ? Math.max(7, Math.min(58, Math.round((rendered.width / 960) * 56)))
+        : Math.max(10, Math.min(42, Math.round((rendered.width / 1200) * 100)))
+    } else {
+      flushAllLiveText()
+      const started = controllerRef.current?.startFloatingWetInk({
+        text: textData.text,
+        hand,
+        nibId,
+        specialInkId,
+        inkColor,
+        letterSize,
+        nibWidth,
+        flex,
+        variation,
+        seed: textData.seed ?? 42,
+      })
+      if (started?.session) {
+        width = started.session.width
+        height = started.session.height
+        pending = started.waitingForLearned
+        widthPct = Math.max(7, Math.min(58, Math.round((width / 960) * 56)))
+        activeLiveRef.current = { id, session: started.session }
+        startLive = true
+      } else {
+        const fallback = renderTextLayerDataUrl(textData)
+        src = fallback.src
+        width = fallback.width
+        height = fallback.height
+        pending = Boolean(started?.waitingForLearned)
+        widthPct = Math.max(10, Math.min(42, Math.round((width / 1200) * 100)))
+      }
+    }
+
     const item: CanvasImageItem = {
-      id: `txt-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`,
+      id,
       kind: 'text',
-      textData: { ...textData, pending: rendered.pending },
+      textData: { ...textData, pending },
       name: 'New text',
-      src: rendered.src,
-      naturalWidth: rendered.width,
-      naturalHeight: rendered.height,
+      src,
+      naturalWidth: width,
+      naturalHeight: height,
       xPct: at ? Math.max(12, Math.min(88, at.xPct)) : 50,
       yPct: at ? Math.max(12, Math.min(88, at.yPct)) : isSignature ? 74 : 76,
       widthPct,
@@ -2095,10 +2683,16 @@ export function WetInkStudio({
       setFreehandOn(false)
       controllerRef.current?.setFreehand(false)
     }
-    setImages((prev) => [...prev, item])
+    const nextImages = [...canvasStateRef.current.images, item]
+    canvasStateRef.current.images = nextImages
+    setImages(nextImages)
     setSelectedId(item.id)
     setEditingTextId(null)
     setCroppingId(null)
+    if (startLive) {
+      setLiveIdsSync([id])
+      startLiveRaf()
+    }
   }
 
   const updateTextLayer = (
@@ -2117,7 +2711,9 @@ export function WetInkStudio({
       ? { ...existing.textData, ...patch }
       : null
     const nextModeSync = nextDataSync?.renderMode ?? 'wet-ink'
-    setImages((prev) =>
+    const willAnimateLive = !dryNowOnRef.current && nextModeSync !== 'font' && Boolean(nextDataSync?.text.trim())
+
+    const updater = (prev: CanvasImageItem[]) =>
       prev.map((im) => {
         if (im.id !== id || im.kind !== 'text' || !im.textData) return im
         const prevMode = im.textData.renderMode ?? 'wet-ink'
@@ -2125,7 +2721,7 @@ export function WetInkStudio({
         const nextMode = nextData.renderMode ?? 'wet-ink'
         const firstLine = nextData.text.trim().split('\n')[0] || 'Text'
         if (!nextData.text.trim()) return { ...im, name: firstLine, textData: nextData, src: EMPTY_TEXT_SRC }
-        if (debounceSynthesis && nextMode !== 'font') {
+        if ((debounceSynthesis || willAnimateLive) && nextMode !== 'font') {
           return {
             ...im,
             name: firstLine,
@@ -2149,30 +2745,46 @@ export function WetInkStudio({
           widthPct: nextWPct,
         }
       })
-    )
-    if (debounceSynthesis && nextDataSync && nextModeSync !== 'font') {
+
+    const nextImgs = updater(canvasStateRef.current.images)
+    canvasStateRef.current.images = nextImgs
+    setImages(nextImgs)
+
+    if (!nextDataSync?.text.trim() || nextModeSync === 'font') {
+      stopLiveForId(id)
+      return
+    }
+    if (debounceSynthesis) {
       const targetData = nextDataSync
       floatTextTimerRef.current = window.setTimeout(() => {
         floatTextTimerRef.current = null
         if (!targetData.text.trim()) return
+        if (!dryNowOnRef.current) {
+          startLiveForTextBox(id, targetData)
+          return
+        }
         const rendered = renderTextLayerAsset(targetData)
-        setImages((prev) =>
-          prev.map((im) => {
-            if (im.id !== id || im.kind !== 'text' || !im.textData) return im
-            const nextWPct = im.textData.pending && !rendered.pending
-              ? Math.max(12, Math.min(58, Math.round((rendered.width / 960) * 56)))
-              : Math.max(8, Math.min(86, im.widthPct * (rendered.width / Math.max(1, im.naturalWidth))))
-            return {
-              ...im,
-              src: rendered.src,
-              naturalWidth: rendered.width,
-              naturalHeight: rendered.height,
-              widthPct: nextWPct,
-              textData: { ...im.textData, pending: rendered.pending },
-            }
-          })
-        )
+        const applied = canvasStateRef.current.images.map((im) => {
+          if (im.id !== id || im.kind !== 'text' || !im.textData) return im
+          const nextWPct = im.textData.pending && !rendered.pending
+            ? Math.max(12, Math.min(58, Math.round((rendered.width / 960) * 56)))
+            : Math.max(8, Math.min(86, im.widthPct * (rendered.width / Math.max(1, im.naturalWidth))))
+          return {
+            ...im,
+            src: rendered.src,
+            naturalWidth: rendered.width,
+            naturalHeight: rendered.height,
+            widthPct: nextWPct,
+            textData: { ...im.textData, pending: rendered.pending },
+          }
+        })
+        canvasStateRef.current.images = applied
+        setImages(applied)
       }, 200)
+      return
+    }
+    if (willAnimateLive) {
+      startLiveForTextBox(id, nextDataSync)
     }
   }
 
@@ -2187,23 +2799,11 @@ export function WetInkStudio({
   }, [selectedId])
 
   const handleUndo = () => {
-    const cur = canvasStateRef.current
-    if (cur.freehandOn && cur.freehandCount > 0) {
-      controllerRef.current?.undoStroke()
-      setHistoryVersion((v) => v + 1)
-      return
-    }
     const prev = undoStackRef.current.pop()
-    if (prev) {
-      redoStackRef.current = [...redoStackRef.current, captureCanvasSnapshot()].slice(-40)
-      restoreSnapshot(prev)
-      setHistoryVersion((v) => v + 1)
-      return
-    }
-    if (cur.freehandCount > 0) {
-      controllerRef.current?.undoStroke()
-      setHistoryVersion((v) => v + 1)
-    }
+    if (!prev) return
+    redoStackRef.current = [...redoStackRef.current, captureCanvasSnapshot()].slice(-40)
+    restoreSnapshot(prev)
+    setHistoryVersion((v) => v + 1)
   }
 
   const handleRedo = () => {
@@ -2273,9 +2873,7 @@ export function WetInkStudio({
     deleteSelected: () => {
       const id = canvasStateRef.current.selectedId
       if (!id || id === 'ink') return
-      pushHistory()
-      setImages((prev) => prev.filter((im) => im.id !== id))
-      setSelectedId(null)
+      deleteOverlayById(id)
     },
   })
   shortcutHandlersRef.current = {
@@ -2285,9 +2883,7 @@ export function WetInkStudio({
     deleteSelected: () => {
       const id = canvasStateRef.current.selectedId
       if (!id || id === 'ink') return
-      pushHistory()
-      setImages((prev) => prev.filter((im) => im.id !== id))
-      setSelectedId(null)
+      deleteOverlayById(id)
     },
   }
 
@@ -2317,15 +2913,20 @@ export function WetInkStudio({
 
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
-      const active = document.activeElement as HTMLElement | null
-      const tag = (active?.tagName || '').toLowerCase()
-      if (tag === 'input' || tag === 'textarea' || tag === 'select' || active?.isContentEditable) return
+      if (!activeRef.current) return
+      const activeEl = document.activeElement as HTMLElement | null
+      const tag = (activeEl?.tagName || '').toLowerCase()
+      if (tag === 'input' || tag === 'textarea' || tag === 'select' || activeEl?.isContentEditable) return
       if ((e.target as Element | null)?.closest?.('[role="dialog"], dialog')) return
       if (document.querySelector('[role="dialog"][aria-modal="true"], dialog[open]')) return
 
       const sel = canvasStateRef.current.selectedId
       if (e.key === 'Escape') {
         if (sel) setSelectedId(null)
+        else if (freehandOnRef.current) {
+          setFreehandOn(false)
+          controllerRef.current?.setFreehand(false)
+        }
         return
       }
       if ((e.key === 'Delete' || e.key === 'Backspace') && sel && sel !== 'ink') {
@@ -2369,8 +2970,12 @@ export function WetInkStudio({
     selectedId && selectedId !== 'ink'
       ? images.find((im) => im.id === selectedId && im.kind === 'text' && im.textData) ?? null
       : null
+  const penWarnChars = useMemo(
+    () => toWetText(selectedTextItem ? selectedTextItem.textData!.text : text).unsupported,
+    [selectedTextItem, text]
+  )
   void historyVersion
-  const canUndo = undoStackRef.current.length > 0 || freehandCount > 0
+  const canUndo = undoStackRef.current.length > 0
   const canRedo = redoStackRef.current.length > 0
 
   const effectiveHandId = selectedTextItem?.textData?.hand ?? hand
@@ -2397,11 +3002,13 @@ export function WetInkStudio({
   const effectiveFlex = selectedTextItem?.textData?.flex ?? (selectedTextItem ? effectiveNibObj.flex : flex)
 
   const handleToggleDryNow = () => {
+    editedRef.current = true
     const next = !dryNowOnRef.current
     dryNowOnRef.current = next
     setDryNowOn(next)
     if (next) {
       controllerRef.current?.dryNow()
+      flushAllLiveText()
       if (frozenInkRef.current || bgModeRef.current !== 'paper' || selectedIdRef.current === 'ink') {
         const curT = inkTransformRef.current
         const baseBox = frozenInkRef.current?.boxPct ?? textBoxPctRef.current
@@ -2423,41 +3030,261 @@ export function WetInkStudio({
     }
   }
 
-  const captureCurrentPageSnapshot = (idx: number, curPages: WetStudioPage[]): WetStudioPage[] => {
-    const thumbUrl = inkHidden ? null : (controllerRef.current?.captureThumbnailUrl() ?? null)
-    return curPages.map((p, k) =>
-      k === idx
-        ? {
-            ...p,
-            text,
-            freehandStrokes: controllerRef.current?.exportFreehandStrokes() ?? p.freehandStrokes,
-            images: images.map((im) => ({ ...im, textData: im.textData ? { ...im.textData } : undefined })),
-            inkTransform: { ...inkTransform },
-            inkHidden,
-            bgMode,
-            bgPhoto: bgPhoto ? { ...bgPhoto } : null,
-            thumbUrl,
-          }
-        : p
-    )
-  }
+  const refreshPageThumb = useCallback((pageId: string, snap: WetStudioPage) => {
+    const baseThumb = snap.thumbUrl
+    const loadImg = (src: string) =>
+      new Promise<HTMLImageElement | null>((resolve) => {
+        const im = new Image()
+        im.onload = () => resolve(im)
+        im.onerror = () => resolve(null)
+        im.src = src
+      })
+    void (async () => {
+      const hasBgPhoto = snap.bgMode === 'photo' && snap.bgPhoto
+      const visImgs = snap.images.filter((im) => !im.hidden)
+      if (!hasBgPhoto && visImgs.length === 0) return
+      const canvas = document.createElement('canvas')
+      canvas.width = 160
+      canvas.height = 100
+      const ctx = canvas.getContext('2d')!
+      if (hasBgPhoto && snap.bgPhoto) {
+        const bgIm = await loadImg(snap.bgPhoto.src)
+        if (bgIm) {
+          const sc = Math.max(160 / bgIm.naturalWidth, 100 / bgIm.naturalHeight)
+          const dw = bgIm.naturalWidth * sc
+          const dh = bgIm.naturalHeight * sc
+          ctx.drawImage(bgIm, (160 - dw) / 2, (100 - dh) / 2, dw, dh)
+        }
+      } else if (snap.bgMode === 'paper') {
+        ctx.fillStyle = String(
+          PAPER_PRESETS.find((p: { name: string }) => p.name === snap.style.paperPreset)?.values?.paperColor ?? '#fbf7ee'
+        )
+        ctx.fillRect(0, 0, 160, 100)
+      }
+      const drawOverlay = async (item: CanvasImageItem) => {
+        const im = await loadImg(item.src)
+        if (!im) return
+        const w = (item.widthPct / 100) * 160
+        const h = w * (im.naturalHeight / Math.max(1, im.naturalWidth))
+        ctx.save()
+        ctx.globalAlpha = item.opacity
+        ctx.translate((item.xPct / 100) * 160, (item.yPct / 100) * 100)
+        ctx.rotate((item.rotation * Math.PI) / 180)
+        ctx.drawImage(im, -w / 2, -h / 2, w, h)
+        ctx.restore()
+      }
+      for (const im of visImgs.filter((i) => i.zOrder === 'behind')) await drawOverlay(im)
+      if (baseThumb && !snap.inkHidden) {
+        const inkIm = await loadImg(baseThumb)
+        if (inkIm) ctx.drawImage(inkIm, 0, 0, 160, 100)
+      }
+      for (const im of visImgs.filter((i) => i.zOrder === 'front')) await drawOverlay(im)
+      const url = canvas.toDataURL('image/png')
+      setPages((prev) => prev.map((p) => (p.id === pageId ? { ...p, thumbUrl: url } : p)))
+    })()
+  }, [])
 
-  const loadSnapshotIntoWorkspace = (pg: WetStudioPage) => {
+  const captureCurrentPageSnapshot = useCallback(
+    (idx: number, curPages: WetStudioPage[], withThumb = true): WetStudioPage[] => {
+      if (withThumb) flushLiveTextRef.current()
+      const cur = canvasStateRef.current
+      const strokes = controllerRef.current?.exportFreehandStrokes() ?? []
+      const thumbUrl = !withThumb || cur.inkHidden ? null : (controllerRef.current?.captureThumbnailUrl() ?? null)
+      const updated = curPages.map((p, k) =>
+        k === idx
+          ? {
+              ...p,
+              text: cur.text,
+              freehandStrokes: strokes,
+              images: cur.images.map((im) => ({
+                ...im,
+                textData: im.textData ? { ...im.textData } : undefined,
+                crop: im.crop ? { ...im.crop } : undefined,
+              })),
+              inkTransform: { ...cur.inkTransform },
+              inkHidden: cur.inkHidden,
+              bgMode: cur.bgMode,
+              bgPhoto: cur.bgPhoto ? { ...cur.bgPhoto } : null,
+              style: { ...cur.style, customSize: { ...cur.style.customSize } },
+              thumbUrl,
+            }
+          : p
+      )
+      if (withThumb && updated[idx]) refreshPageThumb(updated[idx].id, updated[idx])
+      return updated
+    },
+    [refreshPageThumb]
+  )
+
+  const loadSnapshotIntoWorkspace = useCallback((pg: WetStudioPage, clearHistory = true) => {
+    cancelAllLiveText()
     setFrozenInk(null)
     frozenInkRef.current = null
     setSelectedId(null)
     setEditingTextId(null)
+    setCroppingId(null)
     setText(pg.text)
-    setImages(pg.images.map((im) => ({ ...im, textData: im.textData ? { ...im.textData } : undefined })))
+    setImages(
+      pg.images.map((im) => ({
+        ...im,
+        textData: im.textData ? { ...im.textData } : undefined,
+        crop: im.crop ? { ...im.crop } : undefined,
+      }))
+    )
     setInkTransform({ ...pg.inkTransform })
     setInkHidden(pg.inkHidden)
     setBgMode(pg.bgMode)
     setBgPhoto(pg.bgPhoto ? { ...pg.bgPhoto } : null)
-    undoStackRef.current = []
-    redoStackRef.current = []
-    setHistoryVersion((v) => v + 1)
-    controllerRef.current?.loadPageState({ text: pg.text, strokes: pg.freehandStrokes })
-  }
+    setHand(pg.style.hand)
+    setNibId(pg.style.nibId)
+    setSpecialInkId(pg.style.specialInkId)
+    setInkColor(pg.style.inkColor)
+    setNibWidth(pg.style.nibWidth)
+    setLetterSize(pg.style.letterSize)
+    setVariation(pg.style.variation)
+    setFlex(pg.style.flex)
+    setPaperPreset(pg.style.paperPreset)
+    setRuling(pg.style.ruling)
+    setCanvasSize(pg.style.canvasSize)
+    setCustomSize({ ...pg.style.customSize })
+    setCustomDraftW(String(pg.style.customSize.w))
+    setCustomDraftH(String(pg.style.customSize.h))
+    setBgColor(pg.style.bgColor)
+    if (clearHistory) {
+      undoStackRef.current = []
+      redoStackRef.current = []
+      setHistoryVersion((v) => v + 1)
+    }
+    lastStrokesRef.current = cloneStrokes(pg.freehandStrokes)
+    controllerRef.current?.loadSheet({ text: pg.text, freehandStrokes: pg.freehandStrokes, style: pg.style }, true)
+  }, [])
+
+  const startFresh = useCallback(() => {
+    void clearDraft(draftKey)
+    editedRef.current = false
+    pendingDraftToastRef.current = false
+    const freshTitle = isSignature ? 'My Signature' : 'Wet Ink Sheet'
+    const freshPage: WetStudioPage = {
+      id: 'page-1',
+      text: starterPhraseRef.current ?? '',
+      freehandStrokes: [],
+      images: [],
+      inkTransform: { ...DEFAULT_INK_TRANSFORM },
+      inkHidden: false,
+      bgMode: 'paper',
+      bgPhoto: null,
+      style: { ...initialStyleSnapshot, customSize: { ...initialStyleSnapshot.customSize } },
+      thumbUrl: null,
+    }
+    setDocTitle(freshTitle)
+    setDryNowOn(false)
+    dryNowOnRef.current = false
+    setSpeedId(DEFAULT_SPEED)
+    setExportRes('hd')
+    setPages([freshPage])
+    setActivePageIdx(0)
+    loadSnapshotIntoWorkspace(freshPage, true)
+    controllerRef.current?.loadSheet({ text: freshPage.text, freehandStrokes: [], style: freshPage.style }, false)
+  }, [draftKey, isSignature, loadSnapshotIntoWorkspace])
+
+  useEffect(() => {
+    if (controllerResetKey > 0) {
+      const cur = canvasStateRef.current
+      controllerRef.current?.loadSheet(
+        { text: cur.text, freehandStrokes: lastStrokesRef.current, style: cur.style },
+        true
+      )
+    }
+  }, [controllerResetKey])
+
+  useEffect(() => {
+    if (active && pendingDraftToastRef.current) {
+      pendingDraftToastRef.current = false
+      toast('Picked up where you left off', undefined, { label: 'Start fresh', onClick: startFresh })
+    }
+  }, [active, startFresh])
+
+  useEffect(() => {
+    let cancelled = false
+    if (initialHandoff) {
+      setDraftReady(true)
+      return () => {
+        cancelled = true
+      }
+    }
+    const restore = async () => {
+      const restored = readWetDraft(await loadDraft(draftKey, 1))
+      if (cancelled || editedRef.current) return
+      if (restored) {
+        const nextPages: WetStudioPage[] = restored.pages.map((p) => ({ ...p, thumbUrl: null }))
+        setDocTitle(restored.docTitle)
+        setDryNowOn(restored.dryNowOn)
+        dryNowOnRef.current = restored.dryNowOn
+        setSpeedId(restored.speedId)
+        setExportRes(restored.exportRes)
+        setPages(nextPages)
+        setActivePageIdx(restored.activePageIdx)
+        loadSnapshotIntoWorkspace(nextPages[restored.activePageIdx], true)
+        controllerRef.current?.setParams({ speed: speedMultiplier(restored.speedId) })
+        if (activeRef.current) {
+          toast('Picked up where you left off', undefined, { label: 'Start fresh', onClick: startFresh })
+        } else {
+          pendingDraftToastRef.current = true
+        }
+      }
+      if (!cancelled) setDraftReady(true)
+    }
+    void restore()
+    return () => {
+      cancelled = true
+    }
+  }, [draftKey, initialHandoff, loadSnapshotIntoWorkspace, startFresh])
+
+  useAutosave(
+    draftKey,
+    1,
+    draftReady,
+    () => {
+      if (!editedRef.current) return null
+      const updated = captureCurrentPageSnapshot(activePageIdx, pages, false)
+      return {
+        docTitle,
+        activePageIdx,
+        pages: updated.map(({ thumbUrl: _thumb, ...rest }) => rest),
+        dryNowOn,
+        speedId,
+        exportRes,
+      } satisfies WetDraft
+    },
+    [
+      docTitle,
+      activePageIdx,
+      pages,
+      text,
+      freehandCount,
+      images,
+      inkTransform,
+      inkHidden,
+      bgMode,
+      bgPhoto,
+      dryNowOn,
+      speedId,
+      exportRes,
+      hand,
+      nibId,
+      specialInkId,
+      inkColor,
+      nibWidth,
+      letterSize,
+      variation,
+      flex,
+      paperPreset,
+      ruling,
+      canvasSize,
+      customSize,
+      bgColor,
+    ]
+  )
 
   const handleSelectPage = (nextIdx: number) => {
     if (nextIdx === activePageIdx || nextIdx < 0 || nextIdx >= pages.length) return
@@ -2468,6 +3295,7 @@ export function WetInkStudio({
   }
 
   const handleAddPage = () => {
+    editedRef.current = true
     const updated = captureCurrentPageSnapshot(activePageIdx, pages)
     const blankPage: WetStudioPage = {
       id: `page-${Date.now().toString(36)}`,
@@ -2478,6 +3306,7 @@ export function WetInkStudio({
       inkHidden: false,
       bgMode: 'paper',
       bgPhoto: null,
+      style: { ...canvasStateRef.current.style, customSize: { ...canvasStateRef.current.style.customSize } },
       thumbUrl: null,
     }
     const nextPages = [...updated, blankPage]
@@ -2488,23 +3317,23 @@ export function WetInkStudio({
   }
 
   const handleDuplicatePage = (idx: number) => {
+    editedRef.current = true
     const updated = captureCurrentPageSnapshot(activePageIdx, pages)
     const src = updated[idx]
     if (!src) return
     const dup: WetStudioPage = {
       ...src,
       id: `page-${Date.now().toString(36)}`,
-      freehandStrokes: src.freehandStrokes.map((s) => ({
-        ...s,
-        segments: s.segments.map((seg: any) => ({ ...seg, from: { ...seg.from }, to: { ...seg.to } })),
-      })),
+      freehandStrokes: cloneStrokes(src.freehandStrokes),
       images: src.images.map((im) => ({
         ...im,
         id: `${im.id}-cp-${Math.random().toString(36).slice(2, 5)}`,
         textData: im.textData ? { ...im.textData } : undefined,
+        crop: im.crop ? { ...im.crop } : undefined,
       })),
       inkTransform: { ...src.inkTransform },
       bgPhoto: src.bgPhoto ? { ...src.bgPhoto } : null,
+      style: { ...src.style, customSize: { ...src.style.customSize } },
     }
     const nextPages = [...updated.slice(0, idx + 1), dup, ...updated.slice(idx + 1)]
     setPages(nextPages)
@@ -2514,36 +3343,64 @@ export function WetInkStudio({
 
   const handleDeletePage = (idx: number) => {
     if (pages.length <= 1) return
+    editedRef.current = true
     const updated = captureCurrentPageSnapshot(activePageIdx, pages)
+    const prevIdx = activePageIdx
     const nextPages = updated.filter((_, k) => k !== idx)
     const nextIdx = Math.min(idx, nextPages.length - 1)
     setPages(nextPages)
     setActivePageIdx(nextIdx)
     loadSnapshotIntoWorkspace(nextPages[nextIdx])
+    toast('Page deleted', undefined, {
+      label: 'Undo',
+      onClick: () => {
+        setPages(updated)
+        setActivePageIdx(prevIdx)
+        loadSnapshotIntoWorkspace(updated[prevIdx])
+      },
+    })
   }
 
   const handleExportMultiPagePdf = async () => {
+    flushAllLiveText()
     const { jsPDF } = await import('jspdf')
     const savedIdx = activePageIdx
     const updated = captureCurrentPageSnapshot(savedIdx, pages)
     setPages(updated)
-    const rect = frameRef.current?.getBoundingClientRect()
-    const aspect = rect && rect.height > 0 ? rect.width / rect.height : pageRef.current.width / Math.max(1, pageRef.current.height)
-    const pdfW = 297
-    const pdfH = Math.round((pdfW / aspect) * 100) / 100
-    const doc = new jsPDF({ orientation: pdfW >= pdfH ? 'landscape' : 'portrait', unit: 'mm', format: [pdfW, pdfH] })
+    let doc: InstanceType<typeof jsPDF> | null = null
     try {
       for (let i = 0; i < updated.length; i++) {
-        loadSnapshotIntoWorkspace(updated[i])
-        await new Promise((r) => setTimeout(r, 90))
-        const canvas = await composeExportCanvas(false, 2400)
-        if (i > 0) doc.addPage([pdfW, pdfH], pdfW >= pdfH ? 'landscape' : 'portrait')
-        doc.addImage(canvas.toDataURL('image/jpeg', 0.92), 'JPEG', 0, 0, pdfW, pdfH)
+        controllerRef.current?.loadSheet(updated[i], true)
+        await new Promise((r) => setTimeout(r, 120))
+        await new Promise<void>((r) => requestAnimationFrame(() => r()))
+        const canvas = await composeExportCanvas(false, 2400, updated[i])
+        let outCanvas = canvas
+        if (updated[i].bgMode === 'transparent') {
+          const flat = document.createElement('canvas')
+          flat.width = canvas.width
+          flat.height = canvas.height
+          const fctx = flat.getContext('2d')!
+          fctx.fillStyle = '#ffffff'
+          fctx.fillRect(0, 0, flat.width, flat.height)
+          fctx.drawImage(canvas, 0, 0)
+          outCanvas = flat
+        }
+        const pAspect = outCanvas.width / Math.max(1, outCanvas.height)
+        const pW = pAspect >= 1 ? 297 : 210
+        const pH = Math.round((pW / pAspect) * 100) / 100
+        const orient = pW >= pH ? 'landscape' : 'portrait'
+        if (!doc) {
+          doc = new jsPDF({ orientation: orient, unit: 'mm', format: [pW, pH] })
+        } else {
+          doc.addPage([pW, pH], orient)
+        }
+        doc.addImage(outCanvas.toDataURL('image/jpeg', 0.92), 'JPEG', 0, 0, pW, pH)
       }
     } finally {
-      loadSnapshotIntoWorkspace(updated[savedIdx])
+      loadSnapshotIntoWorkspace(updated[savedIdx], false)
       setActivePageIdx(savedIdx)
     }
+    if (!doc) return
     doc.save(`${isSignature ? 'tackii-signatures' : 'tackii-wet-ink'}.pdf`)
     toast(`Downloaded ${updated.length}-page PDF`)
   }
@@ -2563,7 +3420,10 @@ export function WetInkStudio({
                   maxLength={50}
                   aria-label="Sheet title"
                   size={Math.max(10, Math.min(28, docTitle.length + 1))}
-                  onChange={(e) => setDocTitle(e.target.value)}
+                  onChange={(e) => {
+                    editedRef.current = true
+                    setDocTitle(e.target.value)
+                  }}
                 />
               </div>
               <span className="ed-doc-meta">
@@ -2581,8 +3441,8 @@ export function WetInkStudio({
                 tone="ghost"
                 className="ed-top-secondary"
                 onClick={() => {
-                  unfreezeForRedraw(false, true)
-                  controllerRef.current?.replay()
+                  refreshInkInPlace(() => controllerRef.current?.replay())
+                  replayAllFloatingText()
                 }}
               >
                 Replay
@@ -2591,6 +3451,7 @@ export function WetInkStudio({
                 className="ed-top-secondary ed-top-speed"
                 value={speedId}
                 onChange={(next) => {
+                  editedRef.current = true
                   setSpeedId(next)
                   controllerRef.current?.setParams({ speed: speedMultiplier(next) })
                 }}
@@ -2642,6 +3503,7 @@ export function WetInkStudio({
                   <button
                     type="button"
                     className="tool-dl-item"
+                    disabled={!hasExportContent}
                     onClick={() => {
                       setOpenPop(null)
                       void handleExportPng(true)
@@ -2655,6 +3517,7 @@ export function WetInkStudio({
                   <button
                     type="button"
                     className="tool-dl-item"
+                    disabled={!hasExportContent}
                     onClick={() => {
                       setOpenPop(null)
                       void handleCopyPng()
@@ -2668,6 +3531,7 @@ export function WetInkStudio({
                   <button
                     type="button"
                     className="tool-dl-item"
+                    disabled={!hasExportContent && bgMode !== 'photo'}
                     onClick={() => {
                       setOpenPop(null)
                       void handleExportPng(false)
@@ -2681,6 +3545,7 @@ export function WetInkStudio({
                   <button
                     type="button"
                     className="tool-dl-item"
+                    disabled={!hasExportContent}
                     onClick={() => {
                       setOpenPop(null)
                       void handleExportSvg()
@@ -2727,8 +3592,8 @@ export function WetInkStudio({
                       className="topbar-menu-item topbar-menu-phone"
                       onClick={() => {
                         setMoreOpen(false)
-                        unfreezeForRedraw(false, true)
-                        controllerRef.current?.replay()
+                        refreshInkInPlace(() => controllerRef.current?.replay())
+                        replayAllFloatingText()
                       }}
                     >
                       <RotateCcw size={15} /> Replay
@@ -2779,8 +3644,22 @@ export function WetInkStudio({
                   disabled={!canRedo}
                   onClick={handleRedo}
                 />
-                <input ref={overlayFileRef} type="file" accept="image/*" style={{ display: 'none' }} onChange={handleOverlayFile} />
-                <input ref={bgFileRef} type="file" accept="image/*" style={{ display: 'none' }} onChange={handleBgFile} />
+                <input
+                  ref={overlayFileRef}
+                  type="file"
+                  aria-label="Upload image overlay"
+                  accept="image/*"
+                  style={{ display: 'none' }}
+                  onChange={handleOverlayFile}
+                />
+                <input
+                  ref={bgFileRef}
+                  type="file"
+                  aria-label="Upload background photo"
+                  accept="image/*"
+                  style={{ display: 'none' }}
+                  onChange={handleBgFile}
+                />
                 <div className="ed-toolbar-actions">
                   <button
                     type="button"
@@ -2818,7 +3697,8 @@ export function WetInkStudio({
                       setFreehandOn(next)
                       if (next) {
                         unfreezeForRedraw(true)
-                        if (bgMode !== 'paper') setBgMode('paper')
+                      } else if (bgMode !== 'paper' && hasInk) {
+                        ensureInkFrozen()
                       }
                       controllerRef.current?.setFreehand(next)
                     }}
@@ -2866,12 +3746,7 @@ export function WetInkStudio({
                       className="ed-elem-icon is-danger"
                       aria-label="Delete text box"
                       title="Delete text box"
-                      onClick={() => {
-                        pushHistory()
-                        setImages((prev) => prev.filter((x) => x.id !== selectedTextItem.id))
-                        setSelectedId(null)
-                        setEditingTextId(null)
-                      }}
+                      onClick={() => deleteOverlayById(selectedTextItem.id)}
                     >
                       <Trash2 size={14} aria-hidden="true" />
                     </button>
@@ -2912,6 +3787,11 @@ export function WetInkStudio({
                     updateTextLayer(selectedTextItem.id, { text: val }, false, true)
                     return
                   }
+                  const now = performance.now()
+                  if (now - lastTextHistoryAtRef.current > 1000) {
+                    pushHistory()
+                  }
+                  lastTextHistoryAtRef.current = now
                   setText(val)
                   refreshInkInPlace((instant) => {
                     controllerRef.current?.setParams({ text: val }, { restart: true, instant })
@@ -2919,9 +3799,22 @@ export function WetInkStudio({
                 }}
               />
 
+              {penWarnChars.length > 0 && (
+                <div className="ed-pen-warn" role="status">
+                  The pen cannot write {penWarnChars.slice(0, 6).join(' ')}
+                  {penWarnChars.length > 6 ? '…' : ''} yet, so those characters are left out.
+                </div>
+              )}
+
               {isSignature && (
                 <div className="wet-sig-cta-row">
-                  <Button tone="accent" size="md" className="wet-sig-cta-btn" onClick={() => void handleExportPng(true)}>
+                  <Button
+                    tone="accent"
+                    size="md"
+                    className="wet-sig-cta-btn"
+                    disabled={!hasExportContent}
+                    onClick={() => void handleExportPng(true)}
+                  >
                     <span className="ui-btn-icon" aria-hidden="true">
                       <Droplets size={14} />
                     </span>
@@ -2954,6 +3847,7 @@ export function WetInkStudio({
                       updateTextLayer(selectedTextItem.id, { letterSize: v, renderMode: 'wet-ink' }, false, true)
                       return
                     }
+                    pushHistory(captureCanvasSnapshot(), true)
                     setLetterSize(v)
                     refreshInkInPlace((instant) => {
                       controllerRef.current?.setParams({ letterSize: v }, { restart: true, instant })
@@ -2983,6 +3877,7 @@ export function WetInkStudio({
                           updateTextLayer(selectedTextItem.id, { variation: v, renderMode: 'wet-ink' }, false, true)
                           return
                         }
+                        pushHistory(captureCanvasSnapshot(), true)
                         setVariation(v)
                         refreshInkInPlace((instant) => {
                           controllerRef.current?.setParams({ variation: v }, { restart: true, instant })
@@ -2994,27 +3889,25 @@ export function WetInkStudio({
                 <button
                   type="button"
                   className="ed-pill ed-pill-dice"
-                  title="Random handwriting style"
-                  aria-label="Random hand"
+                  title="New handwritten take"
+                  aria-label="New handwritten take"
                   onClick={() => {
-                    const pool = HANDS.filter((h) => h.id !== effectiveHandId)
-                    const pick = pool[Math.floor(Math.random() * pool.length)] ?? HANDS[0]
                     setDiceSpin((k) => k + 1)
                     if (selectedTextItem) {
                       updateTextLayer(
                         selectedTextItem.id,
-                        { hand: pick.id, renderMode: 'wet-ink', seed: Math.floor(Math.random() * 10000) },
+                        { renderMode: 'wet-ink', seed: Math.floor(Math.random() * 10000) },
                         true
                       )
                       return
                     }
-                    setHand(pick.id)
+                    pushHistory()
                     refreshInkInPlace((instant) => {
-                      controllerRef.current?.setParams({ letters: pick.id }, { restart: true, immediate: true, instant })
+                      controllerRef.current?.newTake(instant)
                     })
                   }}
                 >
-                  <Dices key={diceSpin} size={14} className={diceSpin ? 'ed-dice-spin' : undefined} aria-hidden="true" />
+                  <RotateCw key={diceSpin} size={14} className={diceSpin ? 'ed-dice-spin' : undefined} aria-hidden="true" />
                 </button>
 
                 <Popover
@@ -3042,7 +3935,7 @@ export function WetInkStudio({
                   {...pillProps('hand')}
                 >
                   <Panel.Section title={selectedTextItem ? 'Selected text hand' : 'Writing hand'}>
-                    <div className="tool-pop-list">
+                    <div className="tool-pop-list wet-hand-list">
                       {HANDS.map((h) => {
                         const hp = WRITER_PREVIEWS[h.id]
                         return (
@@ -3056,6 +3949,7 @@ export function WetInkStudio({
                                 updateTextLayer(selectedTextItem.id, { hand: h.id, renderMode: 'wet-ink' }, true)
                                 return
                               }
+                              pushHistory()
                               setHand(h.id)
                               refreshInkInPlace((instant) => {
                                 controllerRef.current?.setParams({ letters: h.id }, { restart: true, immediate: true, instant })
@@ -3104,6 +3998,7 @@ export function WetInkStudio({
                               )
                               return
                             }
+                            pushHistory()
                             setNibId(n.id)
                             setNibWidth(n.nibWidth)
                             setFlex(n.flex)
@@ -3129,6 +4024,7 @@ export function WetInkStudio({
                           updateTextLayer(selectedTextItem.id, { nibWidth: v, renderMode: 'wet-ink' }, false, true)
                           return
                         }
+                        pushHistory(captureCanvasSnapshot(), true)
                         setNibWidth(v)
                         refreshInkInPlace((instant) => {
                           controllerRef.current?.setParams({ nibWidth: v }, { restart: Boolean(text.trim()) && freehandCount === 0, instant })
@@ -3148,6 +4044,7 @@ export function WetInkStudio({
                             updateTextLayer(selectedTextItem.id, { flex: v, renderMode: 'wet-ink' }, false, true)
                             return
                           }
+                          pushHistory(captureCanvasSnapshot(), true)
                           setFlex(v)
                           refreshInkInPlace((instant) => {
                             controllerRef.current?.setParams({ flex: v }, { restart: Boolean(text.trim()) && freehandCount === 0, instant })
@@ -3190,6 +4087,7 @@ export function WetInkStudio({
                               updateTextLayer(selectedTextItem.id, { color: c.color, specialInkId: null }, true)
                               return
                             }
+                            pushHistory()
                             setInkColor(c.color)
                             setSpecialInkId(null)
                             refreshInkInPlace((instant) => {
@@ -3211,6 +4109,7 @@ export function WetInkStudio({
                             updateTextLayer(selectedTextItem.id, { color: e.target.value }, true)
                             return
                           }
+                          pushHistory(captureCanvasSnapshot(), true)
                           setInkColor(e.target.value)
                           refreshInkInPlace((instant) => {
                             controllerRef.current?.applyInk(e.target.value, specialInkId, instant)
@@ -3226,6 +4125,7 @@ export function WetInkStudio({
                           updateTextLayer(selectedTextItem.id, { color: hex, specialInkId: null }, true)
                           return
                         }
+                        pushHistory(captureCanvasSnapshot(), true)
                         setInkColor(hex)
                         setSpecialInkId(null)
                         refreshInkInPlace((instant) => {
@@ -3255,6 +4155,7 @@ export function WetInkStudio({
                                     )
                                     return
                                   }
+                                  pushHistory()
                                   setSpecialInkId(nextSpecial)
                                   refreshInkInPlace((instant) => {
                                     controllerRef.current?.applyInk(inkColor, nextSpecial, instant)
@@ -3293,6 +4194,7 @@ export function WetInkStudio({
                             className="tool-pop-item"
                             aria-pressed={bgMode === 'paper' && paperPreset === p.name}
                             onClick={() => {
+                              pushHistory()
                               setBgMode('paper')
                               setPaperPreset(p.name)
                               unfreezeForRedraw(false, false)
@@ -3307,7 +4209,8 @@ export function WetInkStudio({
                           className="tool-pop-item"
                           aria-pressed={bgMode === 'transparent'}
                           onClick={() => {
-                            ensureInkFrozen()
+                            pushHistory()
+                            if (!freehandOnRef.current) ensureInkFrozen()
                             setBgMode('transparent')
                           }}
                         >
@@ -3335,6 +4238,7 @@ export function WetInkStudio({
                             type="button"
                             className="tool-pop-item"
                             onClick={() => {
+                              pushHistory()
                               setBgPhoto(null)
                               setBgMode('paper')
                             }}
@@ -3366,9 +4270,16 @@ export function WetInkStudio({
                               type="number"
                               min={100}
                               max={8000}
-                              value={customSize.w}
+                              value={customDraftW}
                               aria-label="Canvas width in pixels"
-                              onChange={(e) => changeCanvasSize('custom', { ...customSize, w: Math.max(1, Number(e.target.value) || 1) })}
+                              onChange={(e) => setCustomDraftW(e.target.value)}
+                              onBlur={() => commitCustomSize()}
+                              onKeyDown={(e) => {
+                                if (e.key === 'Enter') {
+                                  e.preventDefault()
+                                  commitCustomSize()
+                                }
+                              }}
                             />
                           </label>
                           <span aria-hidden="true">×</span>
@@ -3378,14 +4289,22 @@ export function WetInkStudio({
                               type="number"
                               min={100}
                               max={8000}
-                              value={customSize.h}
+                              value={customDraftH}
                               aria-label="Canvas height in pixels"
-                              onChange={(e) => changeCanvasSize('custom', { ...customSize, h: Math.max(1, Number(e.target.value) || 1) })}
+                              onChange={(e) => setCustomDraftH(e.target.value)}
+                              onBlur={() => commitCustomSize()}
+                              onKeyDown={(e) => {
+                                if (e.key === 'Enter') {
+                                  e.preventDefault()
+                                  commitCustomSize()
+                                }
+                              }}
                             />
                           </label>
                           <span>px</span>
                         </div>
                       )}
+                      <span className="wet-quality-label">Ruling</span>
                       <div className="ri-ideas" style={{ marginTop: 4 }} role="group" aria-label="Paper ruling">
                         {RULINGS.map((r) => (
                           <button
@@ -3394,6 +4313,7 @@ export function WetInkStudio({
                             className="ri-idea"
                             aria-pressed={ruling === r.id}
                             onClick={() => {
+                              pushHistory()
                               setRuling(r.id)
                               refreshInkInPlace(() => {
                                 controllerRef.current?.setParams({ ruling: r.id }, { redraw: true })
@@ -3412,6 +4332,7 @@ export function WetInkStudio({
                             label="Render quality"
                             value={qualityLevel}
                             onChange={(next) => {
+                              pushHistory()
                               setQualityLevel(next)
                               refreshInkInPlace(() => {
                                 controllerRef.current?.setQuality(next, true)
@@ -3440,7 +4361,10 @@ export function WetInkStudio({
                           type="button"
                           className="tool-pop-item"
                           aria-pressed={bgMode === 'paper'}
-                          onClick={() => setBgMode('paper')}
+                          onClick={() => {
+                            pushHistory()
+                            setBgMode('paper')
+                          }}
                         >
                           <span>Paper</span>
                         </button>
@@ -3449,7 +4373,8 @@ export function WetInkStudio({
                           className="tool-pop-item"
                           aria-pressed={bgMode === 'transparent'}
                           onClick={() => {
-                            ensureInkFrozen()
+                            pushHistory()
+                            if (!freehandOnRef.current) ensureInkFrozen()
                             setBgMode('transparent')
                           }}
                         >
@@ -3468,6 +4393,7 @@ export function WetInkStudio({
                             type="button"
                             className="tool-pop-item"
                             onClick={() => {
+                              pushHistory()
                               setBgPhoto(null)
                               setBgMode('paper')
                             }}
@@ -3640,7 +4566,7 @@ export function WetInkStudio({
                               opacity: frozenInk || inkHidden ? 0 : inkTransform.opacity,
                               transform: liveTransform,
                               transformOrigin: 'center center',
-                              pointerEvents: freehandOn && !frozenInk && !inkHidden && bgMode === 'paper' ? 'auto' : 'none',
+                              pointerEvents: freehandOn && !inkHidden ? 'auto' : 'none',
                             }}
                             aria-label="Wet ink simulation canvas"
                           />
@@ -3652,7 +4578,7 @@ export function WetInkStudio({
                               opacity: frozenInk || inkHidden ? 0 : inkTransform.opacity,
                               transform: liveTransform,
                               transformOrigin: 'center center',
-                              pointerEvents: freehandOn && !frozenInk && !inkHidden && bgMode === 'paper' ? 'auto' : 'none',
+                              pointerEvents: freehandOn && !inkHidden ? 'auto' : 'none',
                             }}
                             aria-label="Wet ink preview canvas"
                           />
@@ -3668,6 +4594,11 @@ export function WetInkStudio({
                           item={im}
                           isCropping={!freehandOn && selectedId === im.id && croppingId === im.id}
                           isEditingText={editingTextId === im.id}
+                          isLive={liveTextIds.includes(im.id)}
+                          liveCanvasRef={(el) => {
+                            if (el) liveCanvasMapRef.current.set(im.id, el)
+                            else liveCanvasMapRef.current.delete(im.id)
+                          }}
                           disabled={freehandOn}
                           onClick={(e) => {
                             e.stopPropagation()
@@ -3710,6 +4641,8 @@ export function WetInkStudio({
                           e.stopPropagation()
                           setSelectedId('ink')
                           const rect = frameRef.current.getBoundingClientRect()
+                          const startSnap = captureCanvasSnapshot()
+                          let moved = false
                           const startClientX = e.clientX
                           const startClientY = e.clientY
                           const startDx = inkTransform.dxPct
@@ -3718,6 +4651,7 @@ export function WetInkStudio({
                           const baseCx = box.left + box.width / 2
                           const baseCy = box.top + box.height / 2
                           const onMove = (m: PointerEvent) => {
+                            moved = true
                             const dxPct = ((m.clientX - startClientX) / Math.max(1, rect.width)) * 100
                             const dyPct = ((m.clientY - startClientY) / Math.max(1, rect.height)) * 100
                             const sx = snapCenterPct(baseCx + startDx + dxPct)
@@ -3733,6 +4667,7 @@ export function WetInkStudio({
                             window.removeEventListener('pointermove', onMove)
                             window.removeEventListener('pointerup', onUp)
                             setSnapGuides({ x: false, y: false })
+                            if (moved) pushHistory(startSnap)
                           }
                           window.addEventListener('pointermove', onMove)
                           window.addEventListener('pointerup', onUp)
@@ -3748,6 +4683,11 @@ export function WetInkStudio({
                           item={im}
                           isCropping={!freehandOn && selectedId === im.id && croppingId === im.id}
                           isEditingText={editingTextId === im.id}
+                          isLive={liveTextIds.includes(im.id)}
+                          liveCanvasRef={(el) => {
+                            if (el) liveCanvasMapRef.current.set(im.id, el)
+                            else liveCanvasMapRef.current.delete(im.id)
+                          }}
                           disabled={freehandOn}
                           onClick={(e) => {
                             e.stopPropagation()
@@ -4316,11 +5256,7 @@ export function WetInkStudio({
                                 className="canva-float-btn is-danger"
                                 title="Delete"
                                 aria-label="Delete image"
-                                onClick={() => {
-                                  pushHistory()
-                                  setImages((prev) => prev.filter((x) => x.id !== imgItem.id))
-                                  setSelectedId(null)
-                                }}
+                                onClick={() => deleteOverlayById(imgItem.id)}
                               >
                                 <Trash2 size={13} />
                               </button>
@@ -4393,14 +5329,33 @@ export function WetInkStudio({
                   }}
                   onDelete={(id) => {
                     if (id === 'ink') return
-                    pushHistory()
-                    setImages((prev) => prev.filter((im) => im.id !== id))
-                    if (selectedId === id) setSelectedId(null)
+                    deleteOverlayById(id)
                   }}
                   onAddImage={() => overlayFileRef.current?.click()}
                 />
 
                 <SheetZoom zoom={zoom} onChange={setZoom} stopPropagation />
+
+                <div className="wet-mobile-undo" onClick={(e) => e.stopPropagation()}>
+                  <button
+                    type="button"
+                    className="wet-mobile-undo-btn"
+                    aria-label="Undo"
+                    disabled={!canUndo}
+                    onClick={handleUndo}
+                  >
+                    <Undo2 size={16} aria-hidden="true" />
+                  </button>
+                  <button
+                    type="button"
+                    className="wet-mobile-undo-btn"
+                    aria-label="Redo"
+                    disabled={!canRedo}
+                    onClick={handleRedo}
+                  >
+                    <Redo2 size={16} aria-hidden="true" />
+                  </button>
+                </div>
 
                 {ctxMenu && (() => {
                   const targetItem =
@@ -4536,9 +5491,7 @@ export function WetInkStudio({
                                 onClick={() => {
                                   const id = targetItem.id
                                   setCtxMenu(null)
-                                  pushHistory()
-                                  setImages((prev) => prev.filter((im) => im.id !== id))
-                                  if (selectedId === id) setSelectedId(null)
+                                  deleteOverlayById(id)
                                 }}
                               >
                                 <Trash2 size={14} aria-hidden="true" />
@@ -4568,6 +5521,7 @@ export function WetInkStudio({
                             className="sheet-ctx-item"
                             role="menuitem"
                             onClick={() => {
+                              pendingImgSpotRef.current = { xPct: ctxMenu.xPct, yPct: ctxMenu.yPct }
                               setCtxMenu(null)
                               overlayFileRef.current?.click()
                             }}
@@ -4575,6 +5529,21 @@ export function WetInkStudio({
                             <ImagePlus size={14} aria-hidden="true" />
                             <span>Add image here</span>
                           </button>
+                          {freehandCount > 0 && (
+                            <button
+                              type="button"
+                              className="sheet-ctx-item is-danger"
+                              role="menuitem"
+                              onClick={() => {
+                                setCtxMenu(null)
+                                pushHistory()
+                                controllerRef.current?.clearFreehandStrokes()
+                              }}
+                            >
+                              <Trash2 size={14} aria-hidden="true" />
+                              <span>Clear drawing</span>
+                            </button>
+                          )}
                           <div className="sheet-ctx-sep" role="separator" />
                           <button
                             type="button"

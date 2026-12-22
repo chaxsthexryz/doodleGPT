@@ -135,7 +135,7 @@ const newId = () => `write-${Date.now().toString(36)}-t${syncCounter++}`
  * Maps the letter text onto handwriting blocks, one per paragraph, in reading order.
  * A paragraph whose text is unchanged keeps its block (id, strokes, status); a changed paragraph
  * reuses the block at its position with fresh text; leftovers are removed. Doodles and freehand
- * blocks are kept as they are, after the handwriting (so they draw on top).
+ * blocks are kept as they are, on the side of the handwriting (behind or in front) they were on.
  */
 export function syncBlocksFromText(text: string, blocks: LetterBlock[], style: LetterStyle): SyncResult {
   const spans = paragraphSpans(text.slice(0, MAX_LETTER_CHARS))
@@ -155,6 +155,8 @@ export function syncBlocksFromText(text: string, blocks: LetterBlock[], style: L
   }
 
   const existing = blocks.filter((b): b is HandwritingBlock => b.kind === 'handwriting' && !b.floating)
+  // Hiding applies to the whole letter, so new paragraphs follow it.
+  const hidden = (existing.length > 0 && existing.every((b) => b.hidden)) || undefined
   const used = new Set<string>()
   const matched: Array<HandwritingBlock | null> = paras.map((p) => {
     const sig = wordsSignature(p.text)
@@ -206,6 +208,7 @@ export function syncBlocksFromText(text: string, blocks: LetterBlock[], style: L
       seed: textSeed(wordsSignature(p.text)),
       pageBreakBefore: hasBreak || undefined,
       pageBreakCount: p.pageBreakCount || undefined,
+      hidden,
       items: [],
       status: 'idle',
     }
@@ -214,7 +217,9 @@ export function syncBlocksFromText(text: string, blocks: LetterBlock[], style: L
   })
 
   const removed = existing.filter((b) => !used.has(b.id)).map((b) => b.id)
-  return { blocks: [...out, ...blocks.filter((b) => b.kind !== 'handwriting' || b.floating)], stale, removed }
+  const isOverlay = (b: LetterBlock) => b.kind !== 'handwriting' || Boolean(b.floating)
+  const firstFlowing = Math.max(0, blocks.findIndex((b) => !isOverlay(b)))
+  return { blocks: [...blocks.slice(0, firstFlowing), ...out, ...blocks.slice(firstFlowing).filter(isOverlay)], stale, removed }
 }
 
 /** Letter text from handwriting blocks: preserves exact blank lines and indentation. */

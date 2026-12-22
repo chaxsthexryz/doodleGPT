@@ -141,6 +141,7 @@ export interface DownloadDialogProps {
   onExportPdf: (opts?: DownloadOptions) => void | Promise<void>
   onExportSvg: (opts?: DownloadOptions) => void | Promise<void>
   onExportVideo: (opts?: DownloadOptions) => void | Promise<void>
+  onCancelExport?: () => void
   exporting: string | null
   videoProgress: number | null
   pageCount: number
@@ -168,6 +169,7 @@ export function DownloadDialog({
   onExportPdf,
   onExportSvg,
   onExportVideo,
+  onCancelExport,
   exporting,
   videoProgress,
   pageCount,
@@ -210,7 +212,16 @@ export function DownloadDialog({
   const buttonLabel = phase === 'saving' ? 'Downloading…' : phase === 'done' ? 'Downloaded' : `Download ${label}${scopeText}`
 
   return (
-    <DialogFrame open={open} onClose={onClose} title="Download your letter" className="dlg-download">
+    <DialogFrame
+      open={open}
+      onClose={() => {
+        if (busy) onCancelExport?.()
+        setPhase('idle')
+        onClose()
+      }}
+      title="Download your letter"
+      className="dlg-download"
+    >
       <div className="dlg-body">
         <div className="dlg-field" role="group" aria-label="Format">
           <span className="dlg-label" aria-hidden="true">
@@ -284,8 +295,16 @@ export function DownloadDialog({
       </div>
 
       <footer className="dlg-foot">
-        <span className="dlg-foot-note">Free, no watermark</span>
-        <Button tone="ghost" className="dlg-btn-outline" onClick={onClose}>
+        <span className="dlg-foot-note">No watermark</span>
+        <Button
+          tone="ghost"
+          className="dlg-btn-outline"
+          onClick={() => {
+            if (busy) onCancelExport?.()
+            setPhase('idle')
+            onClose()
+          }}
+        >
           Cancel
         </Button>
         {/* Motion inspired by Motion Brew download-button (MIT, (c) 2026 Md Eftakher) https://motion-brew.com/components/download-button */}

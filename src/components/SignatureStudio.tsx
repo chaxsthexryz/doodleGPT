@@ -1,9 +1,11 @@
 import { SpeedButton, speedMultiplier, DEFAULT_SPEED, type SpeedId } from './ui/SpeedButton'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { Check, Copy, Download, FileCode2, PenTool, RotateCw, Sparkles, Type, X } from 'lucide-react'
+import { Check, ChevronDown, Copy, Download, FileCode2, PenTool, RotateCw, Sparkles, Type, X } from 'lucide-react'
 import { WET_INK_HANDOFF_KEY, copyCanvasPngToClipboard, downloadBlob } from '../utils/wetInkExport'
 import { THUMB_PAGE, WetInkSignatureRenderer, renderHighResSignature, type WetSignatureBitmap } from '../utils/wetInkThumbRenderer'
-import { SIGNATURE_INK_IDS, WET_STANDARD_INKS, applyWetInkToSettings, applyWetNibToSettings } from '../utils/wetInkPresets'
+import { SIGNATURE_INK_IDS, WET_STANDARD_INKS, applyWetInkToSettings, applyWetNibToSettings, toWetText } from '../utils/wetInkPresets'
+import { clearDraft, loadDraft, useAutosave } from '../utils/autosave'
+import { readSignatureDraft, slugifySignatureName, type SignatureGalleryDraft } from '../utils/wetSheet'
 import { outlinePathsFromPerformance } from '../vendor/wet-ink/export/pen-svg.js'
 import { layOutHandwriting } from '../vendor/wet-ink/hand/handwriting.js'
 import { listWritableWords, shapeWords } from '../vendor/wet-ink/hand/learned-hands.js'
@@ -12,6 +14,7 @@ import { DEFAULT_PARAMETERS } from '../vendor/wet-ink/presets/default-parameters
 import { Button } from './ui/Button'
 import { ChipTrack } from './ui/Chip'
 import { ColorPickerBar } from './ui/ColorPickerBar'
+import { Popover } from './ui/Popover'
 import { Swatch } from './ui/Swatch'
 import { toast } from './ui/Toast'
 import { WetInkStudio } from './WetInkStudio'
@@ -141,6 +144,7 @@ export function SignatureStudio() {
   }
   const starterName = starterNameRef.current
   const [studioTab, setStudioTab] = useState<'type' | 'draw'>('type')
+  const [drawMounted, setDrawMounted] = useState(false)
   const [name, setName] = useState(starterName)
   const [debouncedName, setDebouncedName] = useState(starterName)
   const [inkColor, setInkColor] = useState('#17171c')
@@ -149,6 +153,10 @@ export function SignatureStudio() {
   const [exportRes, setExportRes] = useState<'hd' | '4k'>('hd')
   const [slantOffset, setSlantOffset] = useState(0)
   const [debouncedSlant, setDebouncedSlant] = useState(0)
+  const [customColorOpen, setCustomColorOpen] = useState(false)
+  const [mobileAdjustOpen, setMobileAdjustOpen] = useState(false)
+  const [draftReady, setDraftReady] = useState(false)
+  const editedRef = useRef(false)
   const [seeds, setSeeds] = useState<Record<string, number>>(initialSeeds)
   const [synthGen, setSynthGen] = useState(0)
   const [copiedId, setCopiedId] = useState<string | null>(null)
@@ -156,7 +164,6 @@ export function SignatureStudio() {
   const [wetAvailable, setWetAvailable] = useState(true)
   const [replayCounts, setReplayCounts] = useState<Record<string, number>>({})
 
-  const colorInputRef = useRef<HTMLInputElement>(null)
   const nameInputRef = useRef<HTMLInputElement>(null)
   const debounceRef = useRef<number | null>(null)
   const slantDebounceRef = useRef<number | null>(null)
@@ -282,6 +289,7 @@ export function SignatureStudio() {
   }, [ctxMenu])
 
   const scheduleNameUpdate = (val: string, immediate = false) => {
+    editedRef.current = true
     setName(val)
     if (debounceRef.current) window.clearTimeout(debounceRef.current)
     if (immediate) {
@@ -296,12 +304,70 @@ export function SignatureStudio() {
   }
 
   const handleSlantChange = (nextSlant: number) => {
+    editedRef.current = true
     setSlantOffset(nextSlant)
     if (slantDebounceRef.current) window.clearTimeout(slantDebounceRef.current)
     slantDebounceRef.current = window.setTimeout(() => {
       setDebouncedSlant(nextSlant)
     }, 90)
   }
+
+  const startFresh = useCallback(() => {
+    void clearDraft('signature')
+    editedRef.current = false
+    setName(starterName)
+    setDebouncedName(starterName)
+    setInkColor('#17171c')
+    setWeightId('bold')
+    setExportRes('hd')
+    setSpeedId(DEFAULT_SPEED)
+    setSlantOffset(0)
+    setDebouncedSlant(0)
+    enqueueHandsForText(starterName)
+  }, [enqueueHandsForText, starterName])
+
+  useEffect(() => {
+    let cancelled = false
+    const restore = async () => {
+      const restored = readSignatureDraft(await loadDraft('signature', 1))
+      if (cancelled || editedRef.current) return
+      if (restored) {
+        setName(restored.name)
+        setDebouncedName(restored.name)
+        setInkColor(restored.inkColor)
+        setWeightId(restored.weightId)
+        setExportRes(restored.exportRes)
+        setSpeedId(restored.speedId)
+        setSlantOffset(restored.slantOffset)
+        setDebouncedSlant(restored.slantOffset)
+        enqueueHandsForText(restored.name)
+        toast('Picked up where you left off', undefined, { label: 'Start fresh', onClick: startFresh })
+      }
+      if (!cancelled) setDraftReady(true)
+    }
+    void restore()
+    return () => {
+      cancelled = true
+    }
+  }, [enqueueHandsForText, startFresh])
+
+  useAutosave(
+    'signature',
+    1,
+    draftReady,
+    () =>
+      editedRef.current
+        ? ({
+            name,
+            inkColor,
+            weightId,
+            exportRes,
+            speedId,
+            slantOffset,
+          } satisfies SignatureGalleryDraft)
+        : null,
+    [name, inkColor, weightId, exportRes, speedId, slantOffset]
+  )
 
   useEffect(() => {
     if (typeof IntersectionObserver === 'undefined' || studioTab !== 'type') return
@@ -492,7 +558,8 @@ export function SignatureStudio() {
     const queue = [...visibleQueue, ...offscreenQueue]
     if (!queue.length) return
 
-    if (!wetRendererRef.current) {
+    if (!wetRendererRef.current || wetRendererRef.current.lost) {
+      wetRendererRef.current?.dispose()
       wetRendererRef.current = new WetInkSignatureRenderer()
     }
     const renderer = wetRendererRef.current
@@ -538,16 +605,9 @@ export function SignatureStudio() {
     }
   }, [cardGeoMap, inkColor, studioTab])
 
-  const slug = useMemo(
-    () =>
-      name
-        .toLowerCase()
-        .trim()
-        .slice(0, 28)
-        .replace(/[^a-z0-9]+/g, '-')
-        .replace(/^-|-$/g, '') || 'signature',
-    [name]
-  )
+  const slug = useMemo(() => slugifySignatureName(name), [name])
+  const wetInfo = useMemo(() => toWetText(name), [name])
+  const debouncedWetInfo = useMemo(() => toWetText(debouncedName), [debouncedName])
 
   const getExportCanvas = async (styleId: string): Promise<HTMLCanvasElement | null> => {
     const data = cardGeoMap[styleId]
@@ -595,6 +655,7 @@ export function SignatureStudio() {
   }
 
   const handlePolishInWetInk = (styleId: string) => {
+    if (!name.trim()) return
     const style = SIGNATURE_GALLERY_STYLES.find((s) => s.id === styleId) ?? SIGNATURE_GALLERY_STYLES[0]
     try {
       sessionStorage.setItem(
@@ -644,8 +705,8 @@ export function SignatureStudio() {
             Create a handwritten <span className="ed-hero-hand">signature</span> PNG
           </h1>
           <p className="ed-hero-lede">
-            Type your name to compare 10 calligraphic signature styles side by side, or draw freehand on the pad. Export
-            a clean transparent PNG for PDFs, email footers, and docs.
+            Type your name to compare 10 signature styles, or draw your own. Save a clean transparent PNG for PDFs, emails,
+            and docs.
           </p>
         </section>
 
@@ -656,7 +717,10 @@ export function SignatureStudio() {
               className="sig-mode-tabs"
               label="Signature creation method"
               value={studioTab}
-              onChange={setStudioTab}
+              onChange={(next) => {
+                if (next === 'draw') setDrawMounted(true)
+                setStudioTab(next)
+              }}
               options={[
                 {
                   value: 'type',
@@ -685,10 +749,13 @@ export function SignatureStudio() {
             </span>
           </div>
 
-          {studioTab === 'draw' ? (
-            <WetInkStudio preset="signature" embedded initialInkColor={inkColor} />
-          ) : (
-            <div className="sig-type-shell">
+          {drawMounted && (
+            <div style={{ display: studioTab === 'draw' ? 'contents' : 'none' }}>
+              <WetInkStudio preset="signature" embedded active={studioTab === 'draw'} initialInkColor={inkColor} />
+            </div>
+          )}
+
+          <div className="sig-type-shell" style={{ display: studioTab === 'type' ? undefined : 'none' }}>
               <div className="sig-controls-bar">
                 <div className="sig-name-row">
                   <label className="sig-name-wrap">
@@ -726,6 +793,26 @@ export function SignatureStudio() {
                   </Button>
                 </div>
 
+                {wetInfo.unsupported.length > 0 && (
+                  <div className="sig-pen-warn" role="status">
+                    <span>
+                      {!wetInfo.text.trim()
+                        ? "These letters aren't supported yet. Draw it instead."
+                        : `Can't write ${wetInfo.unsupported.slice(0, 6).join(' ')}${wetInfo.unsupported.length > 6 ? '…' : ''} yet, so it's left out.`}
+                    </span>
+                    <button
+                      type="button"
+                      className="sig-pen-warn-btn"
+                      onClick={() => {
+                        setDrawMounted(true)
+                        setStudioTab('draw')
+                      }}
+                    >
+                      {!wetInfo.text.trim() ? 'Open Draw pad' : 'Draw it instead'}
+                    </button>
+                  </div>
+                )}
+
                 <div className="sig-style-row">
                   <div className="sig-ctrl-group" role="group" aria-label="Ink color">
                     <span className="sig-ctrl-label">Color</span>
@@ -736,70 +823,109 @@ export function SignatureStudio() {
                           label={c.label}
                           color={c.color}
                           selected={inkColor.toLowerCase() === c.color.toLowerCase()}
-                          onClick={() => setInkColor(c.color)}
+                          onClick={() => {
+                            editedRef.current = true
+                            setInkColor(c.color)
+                          }}
                         />
                       ))}
-                      <Swatch custom label="Custom ink color" onClick={() => colorInputRef.current?.click()} />
-                      <input
-                        ref={colorInputRef}
-                        type="color"
-                        className="ri-color-input"
-                        tabIndex={-1}
-                        aria-hidden="true"
-                        value={inkColor}
-                        onChange={(e) => setInkColor(e.target.value)}
+                      <Popover
+                        label="Custom ink color"
+                        open={customColorOpen}
+                        onOpenChange={setCustomColorOpen}
+                        className="ed-popover ed-popover-slim"
+                        triggerClassName="sig-custom-swatch-trigger"
+                        trigger={
+                          <span className="ui-swatch ui-swatch-custom" aria-hidden="true" />
+                        }
+                        triggerProps={{
+                          'aria-label': 'Custom ink color',
+                          title: 'Custom ink color',
+                        }}
+                      >
+                        <div className="tool-pop-sec">
+                          <span className="wet-quality-label">Custom ink</span>
+                          <ColorPickerBar
+                            color={inkColor}
+                            onPickStart={() => setCustomColorOpen(false)}
+                            onChange={(hex) => {
+                              editedRef.current = true
+                              setInkColor(hex)
+                            }}
+                          />
+                        </div>
+                      </Popover>
+                    </div>
+                  </div>
+
+                  <button
+                    type="button"
+                    className="sig-adjust-btn"
+                    aria-expanded={mobileAdjustOpen}
+                    onClick={() => setMobileAdjustOpen((v) => !v)}
+                  >
+                    <span>Adjust</span>
+                    <ChevronDown size={14} aria-hidden="true" />
+                  </button>
+
+                  <div className="sig-adjust-group" data-open={mobileAdjustOpen ? 'true' : 'false'}>
+                    <div className="sig-ctrl-group" role="group" aria-label="Nib thickness">
+                      <span className="sig-ctrl-label">Weight</span>
+                      <ChipTrack
+                        variant="segment"
+                        className="sig-weight-pills"
+                        label="Nib thickness"
+                        value={weightId}
+                        onChange={(next) => {
+                          editedRef.current = true
+                          setWeightId(next)
+                        }}
+                        options={WEIGHT_OPTIONS.map((w) => ({ value: w.id, label: w.label }))}
                       />
                     </div>
-                    <ColorPickerBar color={inkColor} onChange={setInkColor} compact />
-                  </div>
 
-                  <div className="sig-ctrl-group" role="group" aria-label="Nib thickness">
-                    <span className="sig-ctrl-label">Weight</span>
-                    <ChipTrack
-                      variant="segment"
-                      className="sig-weight-pills"
-                      label="Nib thickness"
-                      value={weightId}
-                      onChange={setWeightId}
-                      options={WEIGHT_OPTIONS.map((w) => ({ value: w.id, label: w.label }))}
+                    <div className="sig-ctrl-group" role="group" aria-label="Export resolution">
+                      <span className="sig-ctrl-label">Export</span>
+                      <ChipTrack
+                        variant="segment"
+                        className="sig-weight-pills"
+                        label="Export resolution"
+                        value={exportRes}
+                        onChange={(next) => {
+                          editedRef.current = true
+                          setExportRes(next)
+                        }}
+                        options={[
+                          { value: 'hd', label: 'Full HD' },
+                          { value: '4k', label: '4K' },
+                        ]}
+                      />
+                    </div>
+
+                    <SpeedButton
+                      value={speedId}
+                      onChange={(next) => {
+                        editedRef.current = true
+                        setSpeedId(next)
+                      }}
                     />
-                  </div>
 
-                  <div className="sig-ctrl-group" role="group" aria-label="Export resolution">
-                    <span className="sig-ctrl-label">Export</span>
-                    <ChipTrack
-                      variant="segment"
-                      className="sig-weight-pills"
-                      label="Export resolution"
-                      value={exportRes}
-                      onChange={setExportRes}
-                      options={[
-                        { value: 'hd', label: 'Full HD' },
-                        { value: '4k', label: '4K' },
-                      ]}
-                    />
+                    <label className="sig-ctrl-group sig-slant-ctrl">
+                      <span className="sig-ctrl-label">
+                        Slant {slantOffset > 0 ? `+${slantOffset}°` : `${slantOffset}°`}
+                      </span>
+                      <input
+                        type="range"
+                        min={-8}
+                        max={12}
+                        step={1}
+                        value={slantOffset}
+                        aria-valuetext={`${slantOffset > 0 ? `+${slantOffset}` : slantOffset} degrees`}
+                        style={{ '--fill': slantFill } as React.CSSProperties}
+                        onChange={(e) => handleSlantChange(Number(e.target.value))}
+                      />
+                    </label>
                   </div>
-
-                  <div className="sig-ctrl-group" role="group" aria-label="Writing speed">
-                    <span className="sig-ctrl-label">Speed</span>
-                    <SpeedButton value={speedId} onChange={setSpeedId} />
-                  </div>
-
-                  <label className="sig-ctrl-group sig-slant-ctrl">
-                    <span className="sig-ctrl-label">
-                      Slant {slantOffset > 0 ? `+${slantOffset}°` : `${slantOffset}°`}
-                    </span>
-                    <input
-                      type="range"
-                      min={-8}
-                      max={12}
-                      step={1}
-                      value={slantOffset}
-                      aria-valuetext={`${slantOffset > 0 ? `+${slantOffset}` : slantOffset} degrees`}
-                      style={{ '--fill': slantFill } as React.CSSProperties}
-                      onChange={(e) => handleSlantChange(Number(e.target.value))}
-                    />
-                  </label>
                 </div>
               </div>
 
@@ -858,6 +984,7 @@ export function SignatureStudio() {
                             className="sig-icon-btn"
                             title="Polish in Wet Ink Studio"
                             aria-label={`Polish ${style.name} in Wet Ink`}
+                            disabled={!ready}
                             onClick={() => handlePolishInWetInk(style.id)}
                           >
                             <Sparkles size={13} />
@@ -885,6 +1012,12 @@ export function SignatureStudio() {
                             alt={`${debouncedName} in ${style.name} signature style`}
                             className="sig-card-img"
                             draggable={false}
+                            style={{
+                              transform: `translate(-50%, ${Math.min(
+                                26,
+                                Math.max(-8, (1 - wetEntry.bitmap.zeroRow / Math.max(1, wetEntry.bitmap.height)) * 100)
+                              ).toFixed(1)}%)`,
+                            }}
                           />
                         ) : fallbackSvg && fallbackSvg.paths.length > 0 ? (
                           <svg
@@ -901,7 +1034,11 @@ export function SignatureStudio() {
                             </g>
                           </svg>
                         ) : (
-                          <span className="sig-card-empty">Type your name above</span>
+                          <span className="sig-card-empty">
+                            {debouncedName.trim() && !debouncedWetInfo.text.trim()
+                              ? 'Not supported in typed styles'
+                              : 'Type your name above'}
+                          </span>
                         )}
                       </div>
 
@@ -1019,7 +1156,6 @@ export function SignatureStudio() {
                 </div>
               )}
             </div>
-          )}
         </section>
       </div>
     </div>

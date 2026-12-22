@@ -48,7 +48,8 @@ Tokens are defined in `src/styles/tokens.css`:
   - `/doodle-generator/` -> `src/pages/doodleMain.tsx` -> `src/components/DoodleStudio.tsx`
 
 ### Core Modules
-- `src/components/site/siteChrome.ts`: Single source of truth for header, footer, logo wordmark, and build-time injection (`injectSiteChrome`).
+- `src/components/site/siteChrome.ts`: Single source of truth for header (`focusout`-closing Tools dropdown), footer (`[data-cookie-settings]` link), logo wordmark, and build-time injection (`injectSiteChrome`).
+- `src/components/CookieBanner.tsx` & `src/components/PeekingBird.tsx`: Consent Mode v2 dialog (default switches reflect regional default) plus lazy-loaded `PeekingBird` (`requestIdleCallback`, or immediately on Feedback click) with `overflow-x: clip` in `src/styles/pages.css` so initial shared chunks stay small.
 - `src/components/ui/`: Shared primitives — `ColorPickerBar.tsx` (native `EyeDropper` + canvas pixel fallback + hex input/copy), `LayersPopover.tsx` (drag-to-reorder stack UI), `CroppedOverlayImage.tsx` (4-corner resize, 4-edge crop, double-click pan), `StudioPageRail.tsx`, `Button.tsx`, `Chip.tsx`, `Popover.tsx`, `Panel.tsx`, `Swatch.tsx`, `Toast.tsx`.
 - `src/utils/canvasOverlays.ts`: Crop geometry (`normalizeImageCrop`, `applyEdgeCropDelta`, `applyCropPanDelta`), layer stacking (`buildImageInkLayers`, `moveImageInkLayer`, `reorderImageInkLayers`), `extractAlphaCanvasWithBox` (WebGL2 alpha crop), `extractInkLayerWithBox` (SVG fallback), and `readImageFileAsDataUrl` (`maxEdge = 3840`).
 - `src/utils/wetInkThumbRenderer.ts`: Offscreen WebGL2 renderer (`WetInkSignatureRenderer` + lazy `renderHighResSignature` at `2400 px` or `3840 px`).
@@ -78,7 +79,10 @@ Tokens are defined in `src/styles/tokens.css`:
   - `Transparent` mode has no checkerboard pattern in the canvas stage.
 
 ### Studio-Specific Behavior
-- **Text to Handwriting (`App.tsx`, `LetterCanvas.tsx`)**: Defaults to `Casual` hand and `Untitled` doc title; precomputes `STARTER_DOODLE` (`buildStarterDoodlePoints()`) to avoid an initial `sketch.npz` download; main flowing letter (`__handwriting__`) is selectable, draggable (`letterOffset`, in undo/redo & exports), and double-click focuses editing.
+- **Text to Handwriting (`App.tsx`, `LetterCanvas.tsx`)**: Defaults to `Casual` hand and `Untitled` doc title; precomputes `STARTER_DOODLE` (`buildStarterDoodlePoints()`) to avoid an initial `sketch.npz` download (`penEngine.ensureDrawReady()` loads on Doodle intent); reads `sessionStorage` `tackii.doodle.handoff` for exact doodle sketch transfer; main flowing letter (`__handwriting__`) is selectable, draggable (`letterOffset`, in undo/redo & exports), and double-click focuses editing.
+- **Doodle Generator (`DoodleStudio.tsx`, `WetInkDoodleCanvas.tsx`)**: Generates 4 takes by default with `useAutosave('doodle', 1)`, `Loading model XX%` progress + error `Retry`, `Ctrl+wheel` zoom, `1600×1600` plain PNG, `2400×2400` WebGL2 `'cutout'`/`'everything'` Wet Ink PNG exports, mobile default `'text'` (Prompts) tab, and exact `"In Handwriting"` sketch handoff via `tackii.doodle.handoff`.
+- **Reserved tool heights (`src/styles/pages.css`)**: `--tool-body-h`, `--tool-h`, and `--sig-h` reserve editor/gallery heights (`1680px` / `1710px` at `<=1099px` / `3011px` at `<=767px` for `#signature-root`) so guides below editors avoid layout shift.
+- **Home & Guide card art (`index.html`, `public/art/*.webp`)**: Card corner artwork uses `.webp` assets rather than large `.png` files.
 - **Wet Ink & Signature Draw Pad (`WetInkStudio.tsx`)**:
   - Defaults: calligraphy defaults to Geometric Cursive + Bright Teal + Broad Stub; Speed is one `SpeedButton` (`src/components/ui/SpeedButton.tsx`) that steps `1× → 2× → 3× → 4× → 1×` per click (`speedMultiplier`: `0.5 / 1 / 2 / 4`), **`3×`** by default across Wet Ink, Signature, and Cursive. There is no Clear button.
   - WebGL2 context MUST use `{ alpha: true, premultipliedAlpha: true, preserveDrawingBuffer: true }`. Over `photo` or `transparent` backdrops, `drawFrame()` renders `'cutout'` directly so ink writes without flashing opaque paper.
@@ -104,5 +108,6 @@ Tokens are defined in `src/styles/tokens.css`:
 ## 6. Dev, Build & Verification Commands
 
 - Start local dev server: `npm run dev -- --port 5185 --strictPort`
+- Unit checks: `npx tsx src/utils/penText.check.ts`, `npx tsx src/engine/penEngine.check.ts`, `npx tsx src/utils/wetSheet.check.ts`, `npx tsx src/utils/cursiveText.check.ts`, `npx tsx src/utils/letterState.check.ts`, `npx tsx src/utils/shareLink.check.ts`
 - Production typecheck & bundle: `npm run build` (`tsc -b && vite build`)
 - Note: Automated preview on `127.0.0.1` blocks `https://models.tackii.com` via CORS when testing `dist/` because `dist/models` is stripped for R2; test live runtime features against `npm run dev` on `http://localhost:5185/`.

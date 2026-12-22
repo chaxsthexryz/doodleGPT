@@ -2,6 +2,10 @@
 // Upgrades:
 // 1. Per-model WebAssembly SIMD kernel instance so hot-swapping custom .npz files never leaks memory.
 // 2. writeLines() preserves explicit newlines while keeping cross-line writer consistency.
+// 3. writeLines() checks that every letter was written, rewrites words that failed, and builds long words from joined parts.
+
+import { toPenText } from '../utils/penText'
+import { GLYPH, glyphPoints } from './penGlyphs'
 
 const DIRECTIONS: ReadonlyArray<[number, number]> = [
   [1, 0],
@@ -17,6 +21,12 @@ const DOWN = 8
 const UP = 9
 const N_BASE = 10
 const EPS = 1.1920929e-7
+// The cross-attention head of hand.npz that follows the letter being drawn. Measured on this model: a retrained hand.npz needs a new pair.
+const ALIGN_LAYER = 4
+const ALIGN_HEAD = 1
+// Longer words lose their place or run out of the model's 256 steps, so they are written in parts.
+const PART_LETTERS = 9
+const RETRIES = 3
 const FORMAT = 2
 
 const TYPES = {
@@ -346,7 +356,7 @@ function rotate(x: Float32Array, cos: Float32Array, sin: Float32Array, H: number
   }
 }
 
-function attend(q: Float32Array, K: Float32Array, V: Float32Array, n: number, H: number): Float32Array {
+function attend(q: Float32Array, K: Float32Array, V: Float32Array, n: number, H: number, look?: number[] | null): Float32Array {
   const C = q.length
   const hd = C / H
   const out = new Float32Array(C)
@@ -363,6 +373,8 @@ function attend(q: Float32Array, K: Float32Array, V: Float32Array, n: number, H:
       if (p[j] > top) top = p[j]
     }
     for (let j = 0; j < n; j++) total += p[j] = Math.exp(p[j] - top)
+    // Row 0 is the writer's style, so letter i of the text sits in row i + 1.
+    if (look && h === ALIGN_HEAD) look.push(p.subarray(1).indexOf(Math.max(...p.subarray(1))))
     for (let j = 0; j < n; j++) {
       const w = p[j] / total
       for (let d = 0, at = j * C + o; d < hd; d++) out[o + d] += w * V[at + d]
@@ -419,8 +431,11 @@ export class Pen {
   n_head = 0
   bands = 0
   grid = 0.02
+  word_attn = false
+  max_word_tokens = 16
   q4_cols?: Record<string, number>
   encoder: ((text: string) => Float32Array) | null = null
+  tokenEncoder: ((text: string) => Float32Array[]) | null = null
 
   w: Record<string, QuantizedMatrix | NumericTypedArray> = {}
   writers: string[] = []
@@ -452,7 +467,17 @@ export class Pen {
     }
     Object.assign(
       this,
-      { pen_rotary: false, label_drop: 0, hint: 0, format: 1, vector: 0, encoder: null },
+      {
+        pen_rotary: false,
+        label_drop: 0,
+        hint: 0,
+        format: 1,
+        vector: 0,
+        word_attn: false,
+        max_word_tokens: 16,
+        encoder: null,
+        tokenEncoder: null,
+      },
       JSON.parse((z.meta.data as string[])[0])
     )
     if (this.format > FORMAT) {
@@ -475,7 +500,7 @@ export class Pen {
         continue
       }
       w[k] =
-        a.shape.length === 2
+        a.shape.length === 2 && Boolean(z[k + '.scale'])
           ? {
               q: a.data as Int8Array,
               s: z[k + '.scale'].data as Float32Array,
@@ -600,6 +625,20 @@ export class Pen {
       if (flags.some((x) => x)) {
         rows.push(rms(this.mv(w['hint_proj.weight'] as QuantizedMatrix, flags)))
       }
+      if (this.word_attn && text && this.tokenEncoder && w['tok_ctx_proj.weight'] && w['tok_ctx_pos.weight'] && w['tok_ctx_scale']) {
+        const wordToks = this.tokenEncoder(text).slice(0, this.max_word_tokens)
+        const projW = w['tok_ctx_proj.weight'] as QuantizedMatrix
+        const posW = w['tok_ctx_pos.weight'] as Float32Array
+        const scale = (w['tok_ctx_scale'] as Float32Array)[0]
+        for (let k = 0; k < wordToks.length; k++) {
+          const proj = this.mv(projW, wordToks[k])
+          const posOff = k * C
+          for (let d = 0; d < C; d++) proj[d] += posW[posOff + d]
+          const normed = rms(proj)
+          for (let d = 0; d < C; d++) normed[d] *= scale
+          rows.push(normed)
+        }
+      }
     } else {
       const ids = [...new TextEncoder().encode(text)]
         .map((b) => b + 1)
@@ -635,7 +674,8 @@ export class Pen {
     guidance: number | null = null,
     ink: number | null = null,
     strokes: number | null = null,
-    live: PenTune | null = null
+    live: PenTune | null = null,
+    look: number[] | null = null
   ): Generator<number> {
     const w = this.w
     const C = this.C
@@ -767,7 +807,8 @@ export class Pen {
               H
             )
             const toldCtx = cross[s][i]
-            add(x, this.mv(L['cross_attn.proj'] as QuantizedMatrix, attend(cq, toldCtx.K, toldCtx.V, toldCtx.n, H)))
+            const track = i === ALIGN_LAYER && t >= given - 1 ? look : null
+            add(x, this.mv(L['cross_attn.proj'] as QuantizedMatrix, attend(cq, toldCtx.K, toldCtx.V, toldCtx.n, H, track)))
             const h = this.mv(L['fc'] as QuantizedMatrix, rms(x))
             for (let d = 0; d < h.length; d++) h[d] = Math.max(h[d], 0) ** 2
             add(x, this.mv(L['fc_out'] as QuantizedMatrix, h))
@@ -828,22 +869,31 @@ export class Pen {
     }
   }
 
-  tokens(
-    text: string,
-    writer: string | Float32Array = '',
-    prefix: number[][] = [],
-    temperature = 0,
-    topK: number | null = null,
-    rng: () => number = Math.random
-  ): number[][] {
-    const out = [...this.raw(text, writer, prefix, temperature, topK, rng)]
-    const done = out[out.length - 1] === this.END
-    const words: number[][] = [[]]
-    for (const t of done ? out.slice(0, -1) : out) {
-      if (t === this.WORD) words.push([])
-      else words[words.length - 1].push(t)
-    }
-    return words.filter((u) => u.length).slice(0, done ? undefined : -1)
+  /** Writes `words` after the words before them, already drawn as `prefix`. Entry i is what was drawn for words[i]. */
+  private write(
+    before: string[],
+    words: string[],
+    writer: string | Float32Array,
+    prefix: number[][],
+    temperature: number,
+    rng: () => number
+  ): Drawn[] {
+    const look: number[] = []
+    const out = [...this.raw([...before, ...words].join(' '), writer, prefix, temperature, null, rng, null, null, null, null, look)]
+    let from = before.reduce((n, w) => n + w.length + 1, 0)
+    const drawn: Drawn[] = []
+    let start = 0
+    out.forEach((t, i) => {
+      if (t !== this.WORD && t !== this.END && i < out.length - 1) return
+      const word = words[drawn.length]
+      if (i > start && word) {
+        const at = look.slice(start, i + 1).map((k) => k - from)
+        drawn.push({ toks: out.slice(start, i).filter((u) => u < this.PAD), at, flaw: flaw(word, at, t === this.WORD || t === this.END) })
+        from += word.length + 1
+      }
+      start = i + 1
+    })
+    return drawn
   }
 
   decode(tokens: number[]): Float32Array {
@@ -905,6 +955,90 @@ export class Pen {
     yield this.decode(tokens)
   }
 
+  /** Rewrites a word until every letter is there; keeps the best of a few tries. */
+  private rewrite(
+    word: string,
+    first: Drawn | undefined,
+    before: string[],
+    prefix: number[][],
+    writer: string,
+    temperature: number,
+    seed: number
+  ): Drawn {
+    let best = first
+    for (let k = 0; k < RETRIES && best?.flaw !== 0; k++) {
+      // The last try drops the word before, in case that is what misled the pen.
+      const alone = k === RETRIES - 1
+      const retryTemp = k > 0 ? Math.max(temperature, 0.16) : temperature
+      const next = this.write(alone ? [] : before, [word], writer, alone ? [] : prefix, retryTemp, mulberry(seed + 7919 * (k + 1)))[0]
+      if (next && (!best || next.flaw < best.flaw)) best = next
+    }
+    return best ?? { toks: [], at: [], flaw: word.length }
+  }
+
+  private hands = new Map<string, { cap: number; slant: number }>()
+
+  /** Capital height and lean of a hand, read off a short sample, so fixed symbols match it. */
+  private hand(writer: string): { cap: number; slant: number } {
+    let h = this.hands.get(writer)
+    if (!h) {
+      const p = this.decode(this.rewrite('Hill', undefined, [], [], writer, 0.1, 1).toks)
+      let cap = 0
+      let dx = 0
+      let dy = 0
+      for (let i = 3; i < p.length; i += 3) {
+        cap = Math.max(cap, -p[i + 1])
+        const [ux, uy] = [p[i] - p[i - 3], p[i + 1] - p[i - 2]]
+        if (p[i - 1] === 1 && p[i + 2] === 1 && uy > 0 && uy > Math.abs(ux)) {
+          dx += ux
+          dy += uy
+        }
+      }
+      h = { cap: Math.min(0.5, Math.max(0.15, cap)), slant: dy ? -dx / dy : 0 }
+      this.hands.set(writer, h)
+    }
+    return h
+  }
+
+  /** Writes a long word, or one with fixed symbols in it, in parts that join up. */
+  private compose(word: string, writer: string, temperature: number, seed: number): Float32Array {
+    const out: number[] = []
+    const { cap, slant } = this.hand(writer)
+    let n = 0
+    for (const run of word.split(new RegExp(`(${GLYPH.source})`)).filter(Boolean)) {
+      let p: number[] = []
+      if (GLYPH.test(run)) p = glyphPoints(run, 0.92 * cap, slant, mulberry(seed + 101 * ++n))
+      else {
+        const cuts = partCuts(run)
+        const late: number[] = []
+        for (let i = 0; i + 1 < cuts.length; i++) {
+          // Two extra letters on each side, so letters at a cut keep their mid-word shape and joining stroke.
+          const from = Math.max(0, cuts[i] - 2)
+          const part = run.slice(from, cuts[i + 1] + 2)
+          const d = this.rewrite(part, undefined, [], [], writer, temperature, seed + 101 * ++n)
+          join(p, late, this.decode(d.toks), this.owners(d), cuts[i] - from, cuts[i + 1] < run.length ? cuts[i + 1] - from : Infinity)
+        }
+        if (late.length && p[p.length - 1] === 1) p.push(p[p.length - 3], p[p.length - 2], 0)
+        p.push(...late)
+      }
+      const shift = out.length ? right(out) + 0.18 * cap - left(p) : 0
+      for (let i = 0; i < p.length; i += 3) out.push(p[i] + shift, p[i + 1], p[i + 2])
+    }
+    return Float32Array.from(out)
+  }
+
+  /** Which letter each point of decode(d.toks) was drawn for. */
+  private owners(d: Drawn): number[] {
+    const out: number[] = []
+    let down = false
+    d.toks.forEach((t, i) => {
+      const n = t === DOWN ? 1 : t === UP ? Number(down) : down ? this.paths[t].length : 0
+      for (let k = 0; k < n; k++) out.push(d.at[i])
+      if (t === DOWN || t === UP) down = t === DOWN
+    })
+    return out
+  }
+
   async *writeLines(
     text: string,
     writer = '',
@@ -913,38 +1047,142 @@ export class Pen {
     nAtATime = 2
   ): AsyncGenerator<{ kind: 'word'; points: Float32Array } | { kind: 'newline' }> {
     const rng = mulberry(seed)
-    const lines = text.replace(/\r\n/g, '\n').split('\n')
-    const byteLen = (s: string) => new TextEncoder().encode(s).length
+    const lines = text.replace(/\r\n?|[\u2028\u2029]/g, '\n').split('\n')
+    const inParts = (w: string) => w.length > PART_LETTERS + 2 || GLYPH.test(w)
     let prior: string[] = []
     let priorTokens: number[][] = []
+    let count = 0
 
     for (let li = 0; li < lines.length; li++) {
       if (li > 0) yield { kind: 'newline' }
-      const words = lines[li].trim().split(/\s+/).filter(Boolean)
-      if (!words.length) continue
-      for (let i = 0; i < words.length; i += nAtATime) {
-        const chunk = words.slice(i, i + nAtATime)
-        if (byteLen([...prior, ...chunk].join(' ')) > this.max_text_length) {
+      // Cleaned word by word: a word with nothing writable in it still gets its (empty) place.
+      const words = lines[li]
+        .trim()
+        .split(/\s+/)
+        .filter(Boolean)
+        .map((w) => toPenText(w).text.replace(/\s+/g, ''))
+      for (let i = 0; i < words.length; ) {
+        const chunk: string[] = []
+        while (chunk.length < nAtATime && words[i + chunk.length] && !inParts(words[i + chunk.length])) chunk.push(words[i + chunk.length])
+        if (!chunk.length) {
+          const word = words[i++]
+          yield { kind: 'word', points: word ? this.compose(word, writer, temperature, seed + 31 * ++count) : new Float32Array(0) }
+          await tick()
+          continue
+        }
+        i += chunk.length
+        if ([...prior, ...chunk].join(' ').length > this.max_text_length) {
           prior = []
           priorTokens = []
         }
-        let tokens = this.tokens([...prior, ...chunk].join(' '), writer, priorTokens, temperature, null, rng)
-        for (const word of chunk.slice(tokens.length)) {
-          tokens.push(this.tokens(word, writer, [], temperature, null, rng)[0] || [])
-        }
-        tokens = tokens.slice(0, chunk.length)
-        for (const t of tokens) {
-          yield { kind: 'word', points: this.decode(t) }
+        const drawn = this.write(prior, chunk, writer, priorTokens, temperature, rng)
+        for (let k = 0; k < chunk.length; k++) {
+          const d = this.rewrite(chunk[k], drawn[k], prior, priorTokens, writer, temperature, seed + 31 * ++count)
+          yield { kind: 'word', points: this.decode(d.toks) }
+          prior = d.flaw ? [] : [chunk[k]]
+          priorTokens = d.flaw ? [] : [d.toks]
         }
         await tick()
-        if (tokens.every((t) => t.length)) {
-          prior = chunk.slice(-1)
-          priorTokens = tokens.slice(-1)
-        } else {
-          prior = []
-          priorTokens = []
-        }
       }
+    }
+  }
+}
+
+/** A written word: pen tokens and, for each (plus the one that ended it), the letter being drawn. */
+interface Drawn {
+  toks: number[]
+  at: number[]
+  flaw: number
+}
+
+/** 0 when every letter of `word` was drawn once. Counts letters skipped, left off the end, or written over and over. */
+export function flaw(word: string, at: number[], ended: boolean): number {
+  const n = word.length
+  const seen = new Array<number>(n).fill(0)
+  for (const k of at) if (k in seen) seen[k]++
+  const last = at[at.length - 1]
+  // A finished word ends with the pen looking past its last letter.
+  const short = last < n ? n - last : last > n + 1 || !ended ? n : 0
+  const skipped = seen.filter((c) => !c).length
+  const stuck = seen.filter((c, i) => c > 24 && /[a-z]/.test(word[i])).length
+  return short + skipped + stuck
+}
+
+/** Where to cut a long word: even parts, moved to a hyphen, slash or dot when one is close. */
+export function partCuts(word: string): number[] {
+  const parts = word.length > PART_LETTERS + 2 ? Math.ceil(word.length / PART_LETTERS) : 1
+  const cuts = [0]
+  for (let i = 1; i < parts; i++) {
+    const even = Math.round((i * word.length) / parts)
+    cuts.push([0, -1, 1, -2, 2].map((d) => even + d).find((c) => /[^A-Za-z0-9]/.test(word[c - 1])) ?? even)
+  }
+  return [...cuts, word.length]
+}
+
+function left(p: ArrayLike<number>): number {
+  let x = Infinity
+  for (let i = 0; i < p.length; i += 3) x = Math.min(x, p[i])
+  return x
+}
+
+function right(p: ArrayLike<number>): number {
+  let x = -Infinity
+  for (let i = 0; i < p.length; i += 3) x = Math.max(x, p[i])
+  return x
+}
+
+/** The point where the pen moves on to letter `c`. */
+export function cutPoint(owner: number[], c: number): number {
+  let wrong = owner.filter((k) => k < c).length
+  let best = wrong
+  let at = 0
+  owner.forEach((k, i) => {
+    wrong += k < c ? -1 : 1
+    if (wrong < best) {
+      best = wrong
+      at = i + 1
+    }
+  })
+  return at
+}
+
+/** Joins letters `from`..`to` of a freshly written part to the word so far. Its outer letters are only there for shape and spacing. */
+function join(word: number[], late: number[], p: Float32Array, owner: number[], from: number, to: number): void {
+  const a = from ? cutPoint(owner, from) : 0
+  const b = cutPoint(owner, to)
+  const inStroke = (i: number) => i > 0 && p[3 * i - 1] === 1 && p[3 * i + 2] === 1
+  const end = word.length - 3
+  let dx = 0
+  let dy = 0
+  if (word.length) {
+    if (word[end + 2] === 1 && inStroke(a)) {
+      // Both pens are in the middle of the same joining stroke: carry it on.
+      dx = word[end] - p[3 * a]
+      dy = word[end + 1] - p[3 * a + 1]
+    } else {
+      const partBody = p.subarray(3 * a, Math.min(p.length, 3 * b))
+      const prevRight = a > 0 ? right(p.subarray(0, 3 * a)) : (partBody.length ? left(partBody) : 0)
+      const bodyLeft = partBody.length ? left(partBody) : prevRight
+      dx = Math.max(right(word) - prevRight, right(word) + 0.012 - bodyLeft)
+      if (word[end + 2] === 1) word.push(word[end], word[end + 1], 0)
+    }
+  }
+  const put = (out: number[], i: number) => out.push(p[3 * i] + dx, p[3 * i + 1] + dy * Math.max(0, 1 - (i - a) / 16), p[3 * i + 2])
+  const strokes = spans(p)
+  // Dots and crosses for the outer letters belong to the neighbouring part; ours may come after the cut.
+  const mine = ([s, e]: [number, number]) => {
+    const mid = owner.slice(s, e).sort((x, y) => x - y)[(e - s) >> 1]
+    return (from === 0 || mid >= from) && mid < to
+  }
+  for (const [s, e] of strokes) {
+    if (e <= a) continue
+    if (s >= b) {
+      if (!mine([s, e])) continue
+      for (let i = s; i < e; i++) put(late, i)
+      late.push(late[late.length - 3], late[late.length - 2], 0)
+    } else if (s < a || e > b || mine([s, e])) {
+      for (let i = Math.max(s, a); i < Math.min(e, b); i++) put(word, i)
+      if (e <= b) word.push(word[word.length - 3], word[word.length - 2], 0)
     }
   }
 }
@@ -1195,8 +1433,12 @@ export class Words {
     return out
   }
 
-  encode(text: string): Float32Array {
+  encodeWithTokens(text: string, maxWordTokens = 16): { pooled: Float32Array; tokens: Float32Array[] } {
     const w = this.w
+    const headBias = w['head.bias'] as Float32Array
+    if (!text) {
+      return { pooled: new Float32Array(headBias.length), tokens: [] }
+    }
     const ids = this.tokens(text)
     const C = this.width
     const H = this.n_head
@@ -1238,11 +1480,20 @@ export class Words {
         return fc2.map((o, d) => o + y[d])
       })
     }
-    const out = this.linear(
-      'head',
-      norm(x[x.length - 1], w['final_layer_norm.weight'] as Float32Array, w['final_layer_norm.bias'] as Float32Array, this.eps)
-    )
+    const finalLnW = w['final_layer_norm.weight'] as Float32Array
+    const finalLnB = w['final_layer_norm.bias'] as Float32Array
+    const out = this.linear('head', norm(x[x.length - 1], finalLnW, finalLnB, this.eps))
     const length = Math.hypot(...out)
-    return out.map((u) => u / length)
+    const pooled = out.map((u) => u / length)
+    const contentLen = Math.min(maxWordTokens, Math.max(0, x.length - 2))
+    const tokens: Float32Array[] = []
+    for (let k = 0; k < contentLen; k++) {
+      tokens.push(norm(x[1 + k], finalLnW, finalLnB, this.eps))
+    }
+    return { pooled, tokens }
+  }
+
+  encode(text: string): Float32Array {
+    return this.encodeWithTokens(text).pooled
   }
 }

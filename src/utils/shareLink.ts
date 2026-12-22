@@ -20,7 +20,7 @@ const MAX_INFLATED = 5_000_000
 
 // Untrusted input: required fields must be present, and any field present must have the right type.
 const STR_FIELDS = ['tx', 'p', 'id', 'c', 'wr', 'r', 'sr', 'nb', 'pt']
-const NUM_FIELDS = ['x', 'y', 'w', 'h', 'sc', 'sw', 'tm', 'g', 'in', 'sd']
+const NUM_FIELDS = ['x', 'y', 'w', 'h', 'sc', 'sw', 'tm', 'g', 'in', 'sd', 'ro', 'bl', 'pc', 'sh']
 const REQUIRED: Record<string, string[]> = {
   h: ['x', 'y', 'w', 'tx'],
   c: ['x', 'y', 'w', 'h', 'id'],
@@ -36,6 +36,13 @@ function isValidItem(item: unknown): item is CompactBlock {
     STR_FIELDS.every((f) => o[f] == null || typeof o[f] === 'string') &&
     NUM_FIELDS.every((f) => o[f] == null || Number.isFinite(o[f]))
   )
+}
+
+/** Doodle strokes as whole numbers (x and y × 1000, then pen down), so the link shows the very same doodle. */
+const packPoints = (pts: Float32Array | null) => (pts?.length ? Array.from(pts, (v, i) => (i % 3 === 2 ? v : Math.round(v * 1000))) : undefined)
+function unpackPoints(v: unknown): Float32Array | null {
+  if (!Array.isArray(v) || !v.length || v.length % 3 || v.length > 60_000 || !v.every(Number.isFinite)) return null
+  return Float32Array.from(v, (n, i) => (i % 3 === 2 ? n : n / 1000))
 }
 
 type CompactBlock =
@@ -59,6 +66,11 @@ type CompactBlock =
       fl?: 1
       /** Paragraph starts a new page. */
       pb?: 1
+      /** Page breaks before it when more than one, and blank lines before it. */
+      pc?: number
+      bl?: number
+      /** Tilt in degrees. */
+      ro?: number
     }
   | {
       k: 'c'
@@ -87,6 +99,10 @@ type CompactBlock =
       sd: number
       pt?: PenType
       hd?: 1
+      ro?: number
+      /** Stroke detail hint, and the drawn strokes when there are any. */
+      sh?: number
+      pp?: number[]
     }
   | {
       k: 'f'
@@ -106,6 +122,10 @@ export interface SharedLetterPayload {
   b: CompactBlock[]
   /** 1 = paged letter: handwriting items are paragraphs in reading order. Absent on older links (free-placed blocks). */
   pg?: 1
+  /** How far the whole letter was moved, and the page count when blank pages were added. */
+  ox?: number
+  oy?: number
+  mp?: number
   /** Optional envelope: recipient, sender, seal color id. Untrusted on decode. */
   to?: string
   fr?: string
@@ -162,7 +182,9 @@ export function serializeLetterPayload(
   templateId: PaperTemplateId,
   showWaxSeal: boolean,
   showStamp: boolean,
-  blocks: LetterBlock[]
+  blocks: LetterBlock[],
+  letterOffset = { x: 0, y: 0 },
+  minPages = 1
 ): SharedLetterPayload {
   const compactBlocks: CompactBlock[] = blocks.flatMap((b): CompactBlock[] => {
     if (b.kind === 'image') return []
@@ -186,6 +208,9 @@ export function serializeLetterPayload(
           hd: b.hidden ? 1 : undefined,
           fl: b.floating ? 1 : undefined,
           pb: b.pageBreakBefore ? 1 : undefined,
+          pc: b.pageBreakCount && b.pageBreakCount > 1 ? b.pageBreakCount : undefined,
+          bl: b.blankLinesBefore,
+          ro: b.rotation || undefined,
         },
       ]
     }
@@ -215,13 +240,26 @@ export function serializeLetterPayload(
         c: b.inkColor,
         sw: b.strokeWidth,
         nb: b.nibStyle ?? 'fountain',
-        sd: b.seed,
+        sd: b.candidates[b.selectedCandidateIndex]?.seed ?? b.seed,
         pt: b.penType,
         hd: b.hidden ? 1 : undefined,
+        ro: b.rotation || undefined,
+        sh: b.strokeHint ?? undefined,
+        pp: packPoints(b.points),
       },
     ]
   })
-  return { v: 1, t: templateId, wx: showWaxSeal, st: showStamp, pg: 1, b: compactBlocks }
+  return {
+    v: 1,
+    t: templateId,
+    wx: showWaxSeal,
+    st: showStamp,
+    pg: 1,
+    ox: letterOffset.x || undefined,
+    oy: letterOffset.y || undefined,
+    mp: minPages > 1 ? minPages : undefined,
+    b: compactBlocks,
+  }
 }
 
 export async function encodeLetterToHash(payload: SharedLetterPayload): Promise<string> {
@@ -278,6 +316,9 @@ export function hydrateSharedBlocks(payload: SharedLetterPayload): LetterBlock[]
           hidden: item.hd === 1 || undefined,
           floating: item.fl === 1 || undefined,
           pageBreakBefore: item.pb === 1 || undefined,
+          pageBreakCount: item.pc ? Math.max(1, Math.min(50, Math.floor(item.pc))) : undefined,
+          blankLinesBefore: item.bl == null ? undefined : Math.max(0, Math.min(200, Math.floor(item.bl))),
+          rotation: item.ro,
           seed: item.sd ?? 1,
           items: [],
           status: 'idle',
@@ -310,6 +351,7 @@ export function hydrateSharedBlocks(payload: SharedLetterPayload): LetterBlock[]
         return block
       }
       if (item.k === 'd') {
+        const points = unpackPoints(item.pp)
         const block: DrawingBlock = {
           id: nextBlockId('draw'),
           kind: 'drawing',
@@ -326,11 +368,13 @@ export function hydrateSharedBlocks(payload: SharedLetterPayload): LetterBlock[]
           nibStyle: item.nb ?? 'fountain',
           penType: asPenType(item.pt),
           hidden: item.hd === 1 || undefined,
+          rotation: item.ro,
+          strokeHint: item.sh ?? null,
           seed: item.sd ?? 1,
-          points: null,
-          candidates: [],
+          points,
+          candidates: points ? [{ seed: item.sd ?? 1, points }] : [],
           selectedCandidateIndex: 0,
-          status: 'idle',
+          status: points ? 'done' : 'idle',
         }
         return block
       }

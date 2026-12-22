@@ -78,11 +78,13 @@ export function layOutHandwriting(text, settings, page, seed, learnedWords = nul
   const usableWidth = page.width - HANDWRITING_MARGIN_MM * 2;
   const usableHeight = page.height - HANDWRITING_MARGIN_MM * 2;
 
-  // Shrink long text until it fits on the sheet.
+  // Shrink long text, or a word too long for its line, until it fits on the sheet.
   let xHeight = settings.letterSize;
   let lines = breakIntoLines(text, usableWidth / xHeight, learnedWords);
+  const isTooBig = () =>
+    lines.length * xHeight * settings.lineSpacing > usableHeight || lines.some(({ width }) => width * xHeight > usableWidth);
 
-  while (lines.length * xHeight * settings.lineSpacing > usableHeight && xHeight > 1) {
+  while (isTooBig() && xHeight > 1) {
     xHeight *= 0.94;
     lines = breakIntoLines(text, usableWidth / xHeight, learnedWords);
   }

@@ -1,7 +1,7 @@
 import { nextBlockId } from '../data/templates'
 import type { DrawingBlock, FreehandBlock, HandwritingBlock, ImageBlock, LetterBlock, PaperTemplate } from '../types/letter'
 import { PAGE_BREAK, syncBlocksFromText, type LetterStyle } from './letterText'
-import { pageAt, pageTop, type Pagination } from './paginate'
+import { pageAt, pageTop, paginate, type Pagination } from './paginate'
 
 export interface PageSnapshot {
   paragraphs: Array<{ text: string; blankLinesBefore?: number }>
@@ -12,11 +12,14 @@ const clampPage = (k: number, count: number) => Math.max(0, Math.min(count - 1, 
 
 /** Captures every page's paragraphs and page-relative overlays (floating text notes, doodles, freehand strokes). */
 export function snapshotPages(blocks: LetterBlock[], pages: Pagination, template: PaperTemplate): PageSnapshot[] {
+  // Hidden writing has no place in `pages`: lay it out as if shown, so each paragraph stays on its own page.
+  if (blocks.some((b) => b.hidden && b.kind === 'handwriting' && !b.floating)) {
+    pages = paginate(blocks.map((b) => (b.kind === 'handwriting' ? { ...b, hidden: undefined } : b)), template, pages.pageCount)
+  }
   const count = Math.max(1, pages.pageCount)
   const snaps: PageSnapshot[] = Array.from({ length: count }, () => ({ paragraphs: [], overlays: [] }))
 
   for (const b of blocks) {
-    if (b.hidden) continue
     if (b.kind === 'handwriting' && !b.floating) {
       const box = pages.blocks[b.id]?.boxes[0]
       const k = clampPage(box ? pageAt(box.y, template) : 0, count)

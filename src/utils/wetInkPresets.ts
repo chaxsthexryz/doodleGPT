@@ -1,3 +1,6 @@
+import { findLetterform } from '../vendor/wet-ink/hand/letterforms.js'
+import { toPenText, type PenText } from './penText'
+
 export interface WetNibPreset {
   id: string
   label: string
@@ -434,4 +437,24 @@ export function mapLegacyPenPreset(presetName?: string | null): {
   }
 
   return { nibId, inkColor, specialInkId }
+}
+
+/**
+ * Text as the wet pen can write it: letters it has a shape for stay as typed (é, ñ), look-alikes are swapped, and
+ * characters it cannot write are listed so the editor can say so instead of dropping them quietly.
+ */
+export function toWetText(raw: string): PenText {
+  const unsupported = new Set<string>()
+  let text = ''
+  for (const ch of raw.replace(/\r\n?/g, '\n').normalize('NFC')) {
+    if (/\s/.test(ch) || findLetterform(ch)) {
+      text += ch
+      continue
+    }
+    const plain = toPenText(ch)
+    const writable = [...plain.text].every((c) => c === ' ' || findLetterform(c))
+    if (writable) text += plain.text
+    if (!writable || plain.unsupported.length) unsupported.add(ch)
+  }
+  return { text, unsupported: [...unsupported] }
 }

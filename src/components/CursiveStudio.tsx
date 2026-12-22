@@ -1,6 +1,7 @@
 import { SpeedButton, speedMultiplier, DEFAULT_SPEED, type SpeedId } from './ui/SpeedButton'
 import { StageBar, useStage } from './ui/StageBar'
 import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react'
+import { createPortal } from 'react-dom'
 import {
   AlignCenter,
   AlignLeft,
@@ -56,11 +57,14 @@ import {
 } from '../utils/canvasOverlays'
 import { LayersPopover } from './ui/LayersPopover'
 import { INK_PRESETS } from '../data/templates'
-import { WRITER_PREVIEWS } from '../data/writerPreviews'
+import { WRITER_PREVIEWS, type WriterPreview } from '../data/writerPreviews'
 import { penEngine } from '../engine/engineClient'
 import type { PenType, WordItem } from '../types/letter'
 import { PEN_FILTER_IDS, penGroupAttrs, penLook, slicePenStrokes } from '../utils/penTypes'
-import { LINE_HEIGHT_UNITS, layoutHandwritingBlock, leadingIndentSpaces, type StrokePolyline } from '../utils/strokeLayout'
+import { LINE_HEIGHT_UNITS, layoutHandwritingBlock, leadingIndentSpaces, type LayoutResult, type StrokePolyline } from '../utils/strokeLayout'
+import { clearDraft, loadDraft, useAutosave } from '../utils/autosave'
+import { toPenText } from '../utils/penText'
+import { CursiveCopyBox, CursiveCopyStrip } from './CursiveCopyBox'
 import { PEN_OPTIONS, inkName } from './EditorPanels'
 import { Button } from './ui/Button'
 import { ChipTrack } from './ui/Chip'
@@ -104,6 +108,141 @@ const PAD_Y = 48
 const INNER_W = SVG_W - PAD_X * 2
 const MIN_STAGE_H = 340
 
+// Letter size: null on a page means "fit the paper", so a name fills the sheet and long text stays readable.
+const BASE_SIZE = 72
+const MIN_SIZE = 32
+const MAX_SIZE = 320
+const FIT_WIDTH = SVG_W * 0.65
+const TEXT_BOX_SIZE = 96
+
+const DRAFT_KEY = 'cursive'
+const DRAFT_VERSION = 1
+const MAIN_JOB = 'cursive-studio-main'
+
+interface BgPhoto {
+  src: string
+  name: string
+  width: number
+  height: number
+}
+
+/** Everything one page holds. Undo steps, the page list and the saved draft all store this. */
+interface PageContent {
+  text: string
+  writer: string
+  seed: number
+  temperature: number
+  fontSize: number | null
+  strokeWidth: number
+  penType: PenType
+  inkColor: string
+  align: 'left' | 'center'
+  /** The written words. Empty while the pen is still working: the same text, hand and seed always write the same ink. */
+  items: WordItem[]
+  inkTransform: InkTransform
+  inkHidden: boolean
+  bgMode: BgMode
+  bgPhoto: BgPhoto | null
+  images: CanvasImageItem[]
+}
+
+interface CursiveCanvasSnapshot extends PageContent {
+  selectedId: 'ink' | string | null
+}
+
+interface CursiveStudioPage extends PageContent {
+  id: string
+  thumbUrl: string | null
+}
+
+const newSeed = () => Math.floor(Math.random() * 10000)
+const newId = (prefix: string) => `${prefix}-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`
+
+const firstPage = (): PageContent => ({
+  text: DEFAULT_CURSIVE_TEXT,
+  writer: 'sam',
+  seed: newSeed(),
+  temperature: 0.2,
+  fontSize: null,
+  strokeWidth: 1.7,
+  penType: 'fountain',
+  inkColor: INK_PRESETS[0].color,
+  align: 'center',
+  items: [],
+  inkTransform: DEFAULT_INK_TRANSFORM,
+  inkHidden: false,
+  bgMode: 'cream',
+  bgPhoto: null,
+  images: [],
+})
+
+/** Loaded by the "Use this style" links further down the page (`#preset-invite` and so on). */
+const PRESETS: Record<string, Partial<PageContent> & { text: string }> = {
+  invite: { text: 'Save the Date\nJune 14, Napa Valley', writer: 'sam', inkColor: '#22358C', penType: 'fountain', bgMode: 'cream' },
+  quote: { text: 'Always yours,\nWith warmth and joy.', writer: '1xbo4', inkColor: '#1D1D20', penType: 'fountain', bgMode: 'parchment' },
+  tattoo: { text: 'Breathe deeply', writer: 's864n', inkColor: '#1D1D20', penType: 'fountain', bgMode: 'checker' },
+  cricut: { text: 'With all my love', writer: '1xbo4', inkColor: '#2B5FD9', penType: 'gel', bgMode: 'white' },
+}
+const presetFromHash = () => PRESETS[location.hash.replace('#preset-', '')]
+/** Ours, not theirs: safe to replace without asking. */
+const isSampleText = (text: string) =>
+  !text.trim() || text === DEFAULT_CURSIVE_TEXT || Object.values(PRESETS).some((p) => p.text === text)
+
+/** A draft is only trusted when every field still has the shape the editor expects. */
+function readDraft(raw: unknown): { pages: PageContent[]; active: number; title: string } | null {
+  try {
+    const d = raw as { pages: PageContent[]; active: number; title: string }
+    const blank = firstPage()
+    const isNum = Number.isFinite
+    const ok =
+      typeof d.title === 'string' &&
+      Number.isInteger(d.active) &&
+      d.active in d.pages &&
+      d.pages.every(
+        (p) =>
+          (Object.keys(blank) as Array<keyof PageContent>).every(
+            (k) => (p[k] === null && blank[k] === null) || k === 'fontSize' || k === 'bgPhoto' || typeof p[k] === typeof blank[k]
+          ) &&
+          (p.fontSize === null || isNum(p.fontSize)) &&
+          (p.bgMode === 'photo' ? typeof p.bgPhoto?.src === 'string' : CURSIVE_BACKGROUNDS.some((b) => b.id === p.bgMode)) &&
+          CURSIVE_HANDS.some((h) => h.id === p.writer) &&
+          CURSIVE_PEN_OPTIONS.some((o) => o.value === p.penType) &&
+          Object.values(p.inkTransform).length === 5 &&
+          Object.values(p.inkTransform).every(isNum) &&
+          p.items.every((it) => it.kind === 'newline' || (it.kind === 'word' && it.points instanceof Float32Array)) &&
+          p.images.every(
+            (im) =>
+              typeof im.id === 'string' &&
+              typeof im.src === 'string' &&
+              [im.xPct, im.yPct, im.widthPct, im.rotation, im.opacity, im.naturalWidth, im.naturalHeight].every(isNum) &&
+              (im.kind !== 'text' || typeof im.textData?.text === 'string')
+          )
+      )
+    // Nothing of the visitor's own in it: start normally, without a notice.
+    const worthIt = ok && (d.pages.length > 1 || d.pages.some((p) => !isSampleText(p.text) || p.images.length || p.bgPhoto))
+    return worthIt ? d : null
+  } catch {
+    return null
+  }
+}
+
+/** One finished piece of writing (style cards, PDF pages), separate from the ink on the page. */
+function writeOnce(blockId: string, text: string, writer: string, temperature: number, seed: number): Promise<WordItem[]> {
+  return new Promise((resolve, reject) => {
+    const items: WordItem[] = []
+    penEngine.enqueueWrite({
+      blockId,
+      text,
+      writer,
+      temperature,
+      seed,
+      onItem: (item) => items.push(item),
+      onDone: () => resolve(items),
+      onError: (msg) => reject(new Error(msg)),
+    })
+  })
+}
+
 function downloadBlob(blob: Blob, filename: string) {
   const url = URL.createObjectURL(blob)
   const a = document.createElement('a')
@@ -139,6 +278,37 @@ function strokeBounds(strokes: StrokePolyline[], pad: number, minW = 40, minH = 
   const h = Math.max(minH, maxY - minY + pad * 2)
   return { x, y, w, h }
 }
+
+/** Leftmost and rightmost ink of every written line. */
+function lineExtents(layout: LayoutResult): Array<[number, number]> {
+  const out: Array<[number, number]> = []
+  layout.strokes.forEach((poly, i) => {
+    const e = (out[layout.lines?.[i] ?? 0] ??= [Infinity, -Infinity])
+    for (const [x] of poly) {
+      if (x < e[0]) e[0] = x
+      if (x > e[1]) e[1] = x
+    }
+  })
+  return out
+}
+
+/** Few and short lines are sized to the paper; anything longer keeps the base size and wraps. */
+const isShortText = (text: string) => {
+  const lines = text.split('\n')
+  return lines.length <= 5 && lines.every((l) => l.length <= 60)
+}
+
+function fitFontSize(text: string, items: WordItem[]): number {
+  if (!isShortText(text)) return BASE_SIZE
+  const natural = layoutHandwritingBlock(items, 1e6, 100, text.split('\n').map(leadingIndentSpaces))
+  if (!natural.strokes.length) return BASE_SIZE
+  const widest = Math.max(...lineExtents(natural).map(([lo, hi]) => hi - lo)) / 100
+  const byHeight = ((MIN_STAGE_H - PAD_Y * 2) / natural.height) * 100
+  return Math.round(Math.max(BASE_SIZE, Math.min(MAX_SIZE, byHeight, FIT_WIDTH / Math.max(0.1, widest))))
+}
+
+/** Bigger letters get a wider nib, so fitted writing looks closer up and not thinner. */
+const nibAt = (strokeWidth: number, fontSize: number) => strokeWidth * Math.max(1, fontSize / BASE_SIZE)
 
 function renderPaperBackdropXml(bg: BgMode, w: number, h: number, ruleYs: number[]): string {
   if (bg === 'cream') {
@@ -193,30 +363,29 @@ function buildCursiveSvg(
     ? ` transform="translate(${(pivotX + dxSvg).toFixed(2)} ${(pivotY + dySvg).toFixed(2)}) rotate(${t.rotation.toFixed(2)}) scale(${t.scale.toFixed(4)}) translate(${(-pivotX).toFixed(2)} ${(-pivotY).toFixed(2)})"`
     : ''
 
-  let box = options.crop ? rawBox : { x: 0, y: 0, w: svgWidth, h: svgHeight }
-  if (options.crop && hasTransform) {
-    const rad = (t.rotation * Math.PI) / 180
-    const cos = Math.cos(rad)
-    const sin = Math.sin(rad)
-    const corners = [
-      [rawBox.x, rawBox.y],
-      [rawBox.x + rawBox.w, rawBox.y],
-      [rawBox.x, rawBox.y + rawBox.h],
-      [rawBox.x + rawBox.w, rawBox.y + rawBox.h],
-    ].map(([px, py]) => {
-      const sx = (px - pivotX) * t.scale
-      const sy = (py - pivotY) * t.scale
-      return [pivotX + dxSvg + sx * cos - sy * sin, pivotY + dySvg + sx * sin + sy * cos]
+  const overlays = (options.images ?? []).filter((i) => !i.hidden)
+  let box = { x: 0, y: 0, w: svgWidth, h: svgHeight }
+  if (options.crop) {
+    // Tightest box around everything visible: the ink and any text boxes or images.
+    const around = (cx: number, cy: number, w: number, h: number, deg: number) => {
+      const rad = (deg * Math.PI) / 180
+      const hw = (Math.abs(w * Math.cos(rad)) + Math.abs(h * Math.sin(rad))) / 2
+      const hh = (Math.abs(w * Math.sin(rad)) + Math.abs(h * Math.cos(rad))) / 2
+      return [cx - hw, cy - hh, cx + hw, cy + hh]
+    }
+    const boxes = overlays.map((im) => {
+      const w = (im.widthPct / 100) * svgWidth
+      const aspect = getCroppedAspect(im.naturalWidth, im.naturalHeight, im.kind === 'text' ? undefined : im.crop)
+      return around((im.xPct / 100) * svgWidth, (im.yPct / 100) * svgHeight, w, w / aspect, im.rotation)
     })
-    const xs = corners.map((c) => c[0])
-    const ys = corners.map((c) => c[1])
-    const minX = Math.min(...xs)
-    const minY = Math.min(...ys)
-    box = {
-      x: minX,
-      y: minY,
-      w: Math.max(40, Math.max(...xs) - minX),
-      h: Math.max(32, Math.max(...ys) - minY),
+    if (!options.hideInk) boxes.push(around(pivotX + dxSvg, pivotY + dySvg, rawBox.w * t.scale, rawBox.h * t.scale, t.rotation))
+    if (boxes.length) {
+      let [x0, y0, x1, y1] = [0, 1, 2, 3].map((k) => (k < 2 ? Math.min : Math.max)(...boxes.map((b) => b[k])))
+      if (overlays.length) {
+        // An image hanging off the paper is cut at its edge, as on screen.
+        ;[x0, y0, x1, y1] = [Math.max(0, x0), Math.max(0, y0), Math.min(svgWidth, x1), Math.min(svgHeight, y1)]
+      }
+      box = { x: x0, y: y0, w: Math.max(1, x1 - x0), h: Math.max(1, y1 - y0) }
     }
   }
 
@@ -247,8 +416,8 @@ function buildCursiveSvg(
     )
     return `  <g transform="translate(${cx.toFixed(2)} ${cy.toFixed(2)}) rotate(${im.rotation.toFixed(2)})" opacity="${im.opacity.toFixed(2)}" clip-path="url(#${clipId})"><image href="${escapeXml(im.src)}" x="${imgX.toFixed(2)}" y="${imgY.toFixed(2)}" width="${fullW.toFixed(2)}" height="${fullH.toFixed(2)}" preserveAspectRatio="none" /></g>`
   }
-  const behindXml = !options.crop && options.images ? options.images.filter((i) => !i.hidden && i.zOrder === 'behind').map(renderOverlayXml).join('\n') : ''
-  const frontXml = !options.crop && options.images ? options.images.filter((i) => !i.hidden && i.zOrder === 'front').map(renderOverlayXml).join('\n') : ''
+  const behindXml = overlays.filter((i) => i.zOrder === 'behind').map(renderOverlayXml).join('\n')
+  const frontXml = overlays.filter((i) => i.zOrder === 'front').map(renderOverlayXml).join('\n')
   const pencilDef =
     effectivePen === 'pencil'
       ? `<filter id="${PEN_FILTER_IDS.pencil}" x="-10%" y="-10%" width="120%" height="120%"><feTurbulence type="fractalNoise" baseFrequency="2.2" numOctaves="1" seed="7" result="grain" /><feColorMatrix in="grain" type="matrix" values="0 0 0 0 0  0 0 0 0 0  0 0 0 0 0  2.4 0 0 0 -0.3" result="tooth" /><feComposite in="SourceGraphic" in2="tooth" operator="in" /></filter>`
@@ -282,7 +451,13 @@ function buildCursiveSvg(
   return { svg, width: box.w, height: box.h }
 }
 
-async function svgToPngBlob(svgText: string, viewW: number, viewH: number, targetLongEdge = 2000): Promise<Blob> {
+async function svgToPngBlob(
+  svgText: string,
+  viewW: number,
+  viewH: number,
+  targetLongEdge = 2000,
+  type = 'image/png'
+): Promise<Blob> {
   const blob = new Blob([svgText], { type: 'image/svg+xml;charset=utf-8' })
   const url = URL.createObjectURL(blob)
   try {
@@ -299,13 +474,12 @@ async function svgToPngBlob(svgText: string, viewW: number, viewH: number, targe
     const ctx = out.getContext('2d')!
     ctx.drawImage(img, 0, 0, out.width, out.height)
     return await new Promise<Blob>((resolve, reject) =>
-      out.toBlob((b) => (b ? resolve(b) : reject(new Error('PNG encode failed'))), 'image/png')
+      out.toBlob((b) => (b ? resolve(b) : reject(new Error('PNG encode failed'))), type, 0.92)
     )
   } finally {
     URL.revokeObjectURL(url)
   }
 }
-
 
 function computeStrokeBounds(strokes: StrokePolyline[], pad = 14) {
   let minX = Infinity
@@ -329,8 +503,8 @@ function computeStrokeBounds(strokes: StrokePolyline[], pad = 14) {
   }
 }
 
-async function svgToPngDataUrl(svg: string, viewW: number, viewH: number, targetLongEdge = 720): Promise<string> {
-  const blob = await svgToPngBlob(svg, viewW, viewH, targetLongEdge)
+async function svgToPngDataUrl(svg: string, viewW: number, viewH: number, targetLongEdge = 720, type?: string): Promise<string> {
+  const blob = await svgToPngBlob(svg, viewW, viewH, targetLongEdge, type)
   return await new Promise<string>((resolve, reject) => {
     const reader = new FileReader()
     reader.onload = () => resolve(String(reader.result || ''))
@@ -339,123 +513,148 @@ async function svgToPngDataUrl(svg: string, viewW: number, viewH: number, target
   })
 }
 
-function computeCursiveStageGeometry(
-  rawLayout: ReturnType<typeof layoutHandwritingBlock>,
-  align: 'left' | 'center',
-  fontSize: number,
-  text: string,
-  photoAspect?: number | null
-) {
+/** Where every stroke of a page lands on its paper. The screen, the page list and all downloads use this one layout. */
+function pageGeometry(p: Pick<PageContent, 'items' | 'text' | 'fontSize' | 'align' | 'bgMode' | 'bgPhoto'>) {
+  const fontSize = p.fontSize ?? fitFontSize(p.text, p.items)
+  const layout = layoutHandwritingBlock(p.items, INNER_W, fontSize, p.text.split('\n').map(leadingIndentSpaces))
+  const photoAspect = p.bgMode === 'photo' && p.bgPhoto ? p.bgPhoto.width / Math.max(1, p.bgPhoto.height) : null
   const photoH = photoAspect
     ? Math.max(240, Math.min(1100, Math.round(SVG_W / Math.max(0.45, Math.min(2.4, photoAspect)))))
     : MIN_STAGE_H
-  const svgHeight = Math.max(photoH, Math.ceil(rawLayout.height + PAD_Y * 2))
-  const offsetY = Math.max(PAD_Y, (svgHeight - rawLayout.height) / 2)
-  const strokes = rawLayout.strokes
-  const lines = rawLayout.lines ?? []
-
-  const lineMinX = new Map<number, number>()
-  const lineMaxX = new Map<number, number>()
-  strokes.forEach((poly, i) => {
-    const ln = lines[i] ?? 0
-    let lo = lineMinX.get(ln) ?? Infinity
-    let hi = lineMaxX.get(ln) ?? -Infinity
-    for (const [x] of poly) {
-      if (x < lo) lo = x
-      if (x > hi) hi = x
-    }
-    lineMinX.set(ln, lo)
-    lineMaxX.set(ln, hi)
-  })
-
-  const alignedStrokes: StrokePolyline[] = strokes.map((poly, i) => {
-    const ln = lines[i] ?? 0
-    let shiftX = PAD_X
-    if (align === 'center') {
-      const lo = lineMinX.get(ln) ?? 0
-      const hi = lineMaxX.get(ln) ?? INNER_W
-      shiftX = PAD_X + (INNER_W - (hi - lo)) / 2 - lo
-    }
+  const svgHeight = Math.max(photoH, Math.ceil(layout.height + PAD_Y * 2))
+  const offsetY = Math.max(PAD_Y, (svgHeight - layout.height) / 2)
+  const extents = lineExtents(layout)
+  const alignedStrokes: StrokePolyline[] = layout.strokes.map((poly, i) => {
+    const [lo, hi] = extents[layout.lines?.[i] ?? 0]
+    const shiftX = p.align === 'center' ? PAD_X + (INNER_W - (hi - lo)) / 2 - lo : PAD_X
     return poly.map(([x, y]) => [x + shiftX, y + offsetY])
   })
 
-  const ruleCount = Math.max(3, rawLayout.lineCount || text.split('\n').length || 1)
-  const stepPx = LINE_HEIGHT_UNITS * fontSize
+  // Rules sit under every written line and carry on to both ends of the sheet; big letters span several.
+  const lineStep = LINE_HEIGHT_UNITS * fontSize
+  const step = lineStep / Math.max(1, Math.round(lineStep / 46))
+  const firstRule = offsetY + 0.36 * fontSize + 5
   const ruleYs: number[] = []
-  for (let k = 0; k < ruleCount; k++) {
-    ruleYs.push(offsetY + (0.36 + k * LINE_HEIGHT_UNITS) * fontSize + 5)
-  }
+  for (let y = firstRule - Math.floor((firstRule - 26) / step) * step; y <= svgHeight - 18; y += step) ruleYs.push(y)
 
-  return { svgHeight, alignedStrokes, ruleYs, stepPx, offsetY }
+  return { svgHeight, alignedStrokes, ruleYs, fontSize, totalPoints: layout.totalPoints }
 }
 
-function buildThumbDataUrl(
-  alignedStrokes: StrokePolyline[],
-  svgHeight: number,
-  inkColor: string,
-  penType: PenType,
-  strokeWidth: number,
-  paperBg: BgMode,
-  bgPhotoSrc: string | null,
-  ruleYs: number[],
-  inkTransform: InkTransform,
-  images: CanvasImageItem[],
-  inkHidden: boolean
-): string | null {
-  if (!alignedStrokes.length && !images.some((i) => !i.hidden)) return null
-  const { svg } = buildCursiveSvg(alignedStrokes, SVG_W, svgHeight, inkColor, penType, strokeWidth, {
-    paperBg: paperBg === 'checker' ? 'white' : paperBg,
-    bgPhotoSrc,
-    ruleYs,
-    inkTransform,
-    images,
-    hideInk: inkHidden,
+/** A page as SVG: on its paper, or cut out around everything visible on it. */
+function pageSvg(p: PageContent, opts: { paper?: boolean; singleLine?: boolean } = {}) {
+  const g = pageGeometry(p)
+  return buildCursiveSvg(g.alignedStrokes, SVG_W, g.svgHeight, p.inkColor, p.penType, nibAt(p.strokeWidth, g.fontSize), {
+    ...(opts.paper
+      ? { paperBg: p.bgMode === 'checker' ? 'white' : p.bgMode, bgPhotoSrc: p.bgPhoto?.src, ruleYs: g.ruleYs }
+      : { crop: true }),
+    singleLine: opts.singleLine,
+    inkTransform: p.inkTransform,
+    // Text boxes and images are pictures: a plotter pen can't draw them.
+    images: opts.singleLine ? [] : p.images,
+    hideInk: p.inkHidden,
   })
-  return `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`
 }
 
-interface CursiveCanvasSnapshot {
-  images: CanvasImageItem[]
-  inkTransform: InkTransform
-  inkHidden: boolean
-  selectedId: 'ink' | string | null
+/** A page still waiting for its ink gets it now, so a download never misses words. */
+async function withInk(p: PageContent): Promise<PageContent> {
+  if (p.items.length || !p.text.trim()) return p
+  return { ...p, items: await writeOnce('cursive-export', p.text, p.writer, p.temperature, p.seed) }
 }
 
-interface CursiveStudioPage {
-  id: string
-  text: string
-  writer: string
-  seed: number
-  temperature: number
-  fontSize: number
-  align: 'left' | 'center'
-  items: WordItem[]
-  inkTransform: InkTransform
-  inkHidden: boolean
-  bgMode: BgMode
-  bgPhoto: { src: string; name: string; width: number; height: number } | null
-  images: CanvasImageItem[]
-  thumbUrl: string | null
+function pageThumb(p: PageContent): string | null {
+  if (!p.items.length && !p.images.some((i) => !i.hidden)) return null
+  return `data:image/svg+xml;charset=utf-8,${encodeURIComponent(pageSvg(p, { paper: true }).svg)}`
 }
+
+const sameItem = (a: WordItem | undefined, b: WordItem) =>
+  a?.kind === b.kind &&
+  (a.kind === 'newline' ||
+    (b.kind === 'word' && a.points.length === b.points.length && a.points.every((v, i) => v === b.points[i])))
+
+/** The first few words, short enough for a style card. */
+function previewPhrase(text: string): string {
+  const words = (text.split('\n').find((l) => l.trim()) ?? '').trim().split(/\s+/)
+  let out = words[0].slice(0, 16)
+  for (const w of words.slice(1)) {
+    if (out.length + w.length > 15) break
+    out += ` ${w}`
+  }
+  return out
+}
+
+function handPreview(items: WordItem[]): WriterPreview | null {
+  const { strokes } = layoutHandwritingBlock(items, 1e6, 28)
+  const b = computeStrokeBounds(strokes, 2)
+  if (!b) return null
+  // Never blown up past this height, so short words don't look bigger than long ones.
+  const height = Math.max(b.h, 13)
+  return {
+    viewBox: `${b.x.toFixed(1)} ${(b.y - (height - b.h) / 2).toFixed(1)} ${b.w.toFixed(1)} ${height.toFixed(1)}`,
+    width: b.w,
+    height,
+    paths: slicePenStrokes(strokes, Infinity, 'gel', 1).paths,
+  }
+}
+
+/** Style cards show the visitor's own words. They wait for a pause in typing and never hold up the page's own ink. */
+function useHandPreviews(phrase: string, busy: boolean): Record<string, WriterPreview> {
+  const cache = useRef(new Map<string, WriterPreview>())
+  const [shown, setShown] = useState<Record<string, WriterPreview>>(WRITER_PREVIEWS)
+  useEffect(() => {
+    if (!phrase) {
+      setShown(WRITER_PREVIEWS)
+      return
+    }
+    if (busy) return
+    let live = true
+    const timer = window.setTimeout(async () => {
+      for (const { id } of CURSIVE_HANDS) {
+        const key = `${id}|${phrase}`
+        if (!cache.current.has(key)) {
+          const preview = await writeOnce('cursive-style-card', phrase, id, 0.2, 1001).then(handPreview, () => null)
+          if (!live) return
+          if (!preview) continue
+          cache.current.set(key, preview)
+        }
+        setShown((prev) => ({ ...prev, [id]: cache.current.get(key)! }))
+      }
+    }, 500)
+    return () => {
+      live = false
+      window.clearTimeout(timer)
+      penEngine.cancelBlockJobs('cursive-style-card')
+    }
+  }, [phrase, busy])
+  return shown
+}
+
+const stripSelection = ({ selectedId: _, ...p }: CursiveCanvasSnapshot): PageContent => p
 
 export function CursiveStudio() {
-  const [text, setText] = useState(DEFAULT_CURSIVE_TEXT)
-  const [writer, setWriter] = useState('sam')
-  const [inkColor, setInkColor] = useState(INK_PRESETS[0].color)
-  const [penType, setPenType] = useState<PenType>('fountain')
-  const [fontSize, setFontSize] = useState(72)
-  const [temperature, setTemperature] = useState(0.2)
-  const [strokeWidth, setStrokeWidth] = useState(1.7)
+  // A link (?text= or #preset-) decides the first page; otherwise the sample, until a saved draft is found.
+  const [first] = useState(() => {
+    const linked = new URLSearchParams(location.search).get('text')?.slice(0, 2000)
+    const preset = presetFromHash()
+    const page = { ...firstPage(), ...preset }
+    return { page: linked?.trim() ? { ...page, text: linked } : page, isLink: Boolean(linked?.trim() || preset) }
+  })
+  const [text, setText] = useState(first.page.text)
+  const [writer, setWriter] = useState(first.page.writer)
+  const [inkColor, setInkColor] = useState(first.page.inkColor)
+  const [penType, setPenType] = useState<PenType>(first.page.penType)
+  const [fontSize, setFontSize] = useState<number | null>(null)
+  const [temperature, setTemperature] = useState(first.page.temperature)
+  const [strokeWidth, setStrokeWidth] = useState(first.page.strokeWidth)
   const [speedId, setSpeedId] = useState<SpeedId>(DEFAULT_SPEED)
   const [exportRes, setExportRes] = useState<'hd' | '4k'>('hd')
   const [align, setAlign] = useState<'left' | 'center'>('center')
-  const [bgMode, setBgMode] = useState<BgMode>('cream')
-  const [seed, setSeed] = useState(() => Math.floor(Math.random() * 10000))
-  const [items, setItems] = useState<WordItem[]>([])
+  const [bgMode, setBgMode] = useState<BgMode>(first.page.bgMode)
+  const [seed, setSeed] = useState(first.page.seed)
+  // The words on the paper and the text they were written from: while the pen works on an edit, the old ink stays up.
+  const [ink, setInk] = useState<{ items: WordItem[]; text: string }>({ items: [], text: '' })
   const [busy, setBusy] = useState(true)
   const [errMsg, setErrMsg] = useState<string | null>(null)
   const [revealed, setRevealed] = useState(0)
-  const [tab, setTab] = useState<'text' | 'preview'>('preview')
   const [openPop, setOpenPop] = useState<PopId | null>(null)
   const [moreOpen, setMoreOpen] = useState(false)
   const [copiedPng, setCopiedPng] = useState(false)
@@ -467,29 +666,12 @@ export function CursiveStudio() {
   const [inkTransform, setInkTransform] = useState<InkTransform>(DEFAULT_INK_TRANSFORM)
   const [inkHidden, setInkHidden] = useState(false)
   const [images, setImages] = useState<CanvasImageItem[]>([])
-  const [bgPhoto, setBgPhoto] = useState<{ src: string; name: string; width: number; height: number } | null>(null)
+  const [bgPhoto, setBgPhoto] = useState<BgPhoto | null>(null)
   const [snapGuides, setSnapGuides] = useState<{ x: boolean; y: boolean }>({ x: false, y: false })
   const [rotatingDeg, setRotatingDeg] = useState<number | null>(null)
   const [diceSpin, setDiceSpin] = useState(0)
   const [historyVersion, setHistoryVersion] = useState(0)
-  const [pages, setPages] = useState<CursiveStudioPage[]>(() => [
-    {
-      id: 'page-1',
-      text: DEFAULT_CURSIVE_TEXT,
-      writer: 'sam',
-      seed: 1001,
-      temperature: 0.2,
-      fontSize: 72,
-      align: 'center',
-      items: [],
-      inkTransform: { ...DEFAULT_INK_TRANSFORM },
-      inkHidden: false,
-      bgMode: 'cream',
-      bgPhoto: null,
-      images: [],
-      thumbUrl: null,
-    },
-  ])
+  const [pages, setPages] = useState<CursiveStudioPage[]>(() => [{ ...first.page, id: 'page-1', thumbUrl: null }])
   const [activePageIdx, setActivePageIdx] = useState(0)
   const [ctxMenu, setCtxMenu] = useState<{
     x: number
@@ -503,6 +685,12 @@ export function CursiveStudio() {
   const svgRef = useRef<SVGSVGElement>(null)
   const stageScrollRef = useRef<HTMLDivElement>(null)
   const cardRef = useRef<HTMLDivElement>(null)
+  // The copy-and-paste section further down the page is static HTML until the editor fills it with the visitor's words.
+  const [copyHost] = useState(() => {
+    const host = document.getElementById('cursive-copy-root')
+    host?.replaceChildren()
+    return host
+  })
   const [barDock, setBarDock] = useState<HTMLDivElement | null>(null)
   useStage(stageScrollRef, cardRef)
   const textareaRef = useRef<HTMLTextAreaElement>(null)
@@ -510,10 +698,12 @@ export function CursiveStudio() {
   const bgFileRef = useRef<HTMLInputElement>(null)
   const clickTimerRef = useRef<number | null>(null)
   const debounceRef = useRef<number | null>(null)
-  const itemsRef = useRef<WordItem[]>([])
+  const inkRef = useRef(ink)
   const undoStackRef = useRef<CursiveCanvasSnapshot[]>([])
   const redoStackRef = useRef<CursiveCanvasSnapshot[]>([])
-  const sliderSnapRef = useRef<CursiveCanvasSnapshot | null>(null)
+  const gestureRef = useRef({ key: '', at: 0, down: false })
+  const dirtyRef = useRef(false) // the visitor changed something, so there is work worth keeping
+  const sampleSeenRef = useRef(false)
   const floatGenRef = useRef<Record<string, number>>({})
   const floatTimersRef = useRef<Record<string, number>>({})
   const activeFloatIdsRef = useRef<Set<string>>(new Set())
@@ -522,52 +712,120 @@ export function CursiveStudio() {
   zoomRef.current = zoom
   const clampZoom = (v: number) => Math.max(0.6, Math.min(2, Math.round(v * 100) / 100))
 
-  const canvasStateRef = useRef({
-    images,
+  const page: PageContent = {
+    text,
+    writer,
+    seed,
+    temperature,
+    fontSize,
+    strokeWidth,
+    penType,
+    inkColor,
+    align,
+    items: busy || errMsg ? [] : ink.items,
     inkTransform,
     inkHidden,
-    selectedId,
-    hasInk: Boolean(text.trim()),
-  })
-  canvasStateRef.current = {
+    bgMode,
+    bgPhoto,
     images,
-    inkTransform,
-    inkHidden,
-    selectedId,
-    hasInk: Boolean(text.trim()),
   }
+  const canvasStateRef = useRef({ ...page, selectedId })
+  canvasStateRef.current = { ...page, selectedId }
 
   const captureCanvasSnapshot = (): CursiveCanvasSnapshot => {
     const cur = canvasStateRef.current
+    const writing = (id: string) => activeFloatIdsRef.current.has(id) || id in floatTimersRef.current
     return {
-      images: cur.images.map((im) => ({
-        ...im,
-        textData: im.textData ? { ...im.textData } : undefined,
-      })),
-      inkTransform: { ...cur.inkTransform },
-      inkHidden: cur.inkHidden,
-      selectedId: cur.selectedId,
+      ...cur,
+      // A text box caught mid-writing is written again when this snapshot comes back.
+      images: cur.images.map((im) => (im.textData && writing(im.id) ? { ...im, textData: { ...im.textData, pending: true } } : im)),
     }
   }
 
   const pushHistory = (snap: CursiveCanvasSnapshot = captureCanvasSnapshot()) => {
+    dirtyRef.current = true
     undoStackRef.current = [...undoStackRef.current, snap].slice(-40)
     redoStackRef.current = []
     setHistoryVersion((v) => v + 1)
   }
 
-  const restoreSnapshot = (snap: CursiveCanvasSnapshot) => {
+  /** One undo step per slider drag or run of typing: only the first change with this key is recorded. */
+  const pushGesture = (key: string) => {
+    const g = gestureRef.current
+    const now = performance.now()
+    if (g.key !== key || (!g.down && now - g.at > 800)) pushHistory()
+    g.key = key
+    g.at = now
+  }
+
+  useEffect(() => {
+    const onDown = () => {
+      gestureRef.current = { key: '', at: 0, down: true }
+    }
+    const onUp = () => {
+      gestureRef.current.down = false
+    }
+    window.addEventListener('pointerdown', onDown, true)
+    window.addEventListener('pointerup', onUp, true)
+    window.addEventListener('pointercancel', onUp, true)
+    return () => {
+      window.removeEventListener('pointerdown', onDown, true)
+      window.removeEventListener('pointerup', onUp, true)
+      window.removeEventListener('pointercancel', onUp, true)
+    }
+  }, [])
+
+  const showInk = (items: WordItem[], forText: string) => {
+    inkRef.current = { items, text: forText }
+    setInk(inkRef.current)
+  }
+
+  const stopWriting = () => {
+    penEngine.cancelBlockJobs(MAIN_JOB)
+    if (debounceRef.current) window.clearTimeout(debounceRef.current)
+    Object.values(floatTimersRef.current).forEach((t) => window.clearTimeout(t))
+    floatTimersRef.current = {}
+    activeFloatIdsRef.current.forEach((fid) => penEngine.cancelBlockJobs(`float-${fid}`))
+    activeFloatIdsRef.current.clear()
+    // Anything still on its way to a text box is now out of date.
+    for (const id in floatGenRef.current) floatGenRef.current[id] += 1
+  }
+
+  /** Puts a page, an undo step or a saved draft on the canvas. Ink that was kept appears at once, dry. */
+  const applyContent = (c: PageContent) => {
+    stopWriting()
+    gestureRef.current.key = ''
     setEditingTextId(null)
     setCroppingId(null)
-    setImages(
-      snap.images.map((im) => ({
-        ...im,
-        textData: im.textData ? { ...im.textData } : undefined,
-        crop: im.crop ? { ...im.crop } : undefined,
-      }))
-    )
-    setInkTransform({ ...snap.inkTransform })
-    setInkHidden(snap.inkHidden)
+    setText(c.text)
+    setWriter(c.writer)
+    setSeed(c.seed)
+    setTemperature(c.temperature)
+    setFontSize(c.fontSize)
+    setStrokeWidth(c.strokeWidth)
+    setPenType(c.penType)
+    setInkColor(c.inkColor)
+    setAlign(c.align)
+    setBgMode(c.bgMode)
+    setBgPhoto(c.bgPhoto)
+    setInkTransform(c.inkTransform)
+    setInkHidden(c.inkHidden)
+    setImages(c.images)
+    for (const im of c.images) {
+      if (im.textData?.pending && im.textData.renderMode !== 'font') synthesizeCursiveOverlay(im.id, im.textData)
+    }
+    if (c.items.length) {
+      showInk(c.items, c.text)
+      setRevealed(1e9)
+      setBusy(false)
+      setErrMsg(null)
+    } else {
+      runSynthesis(c.text, c.writer, c.temperature, c.seed)
+    }
+  }
+
+  const restoreSnapshot = (snap: CursiveCanvasSnapshot) => {
+    applyContent(snap)
     setSelectedId(snap.selectedId)
   }
 
@@ -592,53 +850,50 @@ export function CursiveStudio() {
       const clean = data.text.replace(/\r\n/g, '\n')
       const blockId = `float-${layerId}`
       penEngine.cancelBlockJobs(blockId)
+      activeFloatIdsRef.current.delete(layerId)
       const gen = (floatGenRef.current[layerId] ?? 0) + 1
       floatGenRef.current[layerId] = gen
       if (!clean.trim()) return
 
       activeFloatIdsRef.current.add(layerId)
       const collected: WordItem[] = []
-      const layerWriter = data.hand ?? writer
-      const layerSeed = data.seed ?? seed
-      const layerPen = (data.penType as PenType | undefined) ?? penType
-      const layerStrokeW = data.strokeWidth ?? strokeWidth
-      const layerTemp = data.temperature ?? temperature
-      const layerFontSize = data.fontSize ?? fontSize
+      const layerPen = (data.penType as PenType | undefined) ?? 'fountain'
+      const layerFontSize = data.fontSize ?? TEXT_BOX_SIZE
 
       penEngine.enqueueWrite({
         blockId,
         text: clean,
-        writer: layerWriter,
-        temperature: layerTemp,
-        seed: layerSeed,
+        writer: data.hand ?? 'sam',
+        temperature: data.temperature ?? 0.2,
+        seed: data.seed ?? 1001,
         onItem: (item) => {
           collected.push(item)
         },
         onDone: () => {
-          activeFloatIdsRef.current.delete(layerId)
           if (floatGenRef.current[layerId] !== gen) return
           const indents = clean.split('\n').map(leadingIndentSpaces)
           const raw = layoutHandwritingBlock(collected, 520, layerFontSize, indents)
-          if (!raw.strokes.length) return
+          if (!raw.strokes.length) {
+            activeFloatIdsRef.current.delete(layerId)
+            return
+          }
           const { svg, width, height } = buildCursiveSvg(
             raw.strokes,
             520,
             Math.max(120, Math.ceil(raw.height + 48)),
             data.color,
             layerPen,
-            layerStrokeW,
+            nibAt(data.strokeWidth ?? 1.7, layerFontSize),
             { crop: true, tightCrop: true }
           )
-          void svgToPngDataUrl(svg, width, height, 680).then((pngUrl) => {
+          void svgToPngDataUrl(svg, width, height, 1200).then((pngUrl) => {
             if (floatGenRef.current[layerId] !== gen || !pngUrl) return
+            activeFloatIdsRef.current.delete(layerId)
             setImages((prev) =>
               prev.map((im) => {
                 if (im.id !== layerId || im.kind !== 'text' || !im.textData) return im
                 if ((im.textData.renderMode ?? 'cursive') === 'font') return im
-                const wasPending = Boolean(im.textData.pending)
-                const nextWPct = wasPending
-                  ? Math.max(6, Math.min(58, Math.round((width / 520) * 58)))
-                  : Math.max(5, Math.min(90, im.widthPct * (width / Math.max(1, im.naturalWidth))))
+                const nextWPct = Math.max(5, Math.min(90, im.widthPct * (width / Math.max(1, im.naturalWidth))))
                 return {
                   ...im,
                   src: pngUrl,
@@ -656,12 +911,12 @@ export function CursiveStudio() {
         },
       })
     },
-    [writer, temperature, seed, penType, strokeWidth]
+    []
   )
 
   const handleAddTextLayer = (at?: { xPct: number; yPct: number }) => {
     pushHistory()
-    const layerId = `txt-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`
+    const layerId = newId('txt')
     const curSel =
       selectedId && selectedId !== 'ink'
         ? images.find((im) => im.id === selectedId && im.kind === 'text' && im.textData) ?? null
@@ -673,23 +928,26 @@ export function CursiveStudio() {
       renderMode: 'cursive',
       hand: curSel?.textData?.hand ?? writer,
       penType: curSel?.textData?.penType ?? penType,
-      strokeWidth,
-      seed: Math.floor(Math.random() * 10000),
+      strokeWidth: curSel?.textData?.strokeWidth ?? strokeWidth,
+      fontSize: curSel?.textData?.fontSize ?? TEXT_BOX_SIZE,
+      temperature,
+      seed: newSeed(),
       pending: true,
     }
+    // Stand-in until the pen has written it. Sized in paper units, so the real ink lands at its true size.
     const rendered = renderTextLayerDataUrl(textData)
-    const widthPct = Math.max(10, Math.min(42, Math.round((rendered.width / 1200) * 100)))
+    const standIn = 0.6
     const item: CanvasImageItem = {
       id: layerId,
       kind: 'text',
       textData,
       name: 'New text',
       src: rendered.src,
-      naturalWidth: rendered.width,
-      naturalHeight: rendered.height,
+      naturalWidth: rendered.width * standIn,
+      naturalHeight: rendered.height * standIn,
       xPct: at ? Math.max(12, Math.min(88, at.xPct)) : 50,
       yPct: at ? Math.max(12, Math.min(88, at.yPct)) : 82,
-      widthPct,
+      widthPct: ((rendered.width * standIn) / SVG_W) * 100,
       rotation: 0,
       opacity: 1,
       zOrder: 'front',
@@ -768,18 +1026,19 @@ export function CursiveStudio() {
   const handleDuplicateSelected = () => {
     const cur = canvasStateRef.current
     if (!cur.selectedId || cur.selectedId === 'ink') return
-    const imgItem = cur.images.find((im) => im.id === cur.selectedId)
+    const imgItem = captureCanvasSnapshot().images.find((im) => im.id === cur.selectedId)
     if (!imgItem) return
     pushHistory()
     const copy: CanvasImageItem = {
       ...imgItem,
       textData: imgItem.textData ? { ...imgItem.textData } : undefined,
-      id: `${imgItem.kind === 'text' ? 'txt' : 'img'}-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`,
+      id: newId(imgItem.kind === 'text' ? 'txt' : 'img'),
       xPct: Math.min(88, imgItem.xPct + 4),
       yPct: Math.min(88, imgItem.yPct + 4),
       hidden: false,
     }
     setImages((prev) => [...prev, copy])
+    if (copy.textData?.pending) synthesizeCursiveOverlay(copy.id, copy.textData)
     setSelectedId(copy.id)
     toast(imgItem.kind === 'text' ? 'Duplicated text' : 'Duplicated image')
   }
@@ -809,11 +1068,11 @@ export function CursiveStudio() {
     },
   }
 
-  // Editing a text box happens in the side panel: move the cursor there and flash it once so it's easy to find.
+  // Editing (a text box, or 'ink' for the main text) happens in the side panel: move the cursor there and flash it once.
   useEffect(() => {
     if (!editingTextId) return
     setEditingTextId(null)
-    setTab('text')
+    sampleSeenRef.current = true
     requestAnimationFrame(() => {
       const ta = textareaRef.current
       if (!ta) return
@@ -941,30 +1200,39 @@ export function CursiveStudio() {
 
   const runSynthesis = useCallback((nextText: string, nextWriter: string, nextTemp: number, nextSeed: number) => {
     const clean = nextText.replace(/\r\n/g, '\n')
+    setErrMsg(null)
     if (!clean.trim()) {
-      penEngine.cancelBlockJobs('cursive-studio-main')
-      itemsRef.current = []
-      setItems([])
+      penEngine.cancelBlockJobs(MAIN_JOB)
+      showInk([], '')
       setBusy(false)
-      setErrMsg(null)
       return
     }
-    itemsRef.current = []
-    setItems([])
-    setRevealed(0)
     setBusy(true)
-    setErrMsg(null)
+    const before = inkRef.current.items
+    const got: WordItem[] = []
+    let kept = 0 // leading words that came out exactly as they already are on the paper
+    let changed = false
+    const show = () => {
+      showInk([...got], clean)
+      // Words before the edit stay dry; the pen picks up at the first one that changed.
+      if (!changed) setRevealed((r) => Math.min(r, layoutHandwritingBlock(got.slice(0, kept), INNER_W, BASE_SIZE).totalPoints))
+      changed = true
+    }
+    // Short text is fitted to the paper, so its size is only known once every word is in.
+    const fitted = isShortText(clean)
     penEngine.enqueueWrite({
-      blockId: 'cursive-studio-main',
+      blockId: MAIN_JOB,
       text: clean,
       writer: nextWriter,
       temperature: nextTemp,
       seed: nextSeed,
       onItem: (item) => {
-        itemsRef.current = [...itemsRef.current, item]
-        setItems(itemsRef.current)
+        got.push(item)
+        if (kept === got.length - 1 && sameItem(before[kept], item)) kept += 1
+        else if (!fitted) show()
       },
       onDone: () => {
+        show()
         setBusy(false)
       },
       onError: (msg) => {
@@ -991,37 +1259,91 @@ export function CursiveStudio() {
     [runSynthesis]
   )
 
+  const [ready, setReady] = useState(false)
   useEffect(() => {
-    runSynthesis(text, writer, temperature, seed)
+    let live = true
+    penEngine.ensureHandReady().catch(() => {}) // fetch the pen while the draft loads; the first job reports any error
+    void (async () => {
+      const draft = first.isLink ? null : readDraft(await loadDraft(DRAFT_KEY, DRAFT_VERSION))
+      if (!live) return
+      if (draft) {
+        dirtyRef.current = true
+        const restored = draft.pages.map((p, k) => ({ ...p, id: `page-${k + 1}`, thumbUrl: k === draft.active ? null : pageThumb(p) }))
+        setPages(restored)
+        setActivePageIdx(draft.active)
+        setDocTitle(draft.title)
+        applyContent(restored[draft.active])
+        toast('Picked up where you left off', 'success', { label: 'Start fresh', onClick: startFresh })
+      } else {
+        runSynthesis(text, writer, temperature, seed)
+      }
+      setReady(true)
+    })()
     return () => {
-      if (debounceRef.current) window.clearTimeout(debounceRef.current)
-      penEngine.cancelBlockJobs('cursive-studio-main')
-      Object.values(floatTimersRef.current).forEach((t) => window.clearTimeout(t))
-      floatTimersRef.current = {}
-      activeFloatIdsRef.current.forEach((fid) => penEngine.cancelBlockJobs(`float-${fid}`))
-      activeFloatIdsRef.current.clear()
+      live = false
+      stopWriting()
     }
     // Mount once; explicit user controls invoke triggerSynthesis cleanly.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
 
-  const lineIndents = useMemo(() => text.split('\n').map(leadingIndentSpaces), [text])
-  const rawLayout = useMemo(
-    () => layoutHandwritingBlock(items, INNER_W, fontSize, lineIndents),
-    [items, fontSize, lineIndents]
+  const startFresh = () => {
+    dirtyRef.current = false
+    void clearDraft(DRAFT_KEY)
+    const fresh = { ...firstPage(), id: 'page-1', thumbUrl: null }
+    setPages([fresh])
+    setActivePageIdx(0)
+    setDocTitle('Untitled')
+    openPage(fresh)
+  }
+
+  useAutosave(
+    DRAFT_KEY,
+    DRAFT_VERSION,
+    ready,
+    () =>
+      dirtyRef.current && {
+        title: docTitle,
+        active: activePageIdx,
+        // eslint-disable-next-line @typescript-eslint/no-unused-vars
+        pages: pages.map(({ id, thumbUrl, ...p }, k) => (k === activePageIdx ? stripSelection(captureCanvasSnapshot()) : p)),
+      },
+    [...Object.values(page).filter((v) => v !== page.items), busy, pages, activePageIdx, docTitle]
   )
 
-  const photoAspect =
-    bgMode === 'photo' && bgPhoto
-      ? bgPhoto.width / Math.max(1, bgPhoto.height)
-      : null
+  // "Use this style" links below the editor. The visitor's own words stay; sample text is swapped for the preset's.
+  const applyPresetRef = useRef(() => {})
+  applyPresetRef.current = () => {
+    const preset = presetFromHash()
+    if (!preset) return
+    history.replaceState(null, '', location.pathname + location.search)
+    pushHistory()
+    applyContent({
+      ...canvasStateRef.current,
+      ...preset,
+      text: isSampleText(text) ? preset.text : text,
+      items: [],
+      fontSize: null,
+      bgPhoto: null,
+      inkTransform: DEFAULT_INK_TRANSFORM,
+      inkHidden: false,
+    })
+    setSelectedId(null)
+    document.getElementById('cursive-root')?.scrollIntoView({ block: 'start' })
+  }
+  useEffect(() => {
+    const onHash = () => applyPresetRef.current()
+    window.addEventListener('hashchange', onHash)
+    return () => window.removeEventListener('hashchange', onHash)
+  }, [])
 
-  const stageGeometry = useMemo(
-    () => computeCursiveStageGeometry(rawLayout, align, fontSize, text, photoAspect),
-    [rawLayout, align, fontSize, text, photoAspect]
+  const geometry = useMemo(
+    () => pageGeometry({ items: ink.items, text: ink.text, fontSize, align, bgMode, bgPhoto }),
+    [ink, fontSize, align, bgMode, bgPhoto]
   )
+  const nib = nibAt(strokeWidth, geometry.fontSize)
 
-  const svgBox = useMemo(() => computeStrokeBounds(stageGeometry.alignedStrokes, 16), [stageGeometry.alignedStrokes])
+  const svgBox = useMemo(() => computeStrokeBounds(geometry.alignedStrokes, 16), [geometry.alignedStrokes])
 
   const handleOverlayFile = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0]
@@ -1051,6 +1373,7 @@ export function CursiveStudio() {
     e.target.value = ''
     if (!file) return
     const loaded = await readImageFileAsDataUrl(file)
+    pushHistory()
     setBgPhoto({ src: loaded.src, name: file.name, width: loaded.width, height: loaded.height })
     setBgMode('photo')
     setOpenPop(null)
@@ -1058,7 +1381,7 @@ export function CursiveStudio() {
 
   // Smooth progressive pen stroke reveal
   useEffect(() => {
-    const total = rawLayout.totalPoints
+    const total = geometry.totalPoints
     if (total === 0) {
       setRevealed(0)
       return
@@ -1079,13 +1402,13 @@ export function CursiveStudio() {
     }
     raf = requestAnimationFrame(step)
     return () => cancelAnimationFrame(raf)
-  }, [rawLayout.totalPoints, revealed, speedId])
+  }, [geometry.totalPoints, revealed, speedId])
 
   const sliced = useMemo(
-    () => slicePenStrokes(stageGeometry.alignedStrokes, revealed, penType, strokeWidth),
-    [stageGeometry.alignedStrokes, revealed, penType, strokeWidth]
+    () => slicePenStrokes(geometry.alignedStrokes, revealed, penType, nib),
+    [geometry.alignedStrokes, revealed, penType, nib]
   )
-  const look = useMemo(() => penLook(penType, strokeWidth, inkColor), [penType, strokeWidth, inkColor])
+  const look = useMemo(() => penLook(penType, nib, inkColor), [penType, nib, inkColor])
   const groupAttrs = useMemo(() => penGroupAttrs(look), [look])
 
   const selectedTextItem =
@@ -1098,7 +1421,7 @@ export function CursiveStudio() {
   const effectiveHandId = selectedTextItem?.textData?.hand ?? writer
   const effectivePenType = (selectedTextItem?.textData?.penType as PenType | undefined) ?? penType
   const effectiveInkColor = selectedTextItem?.textData?.color ?? inkColor
-  const effectiveFontSize = selectedTextItem?.textData?.fontSize ?? fontSize
+  const effectiveFontSize = selectedTextItem ? (selectedTextItem.textData?.fontSize ?? TEXT_BOX_SIZE) : geometry.fontSize
   const effectiveTemperature = selectedTextItem?.textData?.temperature ?? temperature
   const effectiveStrokeWidth = selectedTextItem?.textData?.strokeWidth ?? strokeWidth
 
@@ -1116,16 +1439,17 @@ export function CursiveStudio() {
   )
 
   const handleReplay = () => {
-    if (!rawLayout.totalPoints) return
+    if (!geometry.totalPoints) return
     setRevealed(0)
   }
 
   const handleNewTake = () => {
     if (selectedTextItem) {
-      updateTextLayer(selectedTextItem.id, { seed: Math.floor(Math.random() * 10000) }, true)
+      updateTextLayer(selectedTextItem.id, { seed: newSeed() }, true)
       return
     }
-    const nextSeed = Math.floor(Math.random() * 10000)
+    const nextSeed = newSeed()
+    pushHistory()
     setSeed(nextSeed)
     triggerSynthesis(text, writer, temperature, nextSeed, true)
   }
@@ -1138,8 +1462,7 @@ export function CursiveStudio() {
       updateTextLayer(selectedTextItem.id, { hand: pick.id, renderMode: 'cursive', font: 'hand' }, true)
       return
     }
-    setWriter(pick.id)
-    triggerSynthesis(text, pick.id, temperature, seed, true)
+    handleSelectHand(pick.id)
   }
 
   const handleSelectHand = (id: string) => {
@@ -1147,84 +1470,43 @@ export function CursiveStudio() {
       updateTextLayer(selectedTextItem.id, { hand: id, renderMode: 'cursive', font: 'hand' }, true)
       return
     }
+    if (id === writer) return
+    pushHistory()
     setWriter(id)
     triggerSynthesis(text, id, temperature, seed, true)
   }
 
-  const captureCurrentPageSnapshot = (idx: number, curPages: CursiveStudioPage[]): CursiveStudioPage[] => {
-    const thumbUrl = buildThumbDataUrl(
-      stageGeometry.alignedStrokes,
-      stageGeometry.svgHeight,
-      inkColor,
-      penType,
-      strokeWidth,
-      bgMode,
-      bgPhoto?.src ?? null,
-      stageGeometry.ruleYs,
-      inkTransform,
-      images,
-      inkHidden
-    )
-    return curPages.map((p, k) =>
-      k === idx
-        ? {
-            ...p,
-            text,
-            writer,
-            seed,
-            temperature,
-            fontSize,
-            align,
-            items: [...items],
-            inkTransform: { ...inkTransform },
-            inkHidden,
-            bgMode,
-            bgPhoto: bgPhoto ? { ...bgPhoto } : null,
-            images: images.map((im) => ({ ...im, textData: im.textData ? { ...im.textData } : undefined })),
-            thumbUrl,
-          }
-        : p
-    )
+  const changeAlign = (next: 'left' | 'center') => {
+    if (next === align) return
+    pushHistory()
+    setAlign(next)
   }
 
-  const loadSnapshotIntoWorkspace = (pg: CursiveStudioPage) => {
-    penEngine.cancelBlockJobs('cursive-studio-main')
-    Object.values(floatTimersRef.current).forEach((t) => window.clearTimeout(t))
-    floatTimersRef.current = {}
-    activeFloatIdsRef.current.forEach((fid) => penEngine.cancelBlockJobs(`float-${fid}`))
-    activeFloatIdsRef.current.clear()
-    if (debounceRef.current) window.clearTimeout(debounceRef.current)
+  const changeInk = (color: string) => {
+    if (color.toLowerCase() === inkColor.toLowerCase()) return
+    pushHistory()
+    setInkColor(color)
+  }
+
+  const editMainText = (v: string) => {
+    pushGesture('text')
+    setText(v)
+    triggerSynthesis(v, writer, temperature, seed)
+  }
+
+  /** The page list with the page on the canvas stored back into it. */
+  const captureCurrentPageSnapshot = (idx: number, curPages: CursiveStudioPage[]): CursiveStudioPage[] => {
+    const cur = stripSelection(captureCanvasSnapshot())
+    return curPages.map((p, k) => (k === idx ? { ...cur, id: p.id, thumbUrl: pageThumb(cur) } : p))
+  }
+
+  const openPage = (pg: PageContent) => {
+    showInk([], '')
+    applyContent(pg)
     setSelectedId(null)
-    setEditingTextId(null)
-    setText(pg.text)
-    setWriter(pg.writer)
-    setSeed(pg.seed)
-    setTemperature(pg.temperature)
-    setFontSize(pg.fontSize)
-    setAlign(pg.align)
-    setBgMode(pg.bgMode)
-    setBgPhoto(pg.bgPhoto ? { ...pg.bgPhoto } : null)
-    setInkTransform({ ...pg.inkTransform })
-    setInkHidden(pg.inkHidden)
-    setImages(pg.images.map((im) => ({ ...im, textData: im.textData ? { ...im.textData } : undefined })))
     undoStackRef.current = []
     redoStackRef.current = []
     setHistoryVersion((v) => v + 1)
-    if (pg.items.length > 0) {
-      itemsRef.current = pg.items
-      setItems(pg.items)
-      setBusy(false)
-      setErrMsg(null)
-      setRevealed(1e9)
-    } else if (pg.text.trim()) {
-      runSynthesis(pg.text, pg.writer, pg.temperature, pg.seed)
-    } else {
-      itemsRef.current = []
-      setItems([])
-      setBusy(false)
-      setErrMsg(null)
-      setRevealed(0)
-    }
   }
 
   const handleSelectPage = (nextIdx: number) => {
@@ -1232,23 +1514,23 @@ export function CursiveStudio() {
     const updated = captureCurrentPageSnapshot(activePageIdx, pages)
     setPages(updated)
     setActivePageIdx(nextIdx)
-    loadSnapshotIntoWorkspace(updated[nextIdx])
+    dirtyRef.current = true
+    openPage(updated[nextIdx])
   }
 
   const handleAddPage = () => {
     const updated = captureCurrentPageSnapshot(activePageIdx, pages)
+    // A new sheet keeps the hand, pen, ink and paper of this one. A photo belongs to its own page.
     const blankPage: CursiveStudioPage = {
-      id: `page-${Date.now().toString(36)}`,
+      ...updated[activePageIdx],
+      id: newId('page'),
       text: '',
-      writer,
-      seed: Math.floor(Math.random() * 10000),
-      temperature,
-      fontSize,
-      align,
+      seed: newSeed(),
+      fontSize: null,
       items: [],
-      inkTransform: { ...DEFAULT_INK_TRANSFORM },
+      inkTransform: DEFAULT_INK_TRANSFORM,
       inkHidden: false,
-      bgMode,
+      bgMode: bgMode === 'photo' ? 'cream' : bgMode,
       bgPhoto: null,
       images: [],
       thumbUrl: null,
@@ -1257,7 +1539,8 @@ export function CursiveStudio() {
     const nextIdx = nextPages.length - 1
     setPages(nextPages)
     setActivePageIdx(nextIdx)
-    loadSnapshotIntoWorkspace(blankPage)
+    dirtyRef.current = true
+    openPage(blankPage)
   }
 
   const handleDuplicatePage = (idx: number) => {
@@ -1266,20 +1549,14 @@ export function CursiveStudio() {
     if (!src) return
     const dup: CursiveStudioPage = {
       ...src,
-      id: `page-${Date.now().toString(36)}`,
-      items: [...src.items],
-      inkTransform: { ...src.inkTransform },
-      bgPhoto: src.bgPhoto ? { ...src.bgPhoto } : null,
-      images: src.images.map((im) => ({
-        ...im,
-        id: `${im.id}-cp-${Math.random().toString(36).slice(2, 5)}`,
-        textData: im.textData ? { ...im.textData } : undefined,
-      })),
+      id: newId('page'),
+      images: src.images.map((im) => ({ ...im, id: `${im.id}-cp-${Math.random().toString(36).slice(2, 5)}` })),
     }
     const nextPages = [...updated.slice(0, idx + 1), dup, ...updated.slice(idx + 1)]
     setPages(nextPages)
     setActivePageIdx(idx + 1)
-    loadSnapshotIntoWorkspace(dup)
+    dirtyRef.current = true
+    openPage(dup)
   }
 
   const handleDeletePage = (idx: number) => {
@@ -1289,63 +1566,43 @@ export function CursiveStudio() {
     const nextIdx = Math.min(idx, nextPages.length - 1)
     setPages(nextPages)
     setActivePageIdx(nextIdx)
-    loadSnapshotIntoWorkspace(nextPages[nextIdx])
+    dirtyRef.current = true
+    openPage(nextPages[nextIdx])
   }
 
-  const handleExportMultiPagePdf = async () => {
-    const { jsPDF } = await import('jspdf')
-    const updated = captureCurrentPageSnapshot(activePageIdx, pages)
-    setPages(updated)
-    const pdfW = 297
-    const doc = new jsPDF({ orientation: 'landscape', unit: 'mm', format: [pdfW, 180] })
-    for (let i = 0; i < updated.length; i++) {
-      const pg = updated[i]
-      const indents = pg.text.split('\n').map(leadingIndentSpaces)
-      const raw = layoutHandwritingBlock(pg.items, INNER_W, pg.fontSize, indents)
-      const pgAspect = pg.bgMode === 'photo' && pg.bgPhoto ? pg.bgPhoto.width / Math.max(1, pg.bgPhoto.height) : null
-      const geom = computeCursiveStageGeometry(raw, pg.align, pg.fontSize, pg.text, pgAspect)
-      const paperBg: BgMode = pg.bgMode === 'checker' ? 'white' : pg.bgMode
-      const { svg, width, height } = buildCursiveSvg(
-        geom.alignedStrokes,
-        SVG_W,
-        geom.svgHeight,
-        inkColor,
-        penType,
-        strokeWidth,
-        {
-          paperBg,
-          bgPhotoSrc: pg.bgPhoto?.src ?? null,
-          ruleYs: geom.ruleYs,
-          inkTransform: pg.inkTransform,
-          images: pg.images,
-          hideInk: pg.inkHidden,
-        }
-      )
-      const dataUrl = await svgToPngDataUrl(svg, width, height, 1800)
-      const pdfH = Math.round((pdfW * (height / Math.max(1, width))) * 100) / 100
-      if (i === 0) {
-        doc.deletePage(1)
+  const failed = () => toast('That download did not work. Please try again', 'error')
+
+  const handleExportPdf = async () => {
+    try {
+      const { jsPDF } = await import('jspdf')
+      const pdfW = 297
+      let doc: InstanceType<typeof jsPDF> | null = null
+      for (const pg of captureCurrentPageSnapshot(activePageIdx, pages)) {
+        const { svg, width, height } = pageSvg(await withInk(pg), { paper: true })
+        // Plain paper compresses to almost nothing as PNG; a photo needs JPEG.
+        const type = pg.bgMode === 'photo' ? 'jpeg' : 'png'
+        const dataUrl = await svgToPngDataUrl(svg, width, height, 2600, `image/${type}`)
+        const pdfH = Math.round(((pdfW * height) / width) * 100) / 100
+        const orientation = pdfW >= pdfH ? 'landscape' : 'portrait'
+        if (doc) doc.addPage([pdfW, pdfH], orientation)
+        else doc = new jsPDF({ orientation, unit: 'mm', format: [pdfW, pdfH] })
+        doc.addImage(dataUrl, type.toUpperCase(), 0, 0, pdfW, pdfH, undefined, 'FAST')
       }
-      doc.addPage([pdfW, pdfH], pdfW >= pdfH ? 'landscape' : 'portrait')
-      doc.addImage(dataUrl, 'PNG', 0, 0, pdfW, pdfH)
+      doc?.save(`${slug}.pdf`)
+      toast(pages.length > 1 ? `Downloaded ${pages.length}-page PDF` : 'Downloaded PDF')
+    } catch {
+      failed()
     }
-    doc.save(`${slug}.pdf`)
-    toast(`Downloaded ${updated.length}-page PDF`)
+  }
+
+  const pagePng = async (paper: boolean) => {
+    const { svg, width, height } = pageSvg(await withInk(captureCanvasSnapshot()), { paper })
+    return svgToPngBlob(svg, width, height, exportRes === '4k' ? 3840 : 2400)
   }
 
   const handleCopyPng = async () => {
-    if (!stageGeometry.alignedStrokes.length) return
     try {
-      const { svg, width, height } = buildCursiveSvg(
-        stageGeometry.alignedStrokes,
-        SVG_W,
-        stageGeometry.svgHeight,
-        inkColor,
-        penType,
-        strokeWidth,
-        { crop: true, inkTransform }
-      )
-      const pngBlob = await svgToPngBlob(svg, width, height, exportRes === '4k' ? 3840 : 2400)
+      const pngBlob = await pagePng(false)
       if (!navigator.clipboard || typeof ClipboardItem === 'undefined') {
         downloadBlob(pngBlob, `${slug}-cursive.png`)
         toast('Clipboard image unavailable here; downloaded Transparent PNG instead')
@@ -1360,65 +1617,25 @@ export function CursiveStudio() {
     }
   }
 
-  const handleDownloadTransparentPng = async () => {
-    if (!stageGeometry.alignedStrokes.length) return
-    const hasVisibleOverlays = images.some((i) => !i.hidden)
-    const { svg, width, height } = buildCursiveSvg(
-      stageGeometry.alignedStrokes,
-      SVG_W,
-      stageGeometry.svgHeight,
-      inkColor,
-      penType,
-      strokeWidth,
-      hasVisibleOverlays
-        ? { crop: false, inkTransform, images, hideInk: inkHidden }
-        : { crop: true, inkTransform }
-    )
-    const pngBlob = await svgToPngBlob(svg, width, height, exportRes === '4k' ? 3840 : 2400)
-    downloadBlob(pngBlob, `${slug}-cursive-transparent.png`)
-    toast('Downloaded transparent PNG')
+  const handleDownloadPng = async (paper: boolean) => {
+    try {
+      downloadBlob(await pagePng(paper), `${slug}-cursive-${paper ? 'card' : 'transparent'}.png`)
+      toast(paper ? 'Downloaded styled card PNG' : 'Downloaded transparent PNG')
+    } catch {
+      failed()
+    }
   }
 
-  const handleDownloadCardPng = async () => {
-    if (!stageGeometry.alignedStrokes.length) return
-    const cardPaper: BgMode = bgMode === 'checker' ? 'white' : bgMode
-    const { svg, width, height } = buildCursiveSvg(
-      stageGeometry.alignedStrokes,
-      SVG_W,
-      stageGeometry.svgHeight,
-      inkColor,
-      penType,
-      strokeWidth,
-      {
-        paperBg: cardPaper,
-        bgPhotoSrc: bgPhoto?.src ?? null,
-        ruleYs: stageGeometry.ruleYs,
-        inkTransform,
-        images,
-        hideInk: inkHidden,
-      }
-    )
-    const pngBlob = await svgToPngBlob(svg, width, height, exportRes === '4k' ? 3840 : 2400)
-    downloadBlob(pngBlob, `${slug}-cursive-card.png`)
-    toast('Downloaded styled card PNG')
-  }
-
-  const handleDownloadSvg = (singleLine: boolean) => {
-    if (!stageGeometry.alignedStrokes.length) return
-    const { svg } = buildCursiveSvg(
-      stageGeometry.alignedStrokes,
-      SVG_W,
-      stageGeometry.svgHeight,
-      inkColor,
-      penType,
-      strokeWidth,
-      { singleLine, crop: true, inkTransform }
-    )
-    downloadBlob(
-      new Blob([svg], { type: 'image/svg+xml;charset=utf-8' }),
-      `${slug}-${singleLine ? 'single-line' : 'vector'}.svg`
-    )
-    toast(singleLine ? 'Downloaded single-line SVG' : 'Downloaded vector SVG')
+  const handleDownloadSvg = async (singleLine: boolean) => {
+    try {
+      const { svg } = pageSvg(await withInk(captureCanvasSnapshot()), { singleLine })
+      downloadBlob(new Blob([svg], { type: 'image/svg+xml;charset=utf-8' }), `${slug}-${singleLine ? 'single-line' : 'vector'}.svg`)
+      if (!singleLine) toast('Downloaded vector SVG')
+      else if (images.some((i) => !i.hidden)) toast('Downloaded single-line SVG with the main text only. Text boxes and images are left out')
+      else toast('Downloaded single-line SVG')
+    } catch {
+      failed()
+    }
   }
 
   const fullLetterHref = useMemo(() => {
@@ -1440,23 +1657,27 @@ export function CursiveStudio() {
   )
 
   const lineCount = text ? text.split('\n').length : 0
-  const canExport = stageGeometry.alignedStrokes.length > 0
+  const hasVisibleInk = Boolean(text.trim()) && !inkHidden
+  const canExport = hasVisibleInk || images.some((i) => !i.hidden)
+  const activeText = selectedTextItem?.textData?.text ?? text
+  const cantWrite = toPenText(activeText).unsupported
+  const handPreviews = useHandPreviews(previewPhrase(activeText), busy)
 
-  const sizeFill = `${Math.max(0, Math.min(100, ((effectiveFontSize - 32) / (128 - 32)) * 100))}%`
+  const sizeFill = `${Math.max(0, Math.min(100, ((effectiveFontSize - MIN_SIZE) / (MAX_SIZE - MIN_SIZE)) * 100))}%`
   // Neatness runs the other way from temperature: 0.45 (loosest) is 0%, 0.08 (neatest) is 100%.
   const neatPct = Math.round(((0.45 - effectiveTemperature) / (0.45 - 0.08)) * 100)
   const flowFill = `${neatPct}%`
   const widthFill = `${((effectiveStrokeWidth - 1.1) / (3.2 - 1.1)) * 100}%`
 
   return (
-    <div className="app-shell">
+    <div className="app-shell cursive-ed">
       <div className="ed-page">
         <section className="ed-hero" aria-labelledby="cursive-hero-title">
           <h1 id="cursive-hero-title" className="ed-hero-title">
             Cursive generator: turn typed text into <span className="ed-hero-hand">cursive</span>
           </h1>
           <p className="ed-hero-lede">
-            Turn short notes, quotes, and names into cursive handwriting rendered stroke by stroke.
+            Real pen strokes, not a font. Type a name, note, or quote and watch it written in cursive.
           </p>
         </section>
 
@@ -1474,16 +1695,19 @@ export function CursiveStudio() {
                   maxLength={50}
                   aria-label="Document title"
                   size={Math.max(8, Math.min(28, docTitle.length + 1))}
-                  onChange={(e) => setDocTitle(e.target.value)}
+                  onChange={(e) => {
+                    dirtyRef.current = true
+                    setDocTitle(e.target.value)
+                  }}
                 />
               </div>
               <span className="ed-doc-meta">
-                {handObj.name} · {stageGeometry.alignedStrokes.length} strokes
+                {busy ? 'Writing…' : `${handObj.name} · ${geometry.alignedStrokes.length} strokes`}
               </span>
             </div>
 
             <div className="ed-top-actions" role="group" aria-label="Cursive actions">
-              <Button tone="ghost" className="ed-top-secondary" disabled={!canExport} onClick={handleReplay}>
+              <Button tone="ghost" className="ed-top-secondary" disabled={!geometry.totalPoints} onClick={handleReplay}>
                 Replay
               </Button>
               <SpeedButton className="ed-top-secondary ed-top-speed" value={speedId} onChange={setSpeedId} />
@@ -1541,7 +1765,7 @@ export function CursiveStudio() {
                     className="tool-dl-item"
                     onClick={() => {
                       setOpenPop(null)
-                      void handleDownloadTransparentPng()
+                      void handleDownloadPng(false)
                     }}
                   >
                     <span className="tool-dl-title">
@@ -1554,7 +1778,7 @@ export function CursiveStudio() {
                     className="tool-dl-item"
                     onClick={() => {
                       setOpenPop(null)
-                      void handleDownloadCardPng()
+                      void handleDownloadPng(true)
                     }}
                   >
                     <span className="tool-dl-title">
@@ -1565,9 +1789,10 @@ export function CursiveStudio() {
                   <button
                     type="button"
                     className="tool-dl-item"
+                    disabled={!hasVisibleInk}
                     onClick={() => {
                       setOpenPop(null)
-                      handleDownloadSvg(true)
+                      void handleDownloadSvg(true)
                     }}
                   >
                     <span className="tool-dl-title">
@@ -1580,7 +1805,7 @@ export function CursiveStudio() {
                     className="tool-dl-item"
                     onClick={() => {
                       setOpenPop(null)
-                      handleDownloadSvg(false)
+                      void handleDownloadSvg(false)
                     }}
                   >
                     <span className="tool-dl-title">
@@ -1588,21 +1813,19 @@ export function CursiveStudio() {
                     </span>
                     <span className="tool-dl-sub">Preserves thick-and-thin nib outlines</span>
                   </button>
-                  {pages.length > 1 && (
-                    <button
-                      type="button"
-                      className="tool-dl-item"
-                      onClick={() => {
-                        setOpenPop(null)
-                        void handleExportMultiPagePdf()
-                      }}
-                    >
-                      <span className="tool-dl-title">
-                        <FileDown size={14} /> Printable PDF ({pages.length} pages)
-                      </span>
-                      <span className="tool-dl-sub">All sheets combined into one PDF</span>
-                    </button>
-                  )}
+                  <button
+                    type="button"
+                    className="tool-dl-item"
+                    onClick={() => {
+                      setOpenPop(null)
+                      void handleExportPdf()
+                    }}
+                  >
+                    <span className="tool-dl-title">
+                      <FileDown size={14} /> Printable PDF{pages.length > 1 && ` (${pages.length} pages)`}
+                    </span>
+                    <span className="tool-dl-sub">{pages.length > 1 ? 'All sheets in one PDF' : 'This sheet, ready to print'}</span>
+                  </button>
                 </div>
               </Popover>
 
@@ -1657,18 +1880,7 @@ export function CursiveStudio() {
             </div>
           </header>
 
-          <ChipTrack
-            label="Studio view"
-            className="ed-tabs"
-            value={tab}
-            options={[
-              { value: 'text', label: 'Text & Styles' },
-              { value: 'preview', label: 'Preview' },
-            ]}
-            onChange={setTab}
-          />
-
-          <div className="ed-body" data-tab={tab}>
+          <div className="ed-body">
             <section className="ed-text" aria-label="Cursive text and style picker">
               <div className="ed-toolbar">
                 <ToolButton label="Undo (Ctrl+Z)" icon={<Undo2 size={15} />} disabled={!canUndo} onClick={handleUndo} />
@@ -1697,8 +1909,8 @@ export function CursiveStudio() {
                   <ImagePlus size={13} aria-hidden="true" />
                   Image
                 </button>
-                <input ref={overlayFileRef} type="file" accept="image/*" style={{ display: 'none' }} onChange={handleOverlayFile} />
-                <input ref={bgFileRef} type="file" accept="image/*" style={{ display: 'none' }} onChange={handleBgFile} />
+                <input ref={overlayFileRef} type="file" aria-label="Upload image overlay" accept="image/*" style={{ display: 'none' }} onChange={handleOverlayFile} />
+                <input ref={bgFileRef} type="file" aria-label="Upload background photo" accept="image/*" style={{ display: 'none' }} onChange={handleBgFile} />
               </div>
 
               <div className="cursive-input-wrap">
@@ -1725,7 +1937,7 @@ export function CursiveStudio() {
                           className="ed-elem-action"
                           title="Generate a fresh cursive take"
                           onClick={() =>
-                            updateTextLayer(selectedTextItem.id, { seed: Math.floor(Math.random() * 10000) }, true)
+                            updateTextLayer(selectedTextItem.id, { seed: newSeed() }, true)
                           }
                         >
                           Rewrite
@@ -1752,28 +1964,27 @@ export function CursiveStudio() {
                   ref={textareaRef}
                   className="cursive-input"
                   aria-label={selectedTextItem ? 'Edit selected text box' : 'Cursive phrase or quote'}
-                  rows={3}
+                  rows={2}
                   value={selectedTextItem ? selectedTextItem.textData!.text : text}
                   placeholder={selectedTextItem ? 'Type words for this text box…' : 'Type a name, quote, or short invitation...'}
-                  onFocus={() => {
-                    if (selectedTextItem) {
-                      sliderSnapRef.current = captureCanvasSnapshot()
-                    }
+                  onFocus={(e) => {
+                    // The first visit to the box selects the sample, so typing replaces it.
+                    if (sampleSeenRef.current) return
+                    sampleSeenRef.current = true
+                    const ta = e.currentTarget
+                    if (!selectedTextItem && isSampleText(text)) requestAnimationFrame(() => ta.select())
                   }}
                   onChange={(e) => {
                     const v = e.target.value
                     if (selectedTextItem) {
-                      if (sliderSnapRef.current) {
-                        pushHistory(sliderSnapRef.current)
-                        sliderSnapRef.current = null
-                      }
+                      pushGesture(`text-${selectedTextItem.id}`)
                       updateTextLayer(selectedTextItem.id, { text: v }, false, true)
-                      return
-                    }
-                    setText(v)
-                    triggerSynthesis(v, writer, temperature, seed, false)
+                    } else editMainText(v)
                   }}
                 />
+                <p className="cursive-note" role="status">
+                  {cantWrite.length > 0 && `These characters can't be written yet: ${cantWrite.slice(0, 12).join(' ')}`}
+                </p>
               </div>
 
               <div className="ed-elem-panel">
@@ -1790,24 +2001,11 @@ export function CursiveStudio() {
                         <RotateCw size={12} aria-hidden="true" />
                         <span>New take</span>
                       </button>
-                      <button
-                        type="button"
-                        className="ed-elem-action"
-                        title="Try another cursive hand"
-                        aria-label="Random hand"
-                        onClick={() => {
-                          setDiceSpin((k) => k + 1)
-                          handleRandomHand()
-                        }}
-                      >
-                        <Dices key={diceSpin} size={12} className={diceSpin ? 'ed-dice-spin' : undefined} aria-hidden="true" />
-                        <span>Random</span>
-                      </button>
                     </span>
                   </div>
                   <div className="cursive-style-grid" role="radiogroup" aria-label="Cursive handwriting styles">
                     {CURSIVE_HANDS.map((h) => {
-                      const preview = WRITER_PREVIEWS[h.id]
+                      const preview = handPreviews[h.id]
                       const active = effectiveHandId === h.id
                       return (
                         <button
@@ -1821,10 +2019,11 @@ export function CursiveStudio() {
                             <svg
                               className="cursive-style-svg"
                               viewBox={preview.viewBox}
+                              preserveAspectRatio="xMinYMid meet"
                               style={{ color: effectiveInkColor }}
                               aria-hidden="true"
                             >
-                              <g fill="none" stroke="currentColor" strokeWidth={2.05} strokeLinecap="round" strokeLinejoin="round">
+                              <g fill="none" stroke="currentColor" strokeWidth={preview === WRITER_PREVIEWS[h.id] ? 2.05 : 0.85} strokeLinecap="round" strokeLinejoin="round">
                                 {preview.paths.map((d, idx) => (
                                   <path key={idx} d={d} />
                                 ))}
@@ -1861,13 +2060,14 @@ export function CursiveStudio() {
                     </span>
                     <input
                       type="range"
-                      min={32}
-                      max={128}
+                      min={MIN_SIZE}
+                      max={MAX_SIZE}
                       step={2}
                       value={effectiveFontSize}
                       style={{ '--fill': sizeFill } as CSSProperties}
                       onChange={(e) => {
                         const nextSz = Number(e.target.value)
+                        pushGesture('size')
                         if (selectedTextItem) {
                           updateTextLayer(selectedTextItem.id, { fontSize: nextSz, renderMode: 'cursive', font: 'hand' }, false, true)
                           return
@@ -1876,6 +2076,21 @@ export function CursiveStudio() {
                       }}
                     />
                   </label>
+                  {!selectedTextItem && (
+                    <button
+                      type="button"
+                      className="tool-pop-item cursive-fit"
+                      aria-pressed={fontSize === null}
+                      onClick={() => {
+                        if (fontSize === null) return
+                        pushHistory()
+                        setFontSize(null)
+                      }}
+                    >
+                      <Maximize2 size={13} aria-hidden="true" />
+                      <span>Fit to paper</span>
+                    </button>
+                  )}
                   </Panel.Section>
                 </Popover>
                 <Popover
@@ -1901,6 +2116,7 @@ export function CursiveStudio() {
                       style={{ '--fill': flowFill } as CSSProperties}
                       onChange={(e) => {
                         const nextT = Math.round((0.53 - Number(e.target.value)) * 100) / 100
+                        pushGesture('neat')
                         if (selectedTextItem) {
                           updateTextLayer(selectedTextItem.id, { temperature: nextT, renderMode: 'cursive', font: 'hand' }, false, true)
                           return
@@ -1996,7 +2212,8 @@ export function CursiveStudio() {
                       onChange={(nextPen) => {
                         if (selectedTextItem) {
                           updateTextLayer(selectedTextItem.id, { penType: nextPen }, true)
-                        } else {
+                        } else if (nextPen !== penType) {
+                          pushHistory()
                           setPenType(nextPen)
                         }
                       }}
@@ -2012,7 +2229,7 @@ export function CursiveStudio() {
                               type="button"
                               className="tool-pop-item"
                               aria-pressed={align === 'left'}
-                              onClick={() => setAlign('left')}
+                              onClick={() => changeAlign('left')}
                             >
                               <AlignLeft size={13} aria-hidden="true" />
                               <span>Left</span>
@@ -2021,7 +2238,7 @@ export function CursiveStudio() {
                               type="button"
                               className="tool-pop-item"
                               aria-pressed={align === 'center'}
-                              onClick={() => setAlign('center')}
+                              onClick={() => changeAlign('center')}
                             >
                               <AlignCenter size={13} aria-hidden="true" />
                               <span>Center</span>
@@ -2044,6 +2261,7 @@ export function CursiveStudio() {
                           style={{ '--fill': widthFill } as CSSProperties}
                           onChange={(e) => {
                             const nextW = Number(e.target.value)
+                            pushGesture('nib')
                             if (selectedTextItem) {
                               updateTextLayer(selectedTextItem.id, { strokeWidth: nextW, renderMode: 'cursive', font: 'hand' }, false, true)
                               return
@@ -2063,7 +2281,7 @@ export function CursiveStudio() {
                   trigger={pill(
                     'Ink',
                     <>
-                      <span className="ed-pill-swatch" style={{ background: effectiveInkColor }} aria-hidden="true" />
+                      <span className="ed-pill-dot" style={{ background: effectiveInkColor }} aria-hidden="true" />
                       {inkName(effectiveInkColor)}
                     </>
                   )}
@@ -2082,9 +2300,7 @@ export function CursiveStudio() {
                           onClick={() => {
                             if (selectedTextItem) {
                               updateTextLayer(selectedTextItem.id, { color: p.color }, true)
-                            } else {
-                              setInkColor(p.color)
-                            }
+                            } else changeInk(p.color)
                           }}
                         />
                       ))}
@@ -2093,21 +2309,10 @@ export function CursiveStudio() {
                           type="color"
                           aria-label="Custom ink color"
                           value={effectiveInkColor}
-                          onPointerDown={() => {
-                            if (selectedTextItem) sliderSnapRef.current = captureCanvasSnapshot()
-                          }}
                           onChange={(e) => {
-                            const v = e.target.value
-                            if (selectedTextItem) {
-                              const rec = Boolean(sliderSnapRef.current)
-                              if (sliderSnapRef.current) {
-                                pushHistory(sliderSnapRef.current)
-                                sliderSnapRef.current = null
-                              }
-                              updateTextLayer(selectedTextItem.id, { color: v }, !rec, true)
-                            } else {
-                              setInkColor(v)
-                            }
+                            pushGesture('ink')
+                            if (selectedTextItem) updateTextLayer(selectedTextItem.id, { color: e.target.value }, false, true)
+                            else setInkColor(e.target.value)
                           }}
                         />
                       </label>
@@ -2117,9 +2322,7 @@ export function CursiveStudio() {
                       onChange={(hex) => {
                         if (selectedTextItem) {
                           updateTextLayer(selectedTextItem.id, { color: hex }, true)
-                        } else {
-                          setInkColor(hex)
-                        }
+                        } else changeInk(hex)
                       }}
                     />
                   </Panel.Section>
@@ -2141,7 +2344,11 @@ export function CursiveStudio() {
                           type="button"
                           className="tool-pop-item"
                           aria-pressed={bgMode === b.id}
-                          onClick={() => setBgMode(b.id)}
+                          onClick={() => {
+                            if (b.id === bgMode) return
+                            pushHistory()
+                            setBgMode(b.id)
+                          }}
                         >
                           <span className="tool-pop-dot" style={{ background: b.hex }} />
                           <span>{b.label}</span>
@@ -2163,6 +2370,7 @@ export function CursiveStudio() {
                           type="button"
                           className="tool-pop-item"
                           onClick={() => {
+                            pushHistory()
                             setBgPhoto(null)
                             setBgMode('cream')
                           }}
@@ -2188,16 +2396,7 @@ export function CursiveStudio() {
                   <div
                     ref={cardRef}
                     className={`cursive-stage-card bg-${bgMode}`}
-                    style={
-                      zoom === 1
-                        ? { position: 'relative' }
-                        : {
-                            position: 'relative',
-                            width: `${Math.round(zoom * 100)}%`,
-                            maxWidth: 'none',
-                            flexShrink: 0,
-                          }
-                    }
+                    style={{ '--zoom': zoom, '--aspect': SVG_W / geometry.svgHeight } as CSSProperties}
                     onClick={(e) => {
                       e.stopPropagation()
                       if (!svgBox || !cardRef.current) {
@@ -2208,9 +2407,9 @@ export function CursiveStudio() {
                       const xPct = ((e.clientX - rect.left) / Math.max(1, rect.width)) * 100
                       const yPct = ((e.clientY - rect.top) / Math.max(1, rect.height)) * 100
                       const baseCx = ((svgBox.x + svgBox.w / 2) / SVG_W) * 100
-                      const baseCy = ((svgBox.y + svgBox.h / 2) / stageGeometry.svgHeight) * 100
+                      const baseCy = ((svgBox.y + svgBox.h / 2) / geometry.svgHeight) * 100
                       const hw = ((svgBox.w / SVG_W) * 100 * inkTransform.scale) / 2
-                      const hh = ((svgBox.h / stageGeometry.svgHeight) * 100 * inkTransform.scale) / 2
+                      const hh = ((svgBox.h / geometry.svgHeight) * 100 * inkTransform.scale) / 2
                       const cx = baseCx + inkTransform.dxPct
                       const cy = baseCy + inkTransform.dyPct
                       const inBox = xPct >= cx - hw - 6 && xPct <= cx + hw + 6 && yPct >= cy - hh - 6 && yPct <= cy + hh + 6
@@ -2219,8 +2418,7 @@ export function CursiveStudio() {
                     onDoubleClick={(e) => {
                       e.stopPropagation()
                       setSelectedId('ink')
-                      setTab('text')
-                      requestAnimationFrame(() => textareaRef.current?.focus())
+                      setEditingTextId('ink')
                     }}
                     onDragOver={(e) => {
                       if (e.dataTransfer.types.includes(TEXT_DRAG_MIME)) {
@@ -2249,7 +2447,7 @@ export function CursiveStudio() {
                         const approxH =
                           im.widthPct *
                           (im.naturalHeight / Math.max(1, im.naturalWidth)) *
-                          (SVG_W / Math.max(1, stageGeometry.svgHeight))
+                          (SVG_W / Math.max(1, geometry.svgHeight))
                         if (
                           Math.abs(xPct - im.xPct) <= im.widthPct / 2 + 2 &&
                           Math.abs(yPct - im.yPct) <= approxH / 2 + 3
@@ -2260,9 +2458,9 @@ export function CursiveStudio() {
                       }
                       if (!targetId && svgBox) {
                         const baseCx = ((svgBox.x + svgBox.w / 2) / SVG_W) * 100
-                        const baseCy = ((svgBox.y + svgBox.h / 2) / stageGeometry.svgHeight) * 100
+                        const baseCy = ((svgBox.y + svgBox.h / 2) / geometry.svgHeight) * 100
                         const hw = ((svgBox.w / SVG_W) * 100 * inkTransform.scale) / 2
-                        const hh = ((svgBox.h / stageGeometry.svgHeight) * 100 * inkTransform.scale) / 2
+                        const hh = ((svgBox.h / geometry.svgHeight) * 100 * inkTransform.scale) / 2
                         const cx = baseCx + inkTransform.dxPct
                         const cy = baseCy + inkTransform.dyPct
                         if (xPct >= cx - hw - 5 && xPct <= cx + hw + 5 && yPct >= cy - hh - 5 && yPct <= cy + hh + 5) {
@@ -2313,7 +2511,7 @@ export function CursiveStudio() {
 
                     <svg
                       ref={svgRef}
-                      viewBox={`0 0 ${SVG_W} ${stageGeometry.svgHeight}`}
+                      viewBox={`0 0 ${SVG_W} ${geometry.svgHeight}`}
                       className="cursive-stage-svg"
                       style={{ position: 'relative', zIndex: 2 }}
                       role="img"
@@ -2337,7 +2535,7 @@ export function CursiveStudio() {
                         x={14}
                         y={14}
                         width={SVG_W - 28}
-                        height={stageGeometry.svgHeight - 28}
+                        height={geometry.svgHeight - 28}
                         fill="none"
                         stroke={bgMode === 'cream' ? '#9A6B2F' : '#7C582B'}
                         strokeOpacity={bgMode === 'cream' ? 0.22 : 0.28}
@@ -2346,12 +2544,12 @@ export function CursiveStudio() {
                     )}
 
                     {bgMode === 'ruled' &&
-                      stageGeometry.ruleYs.map((ry, idx) => (
+                      geometry.ruleYs.map((ry, idx) => (
                         <line key={idx} x1={28} y1={ry} x2={SVG_W - 28} y2={ry} stroke="#D6E2EE" strokeWidth={1} />
                       ))}
 
                     {errMsg && !sliced.paths.length && (
-                      <text className="sheet-wait" x={SVG_W / 2} y={stageGeometry.svgHeight / 2} textAnchor="middle">
+                      <text className="sheet-wait" x={SVG_W / 2} y={geometry.svgHeight / 2} textAnchor="middle">
                         {errMsg}
                       </text>
                     )}
@@ -2361,7 +2559,7 @@ export function CursiveStudio() {
                         {[0.58, 0.72, 0.44].slice(0, Math.min(3, Math.max(1, lineCount))).map((ratio, idx, arr) => {
                           const w = Math.round(INNER_W * ratio)
                           const totalH = arr.length * 28
-                          const startY = stageGeometry.svgHeight / 2 - totalH / 2
+                          const startY = geometry.svgHeight / 2 - totalH / 2
                           return (
                             <rect
                               key={idx}
@@ -2381,9 +2579,9 @@ export function CursiveStudio() {
 
                     {!inkHidden && (() => {
                       const pivX = svgBox ? svgBox.x + svgBox.w / 2 : SVG_W / 2
-                      const pivY = svgBox ? svgBox.y + svgBox.h / 2 : stageGeometry.svgHeight / 2
+                      const pivY = svgBox ? svgBox.y + svgBox.h / 2 : geometry.svgHeight / 2
                       const dxSvg = (inkTransform.dxPct / 100) * SVG_W
-                      const dySvg = (inkTransform.dyPct / 100) * stageGeometry.svgHeight
+                      const dySvg = (inkTransform.dyPct / 100) * geometry.svgHeight
                       const hasT =
                         Math.abs(dxSvg) > 0.01 ||
                         Math.abs(dySvg) > 0.01 ||
@@ -2436,9 +2634,9 @@ export function CursiveStudio() {
                       svgBox &&
                       (() => {
                         const baseCxPct = ((svgBox.x + svgBox.w / 2) / SVG_W) * 100
-                        const baseCyPct = ((svgBox.y + svgBox.h / 2) / stageGeometry.svgHeight) * 100
+                        const baseCyPct = ((svgBox.y + svgBox.h / 2) / geometry.svgHeight) * 100
                         const baseWPct = (svgBox.w / SVG_W) * 100
-                        const baseHPct = (svgBox.h / stageGeometry.svgHeight) * 100
+                        const baseHPct = (svgBox.h / geometry.svgHeight) * 100
                         const cxPct = baseCxPct + inkTransform.dxPct
                         const cyPct = baseCyPct + inkTransform.dyPct
                         const wPct = baseWPct * inkTransform.scale
@@ -2592,14 +2790,8 @@ export function CursiveStudio() {
                                   aria-label="Ink opacity"
                                   className="float-range"
                                   style={{ '--fill': `${((inkTransform.opacity - 0.2) / 0.8) * 100}%` } as CSSProperties}
-                                  onPointerDown={() => {
-                                    sliderSnapRef.current = captureCanvasSnapshot()
-                                  }}
                                   onChange={(e) => {
-                                    if (sliderSnapRef.current) {
-                                      pushHistory(sliderSnapRef.current)
-                                      sliderSnapRef.current = null
-                                    }
+                                    pushGesture('opacity')
                                     setInkTransform((t) => ({ ...t, opacity: Number(e.target.value) }))
                                   }}
                                 />
@@ -2797,7 +2989,7 @@ export function CursiveStudio() {
                                       onClick={() =>
                                         updateTextLayer(
                                           imgItem.id,
-                                          { seed: Math.floor(Math.random() * 10000) },
+                                          { seed: newSeed() },
                                           true
                                         )
                                       }
@@ -2835,16 +3027,9 @@ export function CursiveStudio() {
                                         type="color"
                                         value={imgItem.textData.color}
                                         aria-label="Text color"
-                                        onPointerDown={() => {
-                                          sliderSnapRef.current = captureCanvasSnapshot()
-                                        }}
                                         onChange={(e) => {
-                                          const rec = Boolean(sliderSnapRef.current)
-                                          if (sliderSnapRef.current) {
-                                            pushHistory(sliderSnapRef.current)
-                                            sliderSnapRef.current = null
-                                          }
-                                          updateTextLayer(imgItem.id, { color: e.target.value }, !rec, true)
+                                          pushGesture('ink')
+                                          updateTextLayer(imgItem.id, { color: e.target.value }, false, true)
                                         }}
                                       />
                                     </span>
@@ -2933,14 +3118,8 @@ export function CursiveStudio() {
                                   aria-label="Image opacity"
                                   className="float-range"
                                   style={{ '--fill': `${((imgItem.opacity - 0.15) / 0.85) * 100}%` } as CSSProperties}
-                                  onPointerDown={() => {
-                                    sliderSnapRef.current = captureCanvasSnapshot()
-                                  }}
                                   onChange={(e) => {
-                                    if (sliderSnapRef.current) {
-                                      pushHistory(sliderSnapRef.current)
-                                      sliderSnapRef.current = null
-                                    }
+                                    pushGesture('opacity')
                                     const nextOp = Number(e.target.value)
                                     setImages((prev) =>
                                       prev.map((x) => (x.id === imgItem.id ? { ...x, opacity: nextOp } : x))
@@ -3050,8 +3229,7 @@ export function CursiveStudio() {
                                 setCtxMenu(null)
                                 if (ctxMenu.targetId === 'ink') {
                                   setSelectedId('ink')
-                                  setTab('text')
-                                  requestAnimationFrame(() => textareaRef.current?.focus())
+                                  setEditingTextId('ink')
                                 } else if (targetItem) {
                                   setSelectedId(targetItem.id)
                                   setEditingTextId(targetItem.id)
@@ -3076,20 +3254,21 @@ export function CursiveStudio() {
                               <span>Crop image</span>
                             </button>
                           ) : null}
-                          <button
-                            type="button"
-                            className="sheet-ctx-item"
-                            role="menuitem"
-                            onClick={() => {
-                              const id = ctxMenu.targetId
-                              setCtxMenu(null)
-                              if (id) setSelectedId(id)
-                              requestAnimationFrame(() => handleDuplicateSelected())
-                            }}
-                          >
-                            <Copy size={14} aria-hidden="true" />
-                            <span>Duplicate</span>
-                          </button>
+                          {targetItem && (
+                            <button
+                              type="button"
+                              className="sheet-ctx-item"
+                              role="menuitem"
+                              onClick={() => {
+                                setCtxMenu(null)
+                                setSelectedId(targetItem.id)
+                                requestAnimationFrame(() => shortcutHandlersRef.current.duplicate())
+                              }}
+                            >
+                              <Copy size={14} aria-hidden="true" />
+                              <span>Duplicate</span>
+                            </button>
+                          )}
                           {(ctxMenu.targetId === 'ink' ||
                             (targetItem?.kind === 'text' && (targetItem.textData?.renderMode ?? 'cursive') !== 'font')) && (
                             <button
@@ -3100,13 +3279,14 @@ export function CursiveStudio() {
                                 const id = ctxMenu.targetId
                                 setCtxMenu(null)
                                 if (id === 'ink') {
-                                  const nextSeed = Math.floor(Math.random() * 10000)
+                                  const nextSeed = newSeed()
+                                  pushHistory()
                                   setSeed(nextSeed)
                                   triggerSynthesis(text, writer, temperature, nextSeed, true)
                                 } else if (targetItem) {
                                   updateTextLayer(
                                     targetItem.id,
-                                    { seed: Math.floor(Math.random() * 10000) },
+                                    { seed: newSeed() },
                                     true
                                   )
                                 }
@@ -3246,7 +3426,8 @@ export function CursiveStudio() {
               <StudioPageRail
                 pages={pages.map((p, k) => ({
                   id: p.id,
-                  paperColor: bgMode === 'photo' ? '#f3efe6' : bgObj.hex,
+                  paperColor:
+                    CURSIVE_BACKGROUNDS.find((b) => b.id === (k === activePageIdx ? bgMode : p.bgMode))?.hex ?? '#f3efe6',
                   thumbUrl: p.thumbUrl,
                   hasText: k === activePageIdx ? Boolean(text.trim()) : Boolean(p.text.trim()),
                   overlayCount: k === activePageIdx ? images.length : p.images.length,
@@ -3261,7 +3442,10 @@ export function CursiveStudio() {
             </section>
           </div>
         </section>
+
+        <CursiveCopyStrip text={text} />
       </div>
+      {copyHost && createPortal(<CursiveCopyBox text={text} onTextChange={editMainText} />, copyHost)}
     </div>
   )
 }

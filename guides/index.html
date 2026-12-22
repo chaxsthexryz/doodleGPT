@@ -36,10 +36,21 @@
     <script type="application/ld+json">
       {
         "@context": "https://schema.org",
-        "@type": "CollectionPage",
-        "name": "tackii Guides",
-        "url": "https://tackii.com/guides/",
-        "description": "Step-by-step tutorials for realistic browser-based text-to-handwriting, uploaded PDF worksheets, Cricut single-line SVGs, and printed cards."
+        "@graph": [
+          {
+            "@type": "CollectionPage",
+            "name": "tackii Guides",
+            "url": "https://tackii.com/guides/",
+            "description": "Step-by-step tutorials for realistic browser-based text-to-handwriting, uploaded PDF worksheets, Cricut single-line SVGs, and printed cards."
+          },
+          {
+            "@type": "BreadcrumbList",
+            "itemListElement": [
+              { "@type": "ListItem", "position": 1, "name": "Home", "item": "https://tackii.com/" },
+              { "@type": "ListItem", "position": 2, "name": "Guides", "item": "https://tackii.com/guides/" }
+            ]
+          }
+        ]
       }
     </script>
     <link rel="preconnect" href="https://fonts.googleapis.com" />
@@ -64,6 +75,7 @@
           </p>
           <div class="hub-actions">
             <a class="ui-btn" data-tone="primary" data-size="md" href="/text-to-handwriting/">Open Text to Handwriting</a>
+            <a class="ui-btn" data-tone="ghost" data-size="md" href="/cursive-generator/">Cursive Generator</a>
             <a class="ui-btn" data-tone="ghost" data-size="md" href="/">Explore tools</a>
           </div>
         </div>

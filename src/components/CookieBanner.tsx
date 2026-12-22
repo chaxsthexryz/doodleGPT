@@ -1,8 +1,9 @@
 /* Motion inspired by Motion Brew privacy-banner (MIT, (c) 2026 Md Eftakher) https://motion-brew.com/components/privacy-banner */
-import { useEffect, useId, useRef, useState } from 'react'
+import { Suspense, lazy, useEffect, useId, useRef, useState } from 'react'
 import { X } from 'lucide-react'
 import { Button } from './ui/Button'
-import { PeekingBird } from './PeekingBird'
+
+const LazyPeekingBird = lazy(() => import('./PeekingBird').then((m) => ({ default: m.PeekingBird })))
 
 /*
  * Cookie consent (Doop P-04 banner, P-05 settings) + Google Consent Mode v2.
@@ -41,7 +42,16 @@ export function getConsent(): Consent | null {
   }
 }
 
-// gtag must push the `arguments` object itself, not an array (Google's snippet does the same).
+function defaultConsentGranted(): boolean {
+  if (typeof window === 'undefined') return false
+  if (!Array.isArray(window.dataLayer) || window.dataLayer.length === 0) return false
+  try {
+    const tz = Intl.DateTimeFormat().resolvedOptions().timeZone || ''
+    return !/^(Europe|Atlantic)\//.test(tz)
+  } catch {
+    return true
+  }
+}
 function gtag(..._args: unknown[]) {
   ;(window.dataLayer = window.dataLayer || []).push(arguments)
 }
@@ -77,6 +87,14 @@ export function initConsent() {
       if (e.key !== 'Escape') return
       document.querySelectorAll<HTMLDetailsElement>('details.site-nav-drop[open]').forEach((el) => {
         el.removeAttribute('open')
+      })
+    })
+    document.addEventListener('focusout', () => {
+      requestAnimationFrame(() => {
+        const active = document.activeElement
+        document.querySelectorAll<HTMLDetailsElement>('details.site-nav-drop[open]').forEach((el) => {
+          if (!active || !el.contains(active)) el.removeAttribute('open')
+        })
       })
     })
   }
@@ -151,16 +169,50 @@ export function CookieBanner() {
   // Hidden until advertising is approved and enabled; Cookie settings dialog remains accessible if linked.
   const [banner, setBanner] = useState<'shown' | 'leaving' | 'gone'>('gone')
   const [settingsOpen, setSettingsOpen] = useState(false)
-  const [adsDraft, setAdsDraft] = useState(false)
-  const [analyticsDraft, setAnalyticsDraft] = useState(false)
+  const [adsDraft, setAdsDraft] = useState(() => getConsent()?.ads ?? defaultConsentGranted())
+  const [analyticsDraft, setAnalyticsDraft] = useState(() => {
+    const saved = getConsent()
+    return saved?.analytics ?? saved?.ads ?? defaultConsentGranted()
+  })
+  const [birdReady, setBirdReady] = useState(false)
+  const [openFeedbackOnMount, setOpenFeedbackOnMount] = useState(false)
   const dialogRef = useRef<HTMLDialogElement>(null)
   const id = useId()
 
   useEffect(() => {
+    if (birdReady) return
+    const onPreIdleFeedback = (e: MouseEvent) => {
+      const target = e.target as Element | null
+      if (!target?.closest('a.site-header-feedback')) return
+      e.preventDefault()
+      setOpenFeedbackOnMount(true)
+      setBirdReady(true)
+    }
+    document.addEventListener('click', onPreIdleFeedback, true)
+    let idleId = 0
+    let timerId = 0
+    const w = window as Window & {
+      requestIdleCallback?: (cb: () => void, opts?: { timeout: number }) => number
+      cancelIdleCallback?: (id: number) => void
+    }
+    if (typeof w.requestIdleCallback === 'function') {
+      idleId = w.requestIdleCallback(() => setBirdReady(true), { timeout: 1500 })
+    } else {
+      timerId = window.setTimeout(() => setBirdReady(true), 1200)
+    }
+    return () => {
+      document.removeEventListener('click', onPreIdleFeedback, true)
+      if (idleId && typeof w.cancelIdleCallback === 'function') w.cancelIdleCallback(idleId)
+      if (timerId) window.clearTimeout(timerId)
+    }
+  }, [birdReady])
+
+  useEffect(() => {
     const open = () => {
       const saved = getConsent()
-      setAdsDraft(saved?.ads ?? false)
-      setAnalyticsDraft(saved?.analytics ?? saved?.ads ?? false)
+      const def = defaultConsentGranted()
+      setAdsDraft(saved?.ads ?? def)
+      setAnalyticsDraft(saved?.analytics ?? saved?.ads ?? def)
       setSettingsOpen(true)
     }
     const onClick = (e: MouseEvent) => {
@@ -278,7 +330,11 @@ export function CookieBanner() {
           </div>
         )}
       </dialog>
-      <PeekingBird />
+      {birdReady && (
+        <Suspense fallback={null}>
+          <LazyPeekingBird initialOpenFeedback={openFeedbackOnMount} />
+        </Suspense>
+      )}
     </>
   )
 }

@@ -1,9 +1,10 @@
-import { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import { Suspense, lazy, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { ArrowRight, Check, ChevronDown, Copy, Dices, Download, Droplets, FastForward, FileCode2, MoreHorizontal, RotateCw, Sparkles, Wand2 } from 'lucide-react'
 import { SheetZoom } from './ui/SheetZoom'
 import { DRAWING_IDEAS, INK_PRESETS } from '../data/templates'
 import { penEngine, type EngineSnapshot } from '../engine/engineClient'
 import type { PenType } from '../types/letter'
+import { clearDraft, loadDraft, useAutosave } from '../utils/autosave'
 import { penGroupAttrs, penLook, penStrokePath, slicePenStrokes } from '../utils/penTypes'
 import { layoutDrawingBlock } from '../utils/strokeLayout'
 import { WET_QUALITY_OPTIONS, copyCanvasPngToClipboard, detectDefaultWetQuality, type WetQuality } from '../utils/wetInkExport'
@@ -20,6 +21,31 @@ import { toast } from './ui/Toast'
 
 const WetInkDoodleCanvas = lazy(() => import('./WetInkDoodleCanvas'))
 
+export const DOODLE_HANDOFF_KEY = 'tackii.doodle.handoff'
+const DRAFT_KEY = 'doodle'
+const DRAFT_VERSION = 1
+
+const clampZoom = (v: number) => Math.max(0.4, Math.min(2.4, Math.round(v * 100) / 100))
+
+interface DoodleDraft {
+  prompt: string
+  activePrompt: string
+  detailId: string
+  seed: number
+  selectedIdx: number
+  inkColor: string
+  penType: PenType
+  strokeWidth: number
+  bgMode: 'checker' | 'white' | 'cream'
+  polishLines: boolean
+  wetInkMode: boolean
+  wetNibId: string
+  wetSpecialInkId: string | null
+  wetPaperPreset: string
+  wetInkColor: string
+  candidates: Array<{ seed: number; points: number[] | null }>
+}
+
 interface CandidateTake {
   seed: number
   points: Float32Array | null
@@ -31,11 +57,11 @@ type PopId = 'detail' | 'ink' | 'pen' | 'bg' | 'paper' | 'download'
 const WET_DOODLE_PAPERS = ['Cream office', 'Smooth notebook', 'Antique laid', 'Washi', 'Navy'] as const
 
 const DETAIL_PRESETS: DetailPreset[] = [
-  { id: 'icons', label: 'Clean Icon (12 strokes)', short: 'Clean Icon', strokes: 12, defaultSource: 'icons' },
-  { id: 'sketch', label: 'Hand Sketch (16 strokes)', short: 'Sketch', strokes: 16, defaultSource: 'tuberlin' },
+  { id: 'icons', label: 'Clean Icon', short: 'Clean Icon', strokes: 12, defaultSource: 'icons' },
+  { id: 'sketch', label: 'Hand Sketch', short: 'Sketch', strokes: 16, defaultSource: 'tuberlin' },
   { id: 'auto', label: 'Balanced (Auto)', short: 'Auto', strokes: null, defaultSource: '' },
-  { id: 'simple', label: 'Minimal (8 strokes)', short: 'Minimal', strokes: 8, defaultSource: 'seva' },
-  { id: 'detailed', label: 'Detailed (18 strokes)', short: 'Detailed', strokes: 18, defaultSource: 'tuberlin' },
+  { id: 'simple', label: 'Minimal', short: 'Minimal', strokes: 8, defaultSource: 'seva' },
+  { id: 'detailed', label: 'Detailed', short: 'Detailed', strokes: 18, defaultSource: 'tuberlin' },
 ]
 
 const BG_MODES = [
@@ -86,7 +112,7 @@ ${paths}
 
 export function DoodleStudio() {
   const [engine, setEngine] = useState<EngineSnapshot>(() => penEngine.getSnapshot())
-  const [tab, setTab] = useState<'text' | 'preview'>('preview')
+  const [tab, setTab] = useState<'text' | 'preview'>('text')
   const [openPop, setOpenPop] = useState<PopId | null>(null)
   const [moreOpen, setMoreOpen] = useState(false)
   const [prompt, setPrompt] = useState('a coffee cup')
@@ -107,8 +133,28 @@ export function DoodleStudio() {
   const [candidates, setCandidates] = useState<CandidateTake[]>([])
   const [selectedIdx, setSelectedIdx] = useState(0)
   const [busy, setBusy] = useState(false)
+  const [genError, setGenError] = useState<string | null>(null)
+  const [ready, setReady] = useState(false)
+  const dirtyRef = useRef(false)
   const [copiedSvg, setCopiedSvg] = useState(false)
-  const [zoom, setZoom] = useState(1)
+  const [zoom, setZoomState] = useState(1)
+  const zoomRef = useRef(1)
+  zoomRef.current = zoom
+  const stageScrollRef = useRef<HTMLDivElement>(null)
+  const cardRef = useRef<HTMLDivElement>(null)
+  const zoomAnchorRef = useRef<{ rx: number; ry: number; vx: number; vy: number } | null>(null)
+  const setZoom = (next: number, clientX?: number, clientY?: number) => {
+    const el = stageScrollRef.current
+    const card = cardRef.current
+    if (el && card && card.offsetWidth > 0 && card.offsetHeight > 0) {
+      const sr = el.getBoundingClientRect()
+      const cr = card.getBoundingClientRect()
+      const vx = clientX != null ? clientX - sr.left : el.clientWidth / 2
+      const vy = clientY != null ? clientY - sr.top : el.clientHeight / 2
+      zoomAnchorRef.current = { rx: (sr.left + vx - cr.left) / cr.width, ry: (sr.top + vy - cr.top) / cr.height, vx, vy }
+    }
+    setZoomState(next)
+  }
   const [ctxMenu, setCtxMenu] = useState<{ x: number; y: number; tileIdx: number | null } | null>(null)
   const [revealFrac, setRevealFrac] = useState(1)
   const animRafRef = useRef<number>(0)
@@ -149,16 +195,44 @@ export function DoodleStudio() {
     return () => window.removeEventListener('mousedown', onDown)
   }, [moreOpen])
 
-  const runGeneration = useCallback((nextPrompt: string, nextSeed: number, nextDetailId: string) => {
+  useEffect(() => {
+    const el = stageScrollRef.current
+    if (!el) return
+    const onWheel = (e: WheelEvent) => {
+      if (!(e.ctrlKey || e.metaKey)) return
+      e.preventDefault()
+      setZoom(clampZoom(zoomRef.current * Math.exp(-e.deltaY * 0.0025)), e.clientX, e.clientY)
+    }
+    el.addEventListener('wheel', onWheel, { passive: false })
+    return () => el.removeEventListener('wheel', onWheel)
+  }, [])
+
+  useLayoutEffect(() => {
+    const a = zoomAnchorRef.current
+    zoomAnchorRef.current = null
+    const el = stageScrollRef.current
+    const card = cardRef.current
+    if (!a || !el || !card) return
+    const sr = el.getBoundingClientRect()
+    const cr = card.getBoundingClientRect()
+    el.scrollLeft += cr.left - sr.left + a.rx * cr.width - a.vx
+    el.scrollTop += cr.top - sr.top + a.ry * cr.height - a.vy
+  }, [zoom])
+
+  const runGeneration = useCallback((nextPrompt: string, nextSeed: number, nextDetailId: string, markDirty = false) => {
     const clean = nextPrompt.trim()
     if (!clean) return
+    if (markDirty) dirtyRef.current = true
     const preset = DETAIL_PRESETS.find((d) => d.id === nextDetailId) ?? DETAIL_PRESETS[0]
     setActivePrompt(clean)
     setSelectedIdx(0)
+    setGenError(null)
     setBusy(true)
     setCandidates([
       { seed: nextSeed, points: null },
       { seed: nextSeed + 1, points: null },
+      { seed: nextSeed + 2, points: null },
+      { seed: nextSeed + 3, points: null },
     ])
     penEngine.enqueueDraw({
       blockId: 'doodle-studio-main',
@@ -168,7 +242,7 @@ export function DoodleStudio() {
       ink: 0.72,
       strokes: preset.strokes,
       seed: nextSeed,
-      count: 2,
+      count: 4,
       onFrame: (k, frameSeed, points) => {
         setCandidates((prev) => {
           const next = [...prev]
@@ -179,50 +253,116 @@ export function DoodleStudio() {
       onDone: () => setBusy(false),
       onError: (msg) => {
         setBusy(false)
-        toast(msg || 'Could not generate doodles', 'error')
+        const textMsg = msg || 'Could not load the sketch model. Check your connection and try again.'
+        setGenError(textMsg)
+        toast(textMsg, 'error')
       },
     })
   }, [])
 
-  const handleAddMoreTakes = useCallback(() => {
-    if (busy || !activePrompt.trim() || candidates.length >= 4) return
-    const offset = candidates.length
-    const preset = DETAIL_PRESETS.find((d) => d.id === detailId) ?? DETAIL_PRESETS[0]
-    const extraSeed = seed + offset * 17 + 11
-    setBusy(true)
-    setCandidates((prev) => [
-      ...prev,
-      { seed: extraSeed, points: null },
-      { seed: extraSeed + 1, points: null },
-    ])
-    penEngine.enqueueDraw({
-      blockId: 'doodle-studio-main',
-      prompt: activePrompt.trim(),
-      source: preset.defaultSource,
-      guidance: 2.0,
-      ink: 0.72,
-      strokes: preset.strokes,
-      seed: extraSeed,
-      count: 2,
-      onFrame: (k, frameSeed, points) => {
-        setCandidates((prev) => {
-          const next = [...prev]
-          next[offset + k] = { seed: frameSeed, points }
-          return next
-        })
-      },
-      onDone: () => setBusy(false),
-      onError: (msg) => {
-        setBusy(false)
-        toast(msg || 'Could not generate more takes', 'error')
-      },
-    })
-  }, [activePrompt, busy, candidates.length, detailId, seed])
+  const startFresh = useCallback(() => {
+    dirtyRef.current = false
+    void clearDraft(DRAFT_KEY)
+    setPrompt('a coffee cup')
+    setDetailId('icons')
+    setSeed(42)
+    setInkColor(INK_PRESETS[1].color)
+    setPenType('gel')
+    setStrokeWidth(2.2)
+    setBgMode('checker')
+    setPolishLines(true)
+    setWetInkMode(false)
+    runGeneration('a coffee cup', 42, 'icons', false)
+  }, [runGeneration])
 
   useEffect(() => {
-    runGeneration('a coffee cup', 42, 'icons')
-    return () => penEngine.cancelBlockJobs('doodle-studio-main')
-  }, [runGeneration])
+    let live = true
+    void (async () => {
+      const saved = await loadDraft<DoodleDraft>(DRAFT_KEY, DRAFT_VERSION)
+      if (!live) return
+      if (saved && Array.isArray(saved.candidates) && saved.candidates.length) {
+        dirtyRef.current = true
+        setPrompt(saved.prompt || 'a coffee cup')
+        setActivePrompt(saved.activePrompt || saved.prompt || 'a coffee cup')
+        setDetailId(saved.detailId || 'icons')
+        setSeed(saved.seed ?? 42)
+        setSelectedIdx(Math.max(0, Math.min(saved.selectedIdx ?? 0, saved.candidates.length - 1)))
+        if (saved.inkColor) setInkColor(saved.inkColor)
+        if (saved.penType) setPenType(saved.penType)
+        if (typeof saved.strokeWidth === 'number') setStrokeWidth(saved.strokeWidth)
+        if (saved.bgMode) setBgMode(saved.bgMode)
+        if (typeof saved.polishLines === 'boolean') setPolishLines(saved.polishLines)
+        if (typeof saved.wetInkMode === 'boolean') setWetInkMode(saved.wetInkMode)
+        if (saved.wetNibId) setWetNibId(saved.wetNibId)
+        if (saved.wetSpecialInkId !== undefined) setWetSpecialInkId(saved.wetSpecialInkId)
+        if (saved.wetPaperPreset) setWetPaperPreset(saved.wetPaperPreset)
+        if (saved.wetInkColor) setWetInkColor(saved.wetInkColor)
+        setCandidates(
+          saved.candidates.map((c) => ({
+            seed: c.seed,
+            points: Array.isArray(c.points) ? Float32Array.from(c.points) : null,
+          }))
+        )
+        toast('Picked up where you left off', 'success', { label: 'Start fresh', onClick: startFresh })
+      } else {
+        runGeneration('a coffee cup', 42, 'icons', false)
+      }
+      setReady(true)
+    })()
+    return () => {
+      live = false
+      penEngine.cancelBlockJobs('doodle-studio-main')
+    }
+  }, [runGeneration, startFresh])
+
+  useAutosave(
+    DRAFT_KEY,
+    DRAFT_VERSION,
+    ready,
+    () =>
+      dirtyRef.current && candidates.some((c) => c.points)
+        ? ({
+            prompt,
+            activePrompt,
+            detailId,
+            seed,
+            selectedIdx,
+            inkColor,
+            penType,
+            strokeWidth,
+            bgMode,
+            polishLines,
+            wetInkMode,
+            wetNibId,
+            wetSpecialInkId,
+            wetPaperPreset,
+            wetInkColor,
+            candidates: candidates.map((c) => ({
+              seed: c.seed,
+              points: c.points ? Array.from(c.points) : null,
+            })),
+          } satisfies DoodleDraft)
+        : null,
+    [
+      prompt,
+      activePrompt,
+      detailId,
+      seed,
+      selectedIdx,
+      inkColor,
+      penType,
+      strokeWidth,
+      bgMode,
+      polishLines,
+      wetInkMode,
+      wetNibId,
+      wetSpecialInkId,
+      wetPaperPreset,
+      wetInkColor,
+      candidates,
+      busy,
+    ]
+  )
 
   const selected = candidates[selectedIdx] ?? null
   const layout = useMemo(
@@ -232,6 +372,10 @@ export function DoodleStudio() {
 
   const replayPreview = useCallback(() => {
     cancelAnimationFrame(animRafRef.current)
+    if (typeof window !== 'undefined' && window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) {
+      setRevealFrac(1)
+      return
+    }
     setRevealFrac(0)
     const start = performance.now()
     const dur = 950
@@ -292,7 +436,7 @@ export function DoodleStudio() {
   }
 
   const rasterizeSvgCanvas = async (targetStrokes: Array<Array<[number, number]>>) => {
-    const svgText = buildStandaloneSvg(targetStrokes, inkColor, penType, strokeWidth * 2.2, false)
+    const svgText = buildStandaloneSvg(targetStrokes, inkColor, penType, strokeWidth, false)
     const blob = new Blob([svgText], { type: 'image/svg+xml;charset=utf-8' })
     const url = URL.createObjectURL(blob)
     try {
@@ -347,6 +491,27 @@ export function DoodleStudio() {
     return `/text-to-handwriting/?${params.toString()}`
   }, [activePrompt, inkColor, selected?.seed, seed, detailId])
 
+  const saveDoodleHandoff = () => {
+    if (!selected?.points?.length) return
+    try {
+      const preset = DETAIL_PRESETS.find((d) => d.id === detailId)
+      sessionStorage.setItem(
+        DOODLE_HANDOFF_KEY,
+        JSON.stringify({
+          prompt: activePrompt,
+          points: Array.from(selected.points),
+          ink: inkColor,
+          penType,
+          seed: selected.seed,
+          strokes: preset?.strokes ?? null,
+          source: preset?.defaultSource ?? '',
+        })
+      )
+    } catch {
+      // Fall back to query params if sessionStorage is unavailable.
+    }
+  }
+
   const pillProps = (id: PopId) => ({
     open: openPop === id,
     onOpenChange: (o: boolean) => setOpenPop(o ? id : null),
@@ -386,8 +551,8 @@ export function DoodleStudio() {
             Turn short prompts into <span className="ed-hero-hand">hand-drawn</span> doodles
           </h1>
           <p className="ed-hero-lede">
-            Turn short prompts into clean single-line doodles. Copy SVGs into Figma, export Cricut-ready paths, or
-            drop sketches straight into a handwritten page.
+            Type an idea to get clean single-line sketches. Copy the SVG, send it to your Cricut, or drop it into a
+            handwritten page.
           </p>
         </section>
 
@@ -424,7 +589,14 @@ export function DoodleStudio() {
               <Button tone="ghost" className="ed-top-secondary" disabled={!layout.strokes.length} onClick={() => void handleCopySvg()}>
                 {copiedSvg ? 'Copied' : 'Copy SVG'}
               </Button>
-              <a className="ui-btn ed-top-secondary" data-tone="ghost" data-size="md" href={sendToNotebookHref} style={{ textDecoration: 'none' }}>
+              <a
+                className="ui-btn ed-top-secondary"
+                data-tone="ghost"
+                data-size="md"
+                href={sendToNotebookHref}
+                style={{ textDecoration: 'none' }}
+                onClick={saveDoodleHandoff}
+              >
                 In Handwriting <ArrowRight size={13} />
               </a>
 
@@ -583,6 +755,7 @@ export function DoodleStudio() {
                       className="topbar-menu-item topbar-menu-phone"
                       onClick={() => {
                         setMoreOpen(false)
+                        saveDoodleHandoff()
                         window.location.href = sendToNotebookHref
                       }}
                     >
@@ -615,7 +788,7 @@ export function DoodleStudio() {
                     e.preventDefault()
                     const nextSeed = Math.floor(Math.random() * 10000)
                     setSeed(nextSeed)
-                    runGeneration(prompt, nextSeed, detailId)
+                    runGeneration(prompt, nextSeed, detailId, true)
                   }}
                 >
                   <input
@@ -641,35 +814,30 @@ export function DoodleStudio() {
                     const nextSeed = Math.floor(Math.random() * 10000)
                     setPrompt(idea)
                     setSeed(nextSeed)
-                    runGeneration(idea, nextSeed, detailId)
+                    runGeneration(idea, nextSeed, detailId, true)
                   }}
                 >
                   <Dices size={16} />
                 </button>
               </div>
+              {/[^\x20-\x7E]/.test(prompt) && (
+                <p className="cursive-note" style={{ margin: '6px 12px 0' }} role="status">
+                  Works best with simple English words. Letters outside A–Z or emoji may draw loosely.
+                </p>
+              )}
 
               <div className="ed-elem-panel">
                 <div className="tool-left-stack">
                   <div className="tool-left-section-label">
-                    <span>Pick 1 of {Math.max(2, candidates.length)} takes</span>
+                    <span>Pick 1 of {Math.max(4, candidates.length)} takes</span>
                     <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-                      {candidates.length < 4 && (
-                        <button
-                          type="button"
-                          className="ri-text-btn"
-                          disabled={busy}
-                          onClick={handleAddMoreTakes}
-                        >
-                          + 2 more
-                        </button>
-                      )}
                       <button
                         type="button"
                         className="ri-text-btn"
                         onClick={() => {
                           const nextSeed = Math.floor(Math.random() * 10000)
                           setSeed(nextSeed)
-                          runGeneration(activePrompt, nextSeed, detailId)
+                          runGeneration(activePrompt, nextSeed, detailId, true)
                         }}
                       >
                         <RotateCw size={12} /> Redraw
@@ -677,7 +845,7 @@ export function DoodleStudio() {
                     </div>
                   </div>
 
-                  <div className="ri-tiles" role="radiogroup" aria-label={`Pick one of ${Math.max(2, candidates.length)} drawings`}>
+                  <div className="ri-tiles" role="radiogroup" aria-label={`Pick one of ${Math.max(4, candidates.length)} drawings`}>
                     {candidates.map((take, idx) => {
                       const thumbLayout = layoutDrawingBlock(take?.points ?? null, 120, 120, polishLines)
                       const isSel = selectedIdx === idx
@@ -689,10 +857,14 @@ export function DoodleStudio() {
                           data-state={isSel ? 'selected' : busy && !thumbLayout.strokes.length ? 'loading' : 'idle'}
                           aria-pressed={isSel}
                           aria-label={`Variation ${idx + 1}`}
-                          onClick={() => setSelectedIdx(idx)}
+                          onClick={() => {
+                            dirtyRef.current = true
+                            setSelectedIdx(idx)
+                          }}
                           onContextMenu={(e) => {
                             e.preventDefault()
                             e.stopPropagation()
+                            dirtyRef.current = true
                             setSelectedIdx(idx)
                             setCtxMenu({
                               tileIdx: idx,
@@ -716,6 +888,28 @@ export function DoodleStudio() {
                         </button>
                       )
                     })}
+                  </div>
+
+                  <div className="tool-left-section-label" style={{ marginTop: 6 }}>
+                    <span>Try an idea</span>
+                  </div>
+                  <div className="ri-ideas">
+                    {DRAWING_IDEAS.slice(0, 8).map((idea) => (
+                      <button
+                        key={idea}
+                        type="button"
+                        className="ri-idea"
+                        aria-pressed={activePrompt.toLowerCase() === idea.toLowerCase()}
+                        onClick={() => {
+                          const nextSeed = Math.floor(Math.random() * 10000)
+                          setPrompt(idea)
+                          setSeed(nextSeed)
+                          runGeneration(idea, nextSeed, detailId, true)
+                        }}
+                      >
+                        {idea}
+                      </button>
+                    ))}
                   </div>
                 </div>
               </div>
@@ -769,8 +963,9 @@ export function DoodleStudio() {
                           className="tool-pop-item"
                           aria-pressed={detailId === d.id}
                           onClick={() => {
+                            dirtyRef.current = true
                             setDetailId(d.id)
-                            runGeneration(activePrompt, seed, d.id)
+                            runGeneration(activePrompt, seed, d.id, true)
                           }}
                         >
                           <span>{d.label}</span>
@@ -820,7 +1015,11 @@ export function DoodleStudio() {
                         tabIndex={-1}
                         aria-hidden="true"
                         value={displayedInkColor}
-                        onChange={(e) => setDisplayedInkColor(e.target.value)}
+                        onChange={(e) => {
+                          dirtyRef.current = true
+                          setDisplayedInkColor(e.target.value)
+                          if (wetInkMode) setWetSpecialInkId(null)
+                        }}
                       />
                     </div>
                     {wetInkMode && (
@@ -982,9 +1181,10 @@ export function DoodleStudio() {
               </div>
 
               <div className="tool-ed-stage">
-                <div className="tool-stage-scroll">
+                <div ref={stageScrollRef} className="tool-stage-scroll">
                   {wetInkMode && layout.strokes.length ? (
                     <div
+                      ref={cardRef}
                       className="doodle-main-card doodle-wet-card"
                       style={{
                         cursor: 'pointer',
@@ -1032,6 +1232,7 @@ export function DoodleStudio() {
                     </div>
                   ) : (
                     <div
+                      ref={cardRef}
                       className={`doodle-main-card bg-${bgMode}`}
                       style={{
                         cursor: layout.strokes.length ? 'pointer' : undefined,
@@ -1073,16 +1274,30 @@ export function DoodleStudio() {
                           </g>
                           {shown.penTip && <circle cx={shown.penTip[0]} cy={shown.penTip[1]} r={4.5} fill="#F25C05" />}
                         </svg>
+                      ) : engine.draw.status === 'error' || genError ? (
+                        <div className="tool-left-note" style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 10 }}>
+                          <span>{genError || 'Could not load the sketch model. Check your connection and try again.'}</span>
+                          <Button
+                            tone="dark"
+                            onClick={() => runGeneration(activePrompt || prompt, seed, detailId, false)}
+                          >
+                            Retry
+                          </Button>
+                        </div>
+                      ) : engine.draw.status === 'loading' ? (
+                        <p className="tool-left-note">
+                          Loading model {engine.draw.totalBytes > 0 ? Math.min(99, Math.max(0, Math.round((engine.draw.gotBytes / engine.draw.totalBytes) * 100))) : 0}%…
+                        </p>
                       ) : (
                         <p className="tool-left-note">
-                          {engine.draw.status === 'loading' || busy ? 'Drawing 4 sketch takes…' : 'Enter a prompt on the left.'}
+                          {busy ? 'Drawing 4 sketch takes…' : 'Enter a prompt on the left.'}
                         </p>
                       )}
                     </div>
                   )}
                 </div>
 
-                <SheetZoom zoom={zoom} onChange={setZoom} />
+                <SheetZoom zoom={zoom} onChange={(next) => setZoom(next)} />
 
                 {ctxMenu && (
                   <div
@@ -1126,7 +1341,7 @@ export function DoodleStudio() {
                         setCtxMenu(null)
                         const nextSeed = Math.floor(Math.random() * 10000)
                         setSeed(nextSeed)
-                        runGeneration(activePrompt, nextSeed, detailId)
+                        runGeneration(activePrompt, nextSeed, detailId, true)
                       }}
                     >
                       <span>Redraw takes</span>

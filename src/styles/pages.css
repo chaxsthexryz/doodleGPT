@@ -6,6 +6,10 @@
  */
 
 /* ---------- Content page base (body.pg) ---------- */
+html,
+body {
+  overflow-x: clip;
+}
 body.pg {
   margin: 0;
   background: var(--color-bg);
@@ -581,6 +585,19 @@ a.ui-btn {
   text-decoration: underline;
   text-underline-offset: 2px;
 }
+.guide-about-list a:not(.ui-btn),
+.pg-eyebrow a:not(.ui-btn) {
+  color: var(--color-ink);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  text-decoration-color: rgba(29, 29, 32, 0.3);
+  transition: color 120ms ease-out, text-decoration-color 120ms ease-out;
+}
+.guide-about-list a:not(.ui-btn):hover,
+.pg-eyebrow a:not(.ui-btn):hover {
+  color: #f25c05;
+  text-decoration-color: #f25c05;
+}
 
 /* ---------- About page ---------- */
 .about-hero {
@@ -816,6 +833,94 @@ a.ui-btn {
   white-space: nowrap;
 }
 
+/* ---------- Tool page frame (all five editors) ----------
+   One place for the compact title above an editor, its body height, and the space held while its script
+   loads, so the guide below never jumps. --tool-h is the loaded page root minus --tool-body-h; to retune,
+   open the page and read $0.offsetHeight of the root at each width. */
+:root {
+  --tool-body-h: clamp(560px, calc(100dvh - 210px), 980px);
+  --tool-h: 189px;
+  --sig-h: 1680px; /* Type Signature is a plain list of cards, so its whole height goes here */
+}
+#root {
+  --tool-h: 253px; /* its root also holds the site header */
+}
+@media (max-width: 1099px) {
+  :root {
+    --sig-h: 1710px;
+  }
+}
+@media (max-width: 767px) {
+  :root {
+    --tool-body-h: max(480px, calc(100dvh - 124px));
+    --tool-h: 217px;
+    --sig-h: 3011px;
+  }
+  #root {
+    --tool-h: 312px;
+  }
+  #wet-ink-root {
+    --tool-h: 192px; /* one-line title */
+  }
+}
+#root,
+#cursive-root,
+#wet-ink-root,
+#doodle-root {
+  min-height: calc(var(--tool-h) + var(--tool-body-h));
+}
+#signature-root {
+  min-height: var(--sig-h);
+}
+.is-shared-view #root,
+#signature-root:has(.ed-body) {
+  min-height: 0;
+}
+.ed-card {
+  --ed-body-h: var(--tool-body-h);
+  margin-top: 10px;
+}
+.ed-page {
+  padding-top: 10px;
+}
+/* The static title that crawlers and slow connections see sits exactly where the editor's own title will. */
+[id$='-root'] > .pg-hero {
+  background: none;
+  border: 0;
+}
+[id$='-root'] > .pg-hero > .pg-hero-in {
+  max-width: var(--container-page);
+  padding: 10px 24px 0;
+}
+[id$='-root'] > .pg-hero .pg-eyebrow {
+  display: none;
+}
+.ed-hero-title,
+[id$='-root'] > .pg-hero .pg-title {
+  margin: 0;
+  font-size: 26px;
+  line-height: 32px;
+  letter-spacing: -0.02em;
+}
+.ed-hero-lede,
+[id$='-root'] > .pg-hero .pg-lede {
+  margin: 3px 0 0;
+  max-width: calc(100% - 220px); /* the bird perches at the right */
+  font-size: var(--text-base);
+  line-height: 20px;
+}
+
+/* Small laptops: long hand, pen, ink and paper names give up width so the last pill is never cut off. */
+@media (min-width: 1181px) and (max-width: 1399px) {
+  .ed-settings .ed-pill {
+    flex-shrink: 1;
+    min-width: 0;
+  }
+  .ed-settings :is(.ed-pill-size, .ed-pill-neat, .ed-pill-dice, .wet-toggle-pill) {
+    flex-shrink: 0;
+  }
+}
+
 /* ---------- Guide & FAQ (below the editor) ---------- */
 body:has(#guide-static) .app-shell {
   min-height: 0;
@@ -897,6 +1002,18 @@ body:has(#guide-static) .app-shell {
   border-color: rgba(29, 29, 32, 0.22);
   transform: translateY(-2px);
   box-shadow: 0 10px 24px -10px rgba(28, 25, 23, 0.1);
+}
+.use-card-link {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  color: inherit;
+  text-decoration: none;
+}
+.use-card-link:focus-visible {
+  outline: 2px solid var(--color-accent);
+  outline-offset: -2px;
+  border-radius: inherit;
 }
 .use-card-preview {
   height: 192px;
@@ -1711,7 +1828,6 @@ body:has(#guide-static) .app-shell {
     gap: 28px;
   }
   .hub-hero-stage {
-    max-width: 600px;
     width: 100%;
   }
 }

@@ -3,14 +3,20 @@ import { useRef, useSyncExternalStore, type PointerEvent } from 'react'
 import { AlertCircle, Check } from 'lucide-react'
 
 type Tone = 'success' | 'error'
+interface ToastAction {
+  label: string
+  onClick: () => void
+}
 interface ToastItem {
   id: number
   message: string
   tone: Tone
+  action?: ToastAction
   leaving?: boolean
 }
 
 const LIFETIME = 3000
+const ACTION_LIFETIME = 8000 // long enough to read it and reach the button
 const EXIT_MS = 200
 const MAX = 3 // front + two peeking behind
 const SWIPE = 80
@@ -21,11 +27,11 @@ const listeners = new Set<() => void>()
 const emit = () => listeners.forEach((l) => l())
 
 /** Module-level store: call from anywhere, rendered by the one <ToastStack/> in App. */
-export function toast(message: string, tone: Tone = 'success') {
+export function toast(message: string, tone: Tone = 'success', action?: ToastAction) {
   const id = nextId++
-  items = [{ id, message, tone }, ...items].slice(0, MAX)
+  items = [{ id, message, tone, action }, ...items].slice(0, MAX)
   emit()
-  window.setTimeout(() => dismissToast(id), LIFETIME)
+  window.setTimeout(() => dismissToast(id), action ? ACTION_LIFETIME : LIFETIME)
 }
 
 export function dismissToast(id: number) {
@@ -62,6 +68,18 @@ export function ToastStack() {
           style={{ ['--i' as string]: t.leaving ? depth : depth++ }}
         >
           <ToastCard item={t} />
+          {t.action && (
+            <button
+              type="button"
+              className="ui-toast-action"
+              onClick={() => {
+                t.action?.onClick()
+                dismissToast(t.id)
+              }}
+            >
+              {t.action.label}
+            </button>
+          )}
         </li>
       ))}
     </ol>

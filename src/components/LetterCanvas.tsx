@@ -74,6 +74,7 @@ interface LetterCanvasProps {
   onRequestAddImage?: (x: number, y: number) => void
   /** Selected doodle's toolbar. */
   onEditBlock?: (id: string) => void
+  onReplaceImage?: (id: string) => void
   onRedrawBlock?: (id: string) => void
   onDeleteBlock?: (id: string) => void
   onDuplicateBlock?: (id: string) => void
@@ -266,6 +267,7 @@ export const LetterCanvas = React.memo<LetterCanvasProps>(({
   onDropImageFile,
   onRequestAddImage,
   onEditBlock,
+  onReplaceImage,
   onRedrawBlock,
   onDeleteBlock,
   onDuplicateBlock,
@@ -447,7 +449,7 @@ export const LetterCanvas = React.memo<LetterCanvasProps>(({
 
     rafId = requestAnimationFrame(step)
     return () => cancelAnimationFrame(rafId)
-  }, [blocks, layouts, isPaused, speed, onAnimatingChange])
+  }, [blocks, layouts, isPaused, speed, onAnimatingChange, replayAllNonce])
 
   const applyZoom = (rawNext: number, clientX?: number, clientY?: number) => {
     const clamped = Math.max(MIN_ZOOM, Math.min(MAX_ZOOM, Math.abs(rawNext - 1) < 0.015 ? 1 : rawNext))
@@ -1149,6 +1151,7 @@ export const LetterCanvas = React.memo<LetterCanvasProps>(({
       <div className="sheet-viewport">
         <div
           className="sheet-scroll"
+          tabIndex={0}
           ref={scrollRef}
           data-pannable={interactive || undefined}
           data-panning={isPanning || undefined}
@@ -2019,7 +2022,7 @@ export const LetterCanvas = React.memo<LetterCanvasProps>(({
               <span className="selection-sep" aria-hidden="true" />
               {selected.kind === 'image' ? (
                 <>
-                  <button type="button" className="mini-btn" onClick={() => onEditBlock?.(selected.id)}>
+                  <button type="button" className="mini-btn" onClick={() => onReplaceImage?.(selected.id)}>
                     <ImagePlus size={14} aria-hidden="true" />
                     <span>Replace</span>
                   </button>
@@ -2494,7 +2497,6 @@ export const LetterCanvas = React.memo<LetterCanvasProps>(({
               onContextMenu={(e) => {
                 e.preventDefault()
                 e.stopPropagation()
-                scrollToPage(k)
                 setCtxMenu({ ...clampMenuPos(e.clientX, e.clientY), kind: 'page', pageIndex: k })
               }}
               onKeyDown={(e) => {

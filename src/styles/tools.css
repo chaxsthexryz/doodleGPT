@@ -2145,10 +2145,12 @@
 }
 
 .sig-card-img {
-  position: relative;
+  position: absolute;
+  left: 50%;
+  bottom: 28px;
   z-index: 1;
-  max-width: 92%;
-  max-height: 84%;
+  max-width: 88%;
+  max-height: 98px;
   width: auto;
   height: auto;
   object-fit: contain;
@@ -2217,6 +2219,21 @@
   }
   .sig-type-shell {
     padding: 12px;
+  }
+}
+
+@media (min-width: 821px) and (max-width: 1180px) {
+  .sig-style-row {
+    gap: 10px 12px;
+  }
+  .sig-slant-ctrl {
+    min-width: 0;
+  }
+  .sig-slant-ctrl input[type='range'] {
+    width: 84px;
+  }
+  .sig-weight-btn {
+    padding: 0 8px;
   }
 }
 
@@ -2479,7 +2496,7 @@
   margin-left: 0;
 }
 
-@media (max-width: 1180px) {
+@media (max-width: 1370px) {
   .ed-settings {
     height: auto;
     min-height: 44px;
@@ -2541,6 +2558,66 @@
   background: var(--color-bg);
   color: var(--color-ink);
   box-shadow: var(--shadow-sm);
+}
+
+/* Area 2 (wet) */
+.wet-hand-list {
+  grid-template-columns: 1fr;
+}
+
+.ed-pen-warn {
+  padding: 6px 18px;
+  border-top: 1px solid var(--color-border);
+  background: color-mix(in srgb, var(--color-primary-soft) 55%, var(--color-bg));
+  font-size: var(--text-xs);
+  color: var(--color-ink);
+  line-height: 1.4;
+}
+
+.sig-custom-swatch-trigger {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  cursor: pointer;
+}
+
+.sig-pen-warn {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 8px 12px;
+  border-radius: var(--radius-md);
+  background: color-mix(in srgb, var(--color-primary-soft) 55%, var(--color-bg));
+  border: 1px solid var(--color-border);
+  font-size: var(--text-xs);
+  color: var(--color-ink);
+}
+
+.sig-pen-warn-btn {
+  border: 0;
+  padding: 6px 10px;
+  border-radius: var(--radius-sm);
+  background: var(--color-primary);
+  color: var(--color-bg);
+  font: 600 var(--text-xs) / 1 var(--font-sans);
+  cursor: pointer;
+}
+
+.sig-adjust-btn {
+  display: none;
+}
+
+.sig-adjust-group {
+  display: contents;
+}
+
+.wet-mobile-undo {
+  display: none;
 }
 
 

@@ -10,12 +10,24 @@
     padding: 0 0 32px;
   }
 
-  .ed-hero {
+  .ed-hero,
+  [id$='-root'] > .pg-hero > .pg-hero-in {
+    padding: 10px 16px 8px;
+  }
+
+  .ed-hero-title,
+  [id$='-root'] > .pg-hero .pg-title {
+    font-size: 19px;
+    line-height: 25px;
+  }
+
+  .ed-hero-lede,
+  [id$='-root'] > .pg-hero .pg-lede {
     display: none;
   }
 
   .ed-card {
-    --ed-body-h: max(480px, calc(100dvh - 124px));
+    --ed-body-h: max(440px, calc(100dvh - 232px));
     margin-top: 0;
     border-width: 0 0 1px;
     border-radius: 0;
@@ -125,7 +137,9 @@
     height: 44px;
   }
 
-  .ed-doodle-btn {
+  .ed-doodle-btn,
+  .ed-toolbar .ed-doodle-btn,
+  .ed-toolbar .wet-draw-btn {
     height: 44px;
     padding: 0 14px;
   }
@@ -139,12 +153,22 @@
     padding: 10px 16px;
   }
 
+  .ed-pen-warn {
+    padding: 6px 16px;
+  }
+
   /* Pills scroll sideways; Draw moves to the page bar */
   .ed-settings {
     height: 60px;
+    min-height: 60px;
+    flex-wrap: nowrap;
     padding: 0 12px;
     overflow-x: auto;
     scrollbar-width: none;
+  }
+
+  .ed-settings-pills {
+    display: contents;
   }
 
   .ed-settings::-webkit-scrollbar {
@@ -156,12 +180,18 @@
     display: none;
   }
 
-  .ed-pill {
+  .ed-pill,
+  .ed-settings .ed-pill {
     height: 44px;
+    width: auto;
+    padding: 0 10px;
+    font-size: var(--text-sm);
   }
 
-  .ed-pill-dice {
+  .ed-pill-dice,
+  .ed-settings .ed-pill-dice {
     width: 44px;
+    padding: 0;
   }
 
   .ed-popover {
@@ -449,6 +479,92 @@
   .rv-actions .ui-btn {
     flex: 1;
     height: 44px;
+    padding: 0 8px;
+    font-size: 12.5px;
+  }
+
+  /* Area 2 (wet) */
+  .wet-mobile-undo {
+    position: absolute;
+    right: 14px;
+    bottom: 14px;
+    z-index: 15;
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+  }
+
+  .wet-mobile-undo-btn {
+    display: grid;
+    place-items: center;
+    width: 44px;
+    height: 44px;
+    border: 1px solid var(--color-border);
+    border-radius: var(--radius-lg);
+    background: rgba(255, 255, 255, 0.94);
+    color: var(--color-ink);
+    box-shadow: var(--shadow-float);
+    cursor: pointer;
+  }
+
+  .wet-mobile-undo-btn:disabled {
+    opacity: 0.4;
+    cursor: default;
+  }
+
+  .sig-adjust-btn {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    min-height: 44px;
+    padding: 0 12px;
+    border: 1px solid var(--color-border);
+    border-radius: var(--radius-md);
+    background: var(--color-bg);
+    color: var(--color-ink);
+    font: 500 var(--text-sm) / 1 var(--font-sans);
+    cursor: pointer;
+    margin-left: auto;
+  }
+
+  .sig-adjust-btn[aria-expanded='true'] svg {
+    rotate: 180deg;
+  }
+
+  .sig-adjust-group {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 10px 14px;
+    width: 100%;
+    padding-top: 6px;
+    border-top: 1px solid var(--color-border);
+  }
+
+  .sig-adjust-group[data-open='false'] {
+    display: none;
+  }
+
+  .sig-swatches .ui-swatch {
+    width: 34px;
+    height: 34px;
+  }
+
+  .sig-name-clear {
+    width: 40px;
+    height: 40px;
+  }
+
+  .sig-icon-btn {
+    width: 38px;
+    height: 38px;
+  }
+
+  .sig-weight-pills .ui-chip {
+    min-height: 38px;
+  }
+
+  .sig-card-actions .ui-btn {
+    min-height: 44px;
   }
 }
 

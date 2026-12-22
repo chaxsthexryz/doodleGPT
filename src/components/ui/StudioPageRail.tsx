@@ -61,7 +61,7 @@ export function StudioPageRail({
             e.stopPropagation()
             setMenu({
               index: k,
-              x: Math.min(e.clientX, window.innerWidth - 190),
+              x: Math.min(e.clientX, window.innerWidth - 220),
               y: Math.min(e.clientY, window.innerHeight - 130),
             })
           }}

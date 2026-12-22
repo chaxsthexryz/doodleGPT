@@ -1,0 +1,627 @@
+.ccopy-wrap {
+  margin-top: 20px;
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.ccopy-input-row {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.ccopy-label {
+  font-size: var(--text-sm);
+  font-weight: 600;
+  color: var(--color-ink);
+}
+
+.ccopy-input-box {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.ccopy-input {
+  width: 100%;
+  display: block;
+  min-height: 68px;
+  padding: 10px 76px 10px 14px;
+  resize: vertical;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+  background: var(--color-bg);
+  color: var(--color-ink);
+  font: var(--text-md) / 1.4 var(--font-sans);
+  transition: border-color 120ms ease-out;
+}
+
+.ccopy-input:focus {
+  outline: 2px solid var(--color-primary);
+  outline-offset: 1px;
+  border-color: var(--color-primary);
+}
+
+.ccopy-clear {
+  position: absolute;
+  right: 8px;
+  top: 8px;
+  height: 28px;
+  padding: 0 10px;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-sm);
+  background: var(--color-panel);
+  color: var(--color-muted);
+  font: 500 var(--text-xs) / 1 var(--font-sans);
+  cursor: pointer;
+}
+
+.ccopy-clear:hover {
+  color: var(--color-ink);
+}
+
+.ccopy-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 380px), 1fr));
+  gap: 12px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.ccopy-card {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 14px 16px;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-lg);
+  background: var(--color-bg);
+}
+
+.ccopy-meta {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.ccopy-name {
+  font-size: var(--text-xs);
+  font-weight: 600;
+  color: var(--color-ink);
+}
+
+.ccopy-tag {
+  font-size: var(--text-xs);
+  color: var(--color-muted);
+}
+
+.ccopy-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  min-height: 34px;
+}
+
+.ccopy-preview {
+  flex: 1;
+  min-width: 0;
+  font-size: 18px;
+  line-height: 1.45;
+  color: var(--color-ink);
+  overflow-wrap: anywhere;
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+}
+
+.ccopy-btn {
+  flex: none;
+  border: 1px solid var(--color-border);
+  background: var(--color-bg);
+}
+
+.ccopy-note {
+  margin-top: 12px;
+  font-size: var(--text-sm);
+  line-height: 1.5;
+  color: var(--color-muted);
+}
+
+.ccopy-note a {
+  color: var(--color-primary-text);
+  font-weight: 500;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+.ccopy-fallback {
+  margin-top: 16px;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.ccopy-fallback-item {
+  padding: 12px 14px;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+  background: var(--color-panel);
+  font-size: 15px;
+  color: var(--color-ink);
+}
+
+.ccopy-sr {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border: 0;
+}
+
+/* Strip right under the editor */
+.ccopy-strip {
+  margin-top: 14px;
+  padding: 12px 14px 14px;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-lg);
+  background: var(--color-bg);
+}
+
+.ccopy-strip-head {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+  font-size: var(--text-sm);
+  color: var(--color-muted);
+}
+
+.ccopy-strip-head p,
+.ccopy-strip-title {
+  margin: 0;
+}
+
+.ccopy-strip-title {
+  font-size: var(--text-base);
+  font-weight: 600;
+  color: var(--color-ink);
+}
+
+.ccopy-strip-head a {
+  margin-left: auto;
+  color: var(--color-ink);
+  font-weight: 500;
+  white-space: nowrap;
+  text-underline-offset: 3px;
+}
+
+.ccopy-strip-row {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10px;
+  margin-top: 10px;
+}
+
+.ccopy-strip-item {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-width: 0;
+  height: 44px;
+  padding: 0 14px;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+  background: var(--color-bg);
+  color: var(--color-ink);
+  font: 400 17px / 1.4 var(--font-sans);
+  text-align: left;
+  cursor: pointer;
+  transition: border-color 120ms ease-out, background-color 120ms ease-out;
+}
+
+.ccopy-strip-item:hover {
+  border-color: rgba(29, 29, 32, 0.28);
+  background: var(--color-panel);
+}
+
+.ccopy-strip-text {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.ccopy-strip-action {
+  flex: none;
+  min-width: 6.5ch;
+  font-size: var(--text-xs);
+  font-weight: 600;
+  text-align: right;
+}
+
+.ccopy-strip-item:focus-visible,
+.ccopy-strip-head a:focus-visible,
+.ccopy-az button:focus-visible {
+  outline: 2px solid var(--color-primary);
+  outline-offset: 2px;
+}
+
+/* A to Z table */
+.ccopy-az {
+  margin-top: 24px;
+}
+
+.ccopy-az-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 16px;
+}
+
+.ccopy-az-head h3 {
+  font-size: var(--text-lg);
+  font-weight: 600;
+}
+
+.ccopy-az-lede {
+  margin-top: 2px;
+  font-size: var(--text-base);
+  color: var(--color-muted);
+}
+
+.ccopy-az-tabs {
+  display: inline-flex;
+  gap: 2px;
+  padding: 3px;
+  border-radius: var(--radius-md);
+  background: var(--color-panel);
+}
+
+.ccopy-az-tabs button {
+  height: 32px;
+  padding: 0 12px;
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: none;
+  color: var(--color-muted);
+  font: 500 var(--text-sm) / 1 var(--font-sans);
+  cursor: pointer;
+}
+
+.ccopy-az-tabs button[aria-pressed='true'] {
+  background: var(--color-bg);
+  color: var(--color-ink);
+  box-shadow: 0 1px 2px rgba(29, 29, 32, 0.12);
+}
+
+.ccopy-az-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(92px, 1fr));
+  gap: 8px;
+  margin: 14px 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.ccopy-az-grid li {
+  position: relative;
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+  overflow: hidden;
+}
+
+.ccopy-az-grid li > span {
+  position: absolute;
+  left: 6px;
+  top: 4px;
+  font-size: 11px;
+  color: var(--color-muted);
+  pointer-events: none;
+}
+
+.ccopy-az-grid button {
+  min-width: 0;
+  height: 60px;
+  padding: 8px 0 0;
+  border: 0;
+  background: var(--color-bg);
+  color: var(--color-ink);
+  font: 400 24px / 1 var(--font-sans);
+  cursor: pointer;
+}
+
+.ccopy-az-grid button:hover,
+.ccopy-az-grid button[data-copied] {
+  background: var(--color-panel);
+}
+
+.ccopy-az-grid button:focus-visible {
+  outline-offset: -3px;
+}
+
+.ccopy-az-done {
+  font-size: 11px;
+  font-weight: 600;
+}
+
+@media (max-width: 720px) {
+  .ccopy-fallback {
+    grid-template-columns: 1fr;
+  }
+
+  .ccopy-strip {
+    margin: 12px 12px 0;
+  }
+
+  .ccopy-strip-head {
+    flex-wrap: wrap;
+    gap: 2px 10px;
+  }
+
+  .ccopy-strip-head p {
+    order: 3;
+    flex-basis: 100%;
+  }
+
+  .ccopy-strip-row {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 8px;
+  }
+
+  .ccopy-btn,
+  .ccopy-clear,
+  .ccopy-az-tabs button {
+    min-height: 44px;
+  }
+
+  .ccopy-btn {
+    min-width: 64px;
+  }
+}
+
+/* ---------- Cursive editor page (.cursive-ed is only on /cursive-generator/) ---------- */
+
+/* Room for the page header above and the copy strip below, so the whole tool fits one laptop screen. */
+.cursive-ed .ed-page {
+  padding-top: 24px;
+}
+
+.cursive-ed .ed-hero-lede {
+  max-width: none;
+  margin-top: 4px;
+}
+
+.cursive-ed .ed-card {
+  --ed-body-h: clamp(440px, calc(100dvh - 372px), 860px);
+  margin-top: 14px;
+}
+
+.cursive-ed .ed-elem-panel {
+  padding: 12px;
+}
+
+.cursive-ed .cursive-input-wrap {
+  padding-bottom: 8px;
+}
+
+.cursive-ed .cursive-input {
+  display: block;
+  min-height: 66px;
+  background: var(--color-bg);
+  border-color: rgba(29, 29, 32, 0.28);
+  font-size: 15px;
+  line-height: 1.45;
+}
+
+.cursive-ed .cursive-input:hover {
+  border-color: rgba(29, 29, 32, 0.5);
+}
+
+.cursive-ed .cursive-input:focus {
+  border-color: var(--color-primary);
+}
+
+.cursive-note {
+  margin: 6px 0 0;
+  font-size: var(--text-xs);
+  line-height: 1.4;
+  color: var(--color-muted);
+}
+
+.cursive-note:empty {
+  display: none;
+}
+
+.cursive-ed .cursive-style-card {
+  height: 50px;
+  padding: 0 12px;
+}
+
+.cursive-ed .cursive-style-svg {
+  flex: 1 1 0;
+  width: 0;
+  max-width: none;
+  height: 32px;
+}
+
+.cursive-ed .cursive-style-meta {
+  flex: none;
+}
+
+.cursive-fit {
+  width: 100%;
+  margin-top: 12px;
+}
+
+/* The paper sits at the top of the stage and is as large as the stage allows; long pages scroll. */
+.cursive-ed .stage-bar-dock ~ .tool-stage-scroll {
+  align-items: flex-start;
+  padding-bottom: 52px;
+}
+
+.cursive-ed .cursive-stage-card {
+  position: relative;
+  flex: none;
+  width: calc(min(100%, max(640px, (var(--ed-body-h) - 160px) * var(--aspect))) * var(--zoom));
+}
+
+.cursive-ed .cursive-stage-svg {
+  max-height: none;
+}
+
+/* Three-digit sizes need a little more room; laptops need all six pills on one line. */
+.cursive-ed .ed-pill-size {
+  width: 90px;
+}
+
+@media (min-width: 1181px) and (max-width: 1380px) {
+  .cursive-ed .ed-settings .ed-pill-hand {
+    width: 150px;
+  }
+  .cursive-ed .ed-settings .ed-pill-pen {
+    width: 126px;
+  }
+  .cursive-ed .ed-settings .ed-pill-ink {
+    width: 124px;
+  }
+  .cursive-ed .ed-settings .ed-pill-paper {
+    width: 158px;
+  }
+}
+
+.cursive-ed .ri-swatch-custom input {
+  display: block;
+  width: 22px;
+  height: 22px;
+  padding: 0;
+  border: 1px solid var(--color-border);
+  border-radius: 999px;
+  background: none;
+  overflow: hidden;
+  cursor: pointer;
+}
+
+.cursive-ed .ri-swatch-custom input::-webkit-color-swatch-wrapper {
+  padding: 0;
+}
+
+.cursive-ed .ri-swatch-custom input::-webkit-color-swatch {
+  border: 0;
+  border-radius: 999px;
+}
+
+/* Phone: one column with the text box, the pills and the paper on the first screen, no tabs. */
+@media (max-width: 767px) {
+  .cursive-ed .ed-page {
+    padding: 0 0 24px;
+  }
+
+  .cursive-ed .ed-hero {
+    display: block;
+    padding: 10px 14px 0;
+  }
+
+  .cursive-ed .ed-hero-title {
+    font-size: 20px;
+    line-height: 1.25;
+  }
+
+  .cursive-ed .ed-hero-lede {
+    display: none;
+  }
+
+  .cursive-ed .ed-card {
+    margin-top: 0;
+  }
+
+  .cursive-ed .ed-body {
+    display: flex;
+    flex-direction: column;
+    height: auto;
+  }
+
+  .cursive-ed .ed-text,
+  .cursive-ed .ed-preview {
+    display: contents;
+  }
+
+  .cursive-ed .cursive-input-wrap {
+    order: 1;
+    padding: 10px 12px 8px;
+    border-bottom: 0;
+  }
+
+  .cursive-ed .cursive-input {
+    font-size: 16px;
+  }
+
+  .cursive-ed .ed-settings {
+    order: 2;
+    flex-wrap: nowrap;
+    height: 56px;
+    min-height: 0;
+    padding: 0 12px;
+    overflow-x: auto;
+    overflow-y: hidden;
+    border-top: 1px solid var(--color-border);
+  }
+
+  .cursive-ed .ed-settings .ed-pill {
+    height: 44px;
+  }
+
+  .cursive-ed .ed-settings .ed-pill-dice {
+    width: 44px;
+  }
+
+  .cursive-ed .tool-stage-layout {
+    order: 3;
+    flex: none;
+  }
+
+  .cursive-ed .stage-bar-dock ~ .tool-stage-scroll {
+    padding: 14px 12px 56px;
+    max-height: 72dvh;
+  }
+
+  .cursive-ed .ed-toolbar {
+    order: 4;
+    border-top: 1px solid var(--color-border);
+  }
+
+  .cursive-ed .ed-toolbar .ed-doodle-btn {
+    height: 44px;
+    padding: 0 14px;
+  }
+
+  .cursive-ed .ed-elem-panel {
+    order: 5;
+  }
+
+  .cursive-ed .ed-elem-action,
+  .cursive-ed .cursive-fit {
+    height: 44px;
+  }
+
+  .cursive-ed .ed-elem-icon {
+    width: 44px;
+    height: 44px;
+  }
+
+  .cursive-ed .cursive-style-card {
+    height: 56px;
+  }
+}

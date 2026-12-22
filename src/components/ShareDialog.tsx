@@ -33,11 +33,13 @@ export interface ShareDialogProps {
   shareCopied: boolean
   /** The last link built, if App tracks it; otherwise read from the URL bar after copying. */
   shareUrl?: string
+  /** True when uploaded photos or custom paper won't ride along inside the #letter= URL. */
+  hasLocalMedia?: boolean
 }
 
 const shortLink = (url: string) => url.replace(/^https?:\/\//, '')
 
-export function ShareDialog({ open, onClose, onCopyShareLink, shareCopied, shareUrl }: ShareDialogProps) {
+export function ShareDialog({ open, onClose, onCopyShareLink, shareCopied, shareUrl, hasLocalMedia }: ShareDialogProps) {
   const [to, setTo] = useState('')
   const [from, setFrom] = useState('')
   const [seal, setSeal] = useState<SealColorId>('red')
@@ -119,6 +121,12 @@ export function ShareDialog({ open, onClose, onCopyShareLink, shareCopied, share
             </div>
           </div>
         </div>
+
+        {hasLocalMedia && (
+          <p className="dlg-hint">
+            Uploaded photos and custom paper stay on this device and are not included in the share link.
+          </p>
+        )}
 
         <div className="dlg-field">
           <label className="dlg-label" htmlFor={linkId}>

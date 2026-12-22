@@ -172,7 +172,7 @@ export const SAMPLE_LETTER = `Hi user,
 
 Welcome to tackii, your text to handwriting converter!
 
-Type or paste your text on the left, pick any handwriting style you like, and adjust the pen, ink, size, or paper until it feels just right.
+Type or paste your text here, pick any handwriting style you like, and adjust the pen, ink, size, or paper until it feels just right.
 
 Your typed words turn into natural human handwriting right on the page. When you are ready, click Download to save your image or PDF.
 

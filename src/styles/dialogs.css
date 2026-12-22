@@ -1194,6 +1194,11 @@
 }
 
 /* ---------- C-06 Recipient view ---------- */
+body.is-shared-view:has(#guide-static) .app-shell,
+body.is-shared-view .app-shell {
+  min-height: 100vh;
+  min-height: 100dvh;
+}
 .rv {
   position: fixed;
   inset: 0;
@@ -1290,8 +1295,14 @@
   left: 7%;
   font-size: 26px;
 }
+.rv-wordmark {
+  height: 28px;
+  width: auto;
+  display: block;
+}
 .rv-actions {
   position: fixed;
+  z-index: 3;
   left: 50%;
   bottom: 40px;
   translate: -50% 0;
@@ -1303,10 +1314,39 @@
   border: 1px solid var(--color-border);
   border-radius: var(--radius-lg);
   box-shadow: 0 8px 24px rgba(29, 29, 32, 0.08);
+  max-width: calc(100vw - 24px);
 }
 .rv-actions .ui-btn {
   height: 40px;
   font-size: var(--text-base);
+  white-space: nowrap;
+}
+@media (max-width: 640px) {
+  .rv-top {
+    grid-template-columns: auto 1fr;
+    padding: 12px 14px 0;
+    gap: 10px;
+  }
+  .rv-from {
+    margin: 6px 0 0;
+    text-align: right;
+  }
+  .rv-own {
+    display: none;
+  }
+  .rv-pocket {
+    width: min(360px, 100%);
+  }
+  .rv-actions {
+    bottom: 16px;
+    padding: 4px;
+    gap: 2px;
+  }
+  .rv-actions .ui-btn {
+    height: 36px;
+    padding: 0 10px;
+    font-size: 12.5px;
+  }
 }
 
 @media (prefers-reduced-motion: reduce) {

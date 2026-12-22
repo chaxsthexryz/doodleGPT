@@ -18,8 +18,9 @@ export const LEARNED_HANDS = {
  * The model drops or swaps punctuation and symbols, so it writes only the runs of letters and digits between them. It turns
  * accented letters into others, so it writes them plain and we add the accents.
  */
-const RUN = /[A-Za-z0-9](?:[A-Za-z0-9'-]*[A-Za-z0-9])?/g;
-const MOST_LETTERS = 24;
+const RUN = /[A-Za-z0-9](?:[A-Za-z0-9']*[A-Za-z0-9])?/g;
+/** The model loses its place in longer words, so it writes them in even parts of at most this many letters. */
+const MOST_LETTERS = 11;
 // In letter heights.
 const DOT_LENGTH = 0.03;
 const MARK_GAP = 0.2;
@@ -58,13 +59,23 @@ function takeAccents(word) {
   return { plain, accents };
 }
 
+function splitRun({ 0: letters, index }) {
+  const parts = Math.ceil(letters.length / MOST_LETTERS);
+
+  return Array.from({ length: parts }, (_, part) => {
+    const from = Math.round((part * letters.length) / parts);
+
+    return { letters: letters.slice(from, Math.round(((part + 1) * letters.length) / parts)), index: index + from };
+  });
+}
+
 /** The word as runs for the model to write, each with the marks before it, and the marks at the end. Null if the model cannot write it. */
 function splitWord(word) {
   const { plain, accents } = takeAccents(word);
   const runs = [];
   let end = 0;
 
-  for (const { 0: letters, index } of plain.matchAll(RUN)) {
+  for (const { letters, index } of [...plain.matchAll(RUN)].flatMap(splitRun)) {
     const accented = [];
 
     for (let place = 0; place < letters.length; place += 1) {
@@ -79,7 +90,7 @@ function splitWord(word) {
 
   const after = plain.slice(end);
   const marks = runs.map(({ before }) => before).join("") + after;
-  const writable = runs.length > 0 && runs.every(({ letters }) => letters.length <= MOST_LETTERS) && [...marks].every(isMark);
+  const writable = runs.length > 0 && [...marks].every(isMark);
 
   return writable ? { runs, after } : null;
 }

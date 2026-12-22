@@ -9,6 +9,7 @@ import '../styles/right.css'
 import '../styles/canvas.css'
 import '../styles/pages.css'
 import '../styles/tools.css'
+import '../styles/cursiveCopy.css'
 import '../styles/mobile.css'
 
 initConsent()
