@@ -1,7 +1,7 @@
 // Self-check for Wet Ink & Signature drafts, stroke cloning, filename slugs, and unsupported-character detection.
 // Run:
 //   npx esbuild src/utils/wetSheet.check.ts --bundle --platform=node --format=esm --log-level=warning --outfile=node_modules/.cache/wet-check.mjs && node node_modules/.cache/wet-check.mjs
-import { DEFAULT_INK_TRANSFORM } from './canvasOverlays'
+import { DEFAULT_INK_TRANSFORM, sanitizeDownloadName } from './canvasOverlays'
 import { toWetText } from './wetInkPresets'
 import { cloneStrokes, readSignatureDraft, readWetDraft, slugifySignatureName, type WetDraft } from './wetSheet'
 
@@ -76,6 +76,25 @@ assert(readSignatureDraft({ ...sigDraft, weightId: 'heavy' }) === null, 'broken 
 
 assert(slugifySignatureName('José Muñoz') === 'jose-munoz', 'accents fold cleanly in filename slug')
 assert(slugifySignatureName('   ') === 'signature', 'empty name falls back to signature')
+assert(sanitizeDownloadName('Strawberry Matcha', 'tackii-wet-ink') === 'Strawberry Matcha', 'title download keeps clean name')
+assert(sanitizeDownloadName('  a<b>c:d/e\\f|g?h*  ', 'fallback') === 'abcdefgh', 'invalid path chars stripped')
+assert(sanitizeDownloadName('   ...', 'tackii-wet-ink') === 'tackii-wet-ink', 'empty/dot title falls back safely')
+
+const bgDraft: WetDraft = {
+  ...validDraft,
+  pages: [
+    {
+      ...validDraft.pages[0],
+      bgMode: 'photo',
+      bgPhoto: { src: 'data:image/png;base64,AA==', name: 'bg.png', width: 800, height: 600, opacity: 0.55, brightness: 0.8, blur: 0.4 },
+    },
+  ],
+}
+const readBgDraft = readWetDraft(bgDraft)
+assert(
+  readBgDraft?.pages[0].bgPhoto?.opacity === 0.55 && readBgDraft.pages[0].bgPhoto.brightness === 0.8 && readBgDraft.pages[0].bgPhoto.blur === 0.4,
+  'readWetDraft preserves optional bgPhoto opacity, brightness & blur'
+)
 
 const mixed = toWetText('Zoë 李')
 assert(mixed.unsupported.length === 1 && mixed.unsupported[0] === '李', 'toWetText flags CJK char')

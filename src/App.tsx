@@ -31,7 +31,7 @@ import { ChipTrack } from './components/ui/Chip'
 import { Popover } from './components/ui/Popover'
 import { ToastStack, toast } from './components/ui/Toast'
 import { ToolButton } from './components/ui/ToolButton'
-import { DRAWING_IDEAS, FEATURED_WRITERS, INK_PRESETS, PAPER_TEMPLATES, SAMPLE_LETTER, createDoodleBlock, nextBlockId } from './data/templates'
+import { DRAWING_IDEAS, FEATURED_WRITERS, INK_PRESETS, PAPER_TEMPLATES, SAMPLE_LETTER, createDoodleBlock, nextBlockId, previewInk } from './data/templates'
 import { DOODLE_SHOWCASE_PATHS } from './data/demoShowcase'
 import { WRITER_PREVIEWS } from './data/writerPreviews'
 import { penEngine, type EngineSnapshot } from './engine/engineClient'
@@ -62,6 +62,7 @@ import {
   type LetterStyle,
 } from './utils/letterText'
 import { findFreeSpot } from './utils/freeSpot'
+import { sanitizeDownloadName } from './utils/canvasOverlays'
 import { pageAt, pageTop, paginate } from './utils/paginate'
 import { toPenText } from './utils/penText'
 import { clonePageSnapshot, rebuildFromPages, snapshotPages, type PageSnapshot } from './utils/pageOps'
@@ -86,7 +87,8 @@ const sealHex = (env: ShareEnvelope | null) => (env ? SEAL_COLORS.find((s) => s.
 
 type PanelId = 'size' | 'neat' | 'hand' | 'ink' | 'pen' | 'paper' | 'doodle' | 'doodle-bar'
 
-const TEXT_SYNC_MS = 260
+/** Pause in typing before the pen starts, so it writes finished words instead of restarting on every letter. */
+const TEXT_SYNC_MS = 800
 const HISTORY_LIMIT = 40
 const DOODLE = 200
 const newSeed = () => Math.floor(Math.random() * 10000)
@@ -219,11 +221,6 @@ function customTemplate(base: PaperTemplate, paper: CustomPaper): PaperTemplate 
 }
 
 const DEFAULT_DOC_TITLE = 'Untitled'
-
-function slugTitle(title: string): string {
-  const clean = title.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '')
-  return clean || 'tackii-letter'
-}
 
 function App({ preset = 'default' }: { preset?: 'default' | 'cursive' } = {}) {
   const isCursive = preset === 'cursive'
@@ -1604,7 +1601,7 @@ function App({ preset = 'default' }: { preset?: 'default' | 'cursive' } = {}) {
 
   const wordCount = countWords(text)
   const docTitle = customTitle !== null ? customTitle : DEFAULT_DOC_TITLE
-  const base = slugTitle(docTitle)
+  const base = sanitizeDownloadName(docTitle, 'tackii-letter')
   const pageSuffix = (k: number) => (pageCount > 1 ? `-p${k + 1}` : '')
   const allPages = Array.from({ length: pageCount }, (_, k) => k)
   const scope = (opts?: DownloadOptions) => (opts?.pages === 'current' ? [page] : allPages)
@@ -2253,6 +2250,12 @@ function App({ preset = 'default' }: { preset?: 'default' | 'cursive' } = {}) {
                     onMouseDown={() => {
                       tabEscapedRef.current = false
                     }}
+                    onBlur={() => {
+                      // Leaving the box means done typing: catch up now, so Share, pages and downloads see every word.
+                      if (!pendingTextSyncRef.current) return
+                      window.clearTimeout(debounceTimersRef.current.text)
+                      applyText(textRef.current)
+                    }}
                     onPaste={(e) => {
                       const pasted = e.clipboardData?.getData('text/plain') ?? ''
                       if (!pasted) return
@@ -2365,7 +2368,7 @@ function App({ preset = 'default' }: { preset?: 'default' | 'cursive' } = {}) {
                       const meta = writerMeta(pillHand.writer)
                       return hp ? (
                         <>
-                          <svg className="ed-pill-hand-svg" viewBox={hp.viewBox} style={{ color: pillInk }} aria-hidden="true">
+                          <svg className="ed-pill-hand-svg" viewBox={hp.viewBox} style={{ color: previewInk(pillInk) }} aria-hidden="true">
                             <g fill="none" stroke="currentColor" strokeWidth={2.0} strokeLinecap="round" strokeLinejoin="round">
                               {hp.paths.map((d, idx) => (
                                 <path key={idx} d={d} />

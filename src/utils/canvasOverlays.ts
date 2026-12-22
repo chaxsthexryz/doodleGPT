@@ -872,3 +872,48 @@ export function extractAlphaCanvasWithBox(
     },
   }
 }
+
+/** Sanitizes a document title into an OS-safe downloaded filename base without extension. */
+export function sanitizeDownloadName(title: string, fallback: string): string {
+  const clean = title
+    .replace(/[<>:"/\\|?*\u0000-\u001f]/g, '')
+    .replace(/\s+/g, ' ')
+    .replace(/^[.\s]+|[.\s]+$/g, '')
+    .slice(0, 80)
+    .replace(/[.\s]+$/g, '')
+  return clean || fallback
+}
+
+/** Blur radius in the units of `pageWidth`. A share of the page, so screen and downloads look equally soft. */
+export const bgBlurRadius = (blur: number | undefined, pageWidth: number): number =>
+  Math.max(0, Math.min(1, blur ?? 0)) * 0.02 * pageWidth
+
+/** Paints a background photo over the whole canvas with its opacity, brightness and blur. */
+export function drawBgPhoto(
+  ctx: CanvasRenderingContext2D,
+  im: HTMLImageElement,
+  w: number,
+  h: number,
+  photo: { opacity?: number; brightness?: number; blur?: number }
+): void {
+  const radius = bgBlurRadius(photo.blur, w)
+  // Blur fades at the photo's edge, so the photo reaches past the page by two radii.
+  const pw = w + radius * 4
+  const ph = h + radius * 4
+  const sc = Math.max(pw / im.naturalWidth, ph / im.naturalHeight)
+  const dw = im.naturalWidth * sc
+  const dh = im.naturalHeight * sc
+  const bright = photo.brightness ?? 1
+  const filters = [
+    Math.abs(bright - 1) > 0.005 ? `brightness(${bright})` : '',
+    radius > 0 ? `blur(${radius}px)` : '',
+  ].filter(Boolean)
+  ctx.save()
+  ctx.fillStyle = '#ffffff'
+  ctx.fillRect(0, 0, w, h)
+  ctx.globalAlpha = photo.opacity ?? 1
+  // shortcut: browsers without canvas filters (older Safari) skip brightness and blur here, blur by hand if that matters
+  if (filters.length) ctx.filter = filters.join(' ')
+  ctx.drawImage(im, (w - dw) / 2, (h - dh) / 2, dw, dh)
+  ctx.restore()
+}

@@ -23,6 +23,24 @@ export function describeInkAbsorbance(settings) {
   return inkAbsorbance;
 }
 
+/**
+ * Pigment cover lets opaque or pale inks (white, pastel, titanium-style gel) show over dark paper and photos.
+ * Dark and mid-tone dye inks keep `cover: null` so normal fountain-pen translucency and sheen stay unchanged.
+ */
+export function describeInkCover(settings) {
+  const color = toLinearColor(settings.inkColor);
+  if (typeof settings.opacity === "number" && settings.opacity > 0) {
+    return { color, opacity: settings.opacity };
+  }
+  const lum = 0.2126 * color[0] + 0.7152 * color[1] + 0.0722 * color[2];
+  if (lum <= 0.28) {
+    return null;
+  }
+  const t = Math.min(1, Math.max(0, (lum - 0.28) / (0.65 - 0.28)));
+  const smooth = t * t * (3 - 2 * t);
+  return { color, opacity: 0.2 + 0.76 * smooth };
+}
+
 /** How colour changes with thickness. At the usual amount of dye, about what a normal line holds, the ink has the colour in the picker. */
 export function describeThickInk(settings) {
   const absorbance = toLinearColor(settings.inkColor).map((channel) => -Math.log(Math.max(channel, 0.004)));

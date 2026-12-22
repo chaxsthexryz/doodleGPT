@@ -360,6 +360,10 @@
   max-height: 100%;
 }
 
+.wet-canvas-frame.has-bg-photo {
+  background: #ffffff;
+}
+
 .wet-canvas {
   position: relative;
   z-index: 4;
@@ -698,6 +702,10 @@
 
 .cursive-stage-card.bg-ruled {
   background: #fdfdf9;
+}
+
+.cursive-stage-card.bg-photo {
+  background: #ffffff;
 }
 
 .cursive-stage-card.bg-checker {
@@ -1199,6 +1207,13 @@
   touch-action: none;
 }
 
+/* The background can be selected but not moved, so its frame has no handles and lets clicks through. */
+.wet-select-box.is-bg {
+  inset: 0;
+  border: 2px solid var(--color-select);
+  pointer-events: none;
+}
+
 .wet-select-handle {
   position: absolute;
   width: 11px;
@@ -1359,6 +1374,22 @@
   object-fit: cover;
   pointer-events: none;
   z-index: 1;
+}
+
+/* A size container, so the blur (cqw) is a share of the page and matches downloads at any zoom. */
+.wet-bg-photo {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  container-type: inline-size;
+  pointer-events: none;
+  z-index: 1;
+}
+
+.wet-bg-photo img {
+  position: absolute;
+  max-width: none;
+  object-fit: cover;
 }
 
 .wet-ink-layer,
@@ -2080,28 +2111,6 @@
   }
 }
 
-.canva-color-swatch {
-  width: 16px;
-  height: 16px;
-  border-radius: 999px;
-  border: 1px solid rgba(17, 17, 19, 0.22);
-  display: inline-block;
-  position: relative;
-  overflow: hidden;
-  cursor: pointer;
-}
-
-.canva-color-swatch input[type='color'] {
-  position: absolute;
-  inset: -4px;
-  width: calc(100% + 8px);
-  height: calc(100% + 8px);
-  opacity: 0;
-  cursor: pointer;
-  border: 0;
-  padding: 0;
-}
-
 .ed-elem-bar {
   display: flex;
   align-items: center;
@@ -2544,7 +2553,16 @@
   padding: 0;
   border: 1px solid var(--color-border);
   border-radius: 999px;
-  background: none;
+  background: conic-gradient(
+    var(--color-ink-orange),
+    var(--color-ink-pink),
+    var(--color-ink-purple),
+    var(--color-ink-blue),
+    var(--color-ink-teal),
+    var(--color-ink-green),
+    #e9c46a,
+    var(--color-ink-orange)
+  );
   overflow: hidden;
   cursor: pointer;
 }
@@ -2554,6 +2572,7 @@
 }
 
 .cursive-ed .ri-swatch-custom input::-webkit-color-swatch {
+  visibility: hidden;
   border: 0;
   border-radius: 999px;
 }

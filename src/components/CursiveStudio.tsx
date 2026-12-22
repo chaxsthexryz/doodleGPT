@@ -1,5 +1,6 @@
 import { SpeedButton, speedMultiplier, DEFAULT_SPEED, type SpeedId } from './ui/SpeedButton'
 import { StageBar, useStage } from './ui/StageBar'
+import { BgPhotoLayer } from './ui/BgPhotoLayer'
 import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react'
 import {
   AlignCenter,
@@ -23,6 +24,7 @@ import {
   Pencil,
   Redo2,
   RotateCw,
+  SlidersHorizontal,
   Trash2,
   Type,
   Undo2,
@@ -46,10 +48,12 @@ import {
   getCroppedAspect,
   hasImageCrop,
   moveImageInkLayer,
+  bgBlurRadius,
   normalizeImageCrop,
   readImageFileAsDataUrl,
   renderTextLayerDataUrl,
   reorderImageInkLayers,
+  sanitizeDownloadName,
   snapAngle,
   type CanvasImageItem,
   type CanvasTextData,
@@ -59,7 +63,7 @@ import {
   EMPTY_TEXT_SRC,
 } from '../utils/canvasOverlays'
 import { LayersPopover } from './ui/LayersPopover'
-import { INK_PRESETS } from '../data/templates'
+import { INK_PRESETS, previewInk } from '../data/templates'
 import { WRITER_PREVIEWS, type WriterPreview } from '../data/writerPreviews'
 import { penEngine } from '../engine/engineClient'
 import type { PenType, WordItem } from '../types/letter'
@@ -126,6 +130,9 @@ interface BgPhoto {
   name: string
   width: number
   height: number
+  opacity?: number
+  brightness?: number
+  blur?: number
 }
 
 /** Everything one page holds. Undo steps, the page list and the saved draft all store this. */
@@ -214,7 +221,12 @@ function readDraft(raw: unknown): { pages: PageContent[]; active: number; title:
           ) &&
           (p.fontSize === null || isNum(p.fontSize)) &&
           (p.wrapWidthPx === undefined || p.wrapWidthPx === null || isNum(p.wrapWidthPx)) &&
-          (p.bgMode === 'photo' ? typeof p.bgPhoto?.src === 'string' : CURSIVE_BACKGROUNDS.some((b) => b.id === p.bgMode)) &&
+          (p.bgMode === 'photo'
+            ? typeof p.bgPhoto?.src === 'string' &&
+              (p.bgPhoto.opacity === undefined || isNum(p.bgPhoto.opacity)) &&
+              (p.bgPhoto.brightness === undefined || isNum(p.bgPhoto.brightness)) &&
+              (p.bgPhoto.blur === undefined || isNum(p.bgPhoto.blur))
+            : CURSIVE_BACKGROUNDS.some((b) => b.id === p.bgMode)) &&
           CURSIVE_HANDS.some((h) => h.id === p.writer) &&
           CURSIVE_PEN_OPTIONS.some((o) => o.value === p.penType) &&
           Object.values(p.inkTransform).length === 5 &&
@@ -349,6 +361,9 @@ function buildCursiveSvg(
     singleLine?: boolean
     paperBg?: BgMode
     bgPhotoSrc?: string | null
+    bgPhotoOpacity?: number
+    bgPhotoBrightness?: number
+    bgPhotoBlur?: number
     ruleYs?: number[]
     crop?: boolean
     tightCrop?: boolean
@@ -401,9 +416,18 @@ function buildCursiveSvg(
   }
 
   const clipDefs: string[] = []
+  const bgOp = options.bgPhotoOpacity ?? 1
+  const bgBright = options.bgPhotoBrightness ?? 1
+  const bgBlurR = bgBlurRadius(options.bgPhotoBlur, svgWidth)
+  const bgPad = 2 * bgBlurR
+  const hasBgFilter = Math.abs(bgBright - 1) > 0.005 || bgBlurR > 0
+  const bgFilterDef =
+    !options.crop && options.paperBg === 'photo' && options.bgPhotoSrc && hasBgFilter
+      ? `<filter id="cursive-bg-bright" color-interpolation-filters="sRGB"><feComponentTransfer><feFuncR type="linear" slope="${bgBright.toFixed(2)}" /><feFuncG type="linear" slope="${bgBright.toFixed(2)}" /><feFuncB type="linear" slope="${bgBright.toFixed(2)}" /></feComponentTransfer>${bgBlurR > 0 ? `<feGaussianBlur stdDeviation="${bgBlurR.toFixed(2)}" />` : ''}</filter>`
+      : ''
   const bgPhotoXml =
     !options.crop && options.paperBg === 'photo' && options.bgPhotoSrc
-      ? `<image href="${escapeXml(options.bgPhotoSrc)}" x="0" y="0" width="${svgWidth}" height="${svgHeight}" preserveAspectRatio="xMidYMid slice" />`
+      ? `<rect x="0" y="0" width="${svgWidth}" height="${svgHeight}" fill="#ffffff" />\n  <svg x="0" y="0" width="${svgWidth}" height="${svgHeight}"><image href="${escapeXml(options.bgPhotoSrc)}" x="${(-bgPad).toFixed(2)}" y="${(-bgPad).toFixed(2)}" width="${(svgWidth + 2 * bgPad).toFixed(2)}" height="${(svgHeight + 2 * bgPad).toFixed(2)}"${bgOp < 0.999 ? ` opacity="${bgOp.toFixed(2)}"` : ''}${hasBgFilter ? ' filter="url(#cursive-bg-bright)"' : ''} preserveAspectRatio="xMidYMid slice" /></svg>`
       : ''
   const bgXml = bgPhotoXml || (options.paperBg ? renderPaperBackdropXml(options.paperBg, box.w, box.h, options.ruleYs ?? []) : '')
   const renderOverlayXml = (im: CanvasImageItem) => {
@@ -433,7 +457,7 @@ function buildCursiveSvg(
     effectivePen === 'pencil'
       ? `<filter id="${PEN_FILTER_IDS.pencil}" x="-10%" y="-10%" width="120%" height="120%"><feTurbulence type="fractalNoise" baseFrequency="2.2" numOctaves="1" seed="7" result="grain" /><feColorMatrix in="grain" type="matrix" values="0 0 0 0 0  0 0 0 0 0  0 0 0 0 0  2.4 0 0 0 -0.3" result="tooth" /><feComposite in="SourceGraphic" in2="tooth" operator="in" /></filter>`
       : ''
-  const defsContent = `${pencilDef}${clipDefs.join('')}`
+  const defsContent = `${bgFilterDef}${pencilDef}${clipDefs.join('')}`
   const defs = defsContent ? `<defs>${defsContent}</defs>` : ''
 
   const fillAttr = attrs.fill === 'none' ? 'none' : escapeXml(attrs.fill)
@@ -558,7 +582,14 @@ function pageSvg(p: PageContent, opts: { paper?: boolean; singleLine?: boolean }
   const g = pageGeometry(p)
   return buildCursiveSvg(g.alignedStrokes, SVG_W, g.svgHeight, p.inkColor, p.penType, nibAt(p.strokeWidth, g.fontSize), {
     ...(opts.paper
-      ? { paperBg: p.bgMode === 'checker' ? 'white' : p.bgMode, bgPhotoSrc: p.bgPhoto?.src, ruleYs: g.ruleYs }
+      ? {
+          paperBg: p.bgMode === 'checker' ? 'white' : p.bgMode,
+          bgPhotoSrc: p.bgPhoto?.src,
+          bgPhotoOpacity: p.bgPhoto?.opacity,
+          bgPhotoBrightness: p.bgPhoto?.brightness,
+          bgPhotoBlur: p.bgPhoto?.blur,
+          ruleYs: g.ruleYs,
+        }
       : { crop: true }),
     singleLine: opts.singleLine,
     inkTransform: p.inkTransform,
@@ -1058,6 +1089,8 @@ export function CursiveStudio() {
     if (left && !left.textData?.text.trim()) setImages((prev) => prev.filter((im) => im.id !== prevId))
   }, [selectedId])
 
+  const overlayInFront = images.some((im) => im.zOrder === 'front')
+
   const deleteMainInk = () => {
     pushHistory()
     penEngine.cancelBlockJobs(MAIN_JOB)
@@ -1152,6 +1185,13 @@ export function CursiveStudio() {
     deleteSelected: () => {
       const id = canvasStateRef.current.selectedId
       if (!id) return
+      if (id === 'bg') {
+        pushHistory()
+        setBgPhoto(null)
+        setBgMode('cream')
+        setSelectedId(null)
+        return
+      }
       if (id === 'ink') {
         deleteMainInk()
         return
@@ -1168,6 +1208,13 @@ export function CursiveStudio() {
     deleteSelected: () => {
       const id = canvasStateRef.current.selectedId
       if (!id) return
+      if (id === 'bg') {
+        pushHistory()
+        setBgPhoto(null)
+        setBgMode('cream')
+        setSelectedId(null)
+        return
+      }
       if (id === 'ink') {
         deleteMainInk()
         return
@@ -1489,6 +1536,35 @@ export function CursiveStudio() {
     setOpenPop(null)
   }
 
+  const deleteBgPhoto = () => {
+    pushHistory()
+    setBgPhoto(null)
+    setBgMode('cream')
+    if (canvasStateRef.current.selectedId === 'bg') setSelectedId(null)
+  }
+
+  const handleDetachBgPhoto = () => {
+    if (!bgPhoto) return
+    pushHistory()
+    const detached: CanvasImageItem = {
+      id: newId('img'),
+      name: bgPhoto.name || 'Background photo',
+      src: bgPhoto.src,
+      naturalWidth: bgPhoto.width,
+      naturalHeight: bgPhoto.height,
+      xPct: 50,
+      yPct: 50,
+      widthPct: 80,
+      rotation: 0,
+      opacity: bgPhoto.opacity ?? 1,
+      zOrder: 'behind',
+    }
+    setImages((prev) => [...prev, detached])
+    setBgPhoto(null)
+    setBgMode('cream')
+    setSelectedId(detached.id)
+  }
+
   // Smooth progressive pen stroke reveal
   useEffect(() => {
     const total = geometry.totalPoints
@@ -1549,16 +1625,7 @@ export function CursiveStudio() {
 
   const handObj = CURSIVE_HANDS.find((h) => h.id === writer) ?? CURSIVE_HANDS[0]
   const bgObj = CURSIVE_BACKGROUNDS.find((b) => b.id === bgMode) ?? CURSIVE_BACKGROUNDS[0]
-  const slug = useMemo(
-    () =>
-      (docTitle.trim() && docTitle.trim().toLowerCase() !== 'untitled' ? docTitle : text)
-        .toLowerCase()
-        .trim()
-        .slice(0, 32)
-        .replace(/[^a-z0-9]+/g, '-')
-        .replace(/^-|-$/g, '') || 'tackii-cursive',
-    [docTitle, text]
-  )
+  const slug = useMemo(() => sanitizeDownloadName(docTitle, 'tackii-cursive'), [docTitle])
 
   const handleReplay = () => {
     if (!geometry.totalPoints) return
@@ -1567,7 +1634,7 @@ export function CursiveStudio() {
 
   const handleNewTake = () => {
     if (selectedTextItem) {
-      updateTextLayer(selectedTextItem.id, { seed: newSeed() }, true)
+      updateTextLayer(selectedTextItem.id, { seed: newSeed(), renderMode: 'cursive', font: 'hand' }, true)
       return
     }
     const nextSeed = newSeed()
@@ -2058,18 +2125,6 @@ export function CursiveStudio() {
                       >
                         Done
                       </button>
-                      {(selectedTextItem.textData?.renderMode ?? 'cursive') !== 'font' && (
-                        <button
-                          type="button"
-                          className="ed-elem-action"
-                          title="Generate a fresh cursive take"
-                          onClick={() =>
-                            updateTextLayer(selectedTextItem.id, { seed: newSeed() }, true)
-                          }
-                        >
-                          Rewrite
-                        </button>
-                      )}
                       <button
                         type="button"
                         className="ed-elem-icon is-danger"
@@ -2147,7 +2202,7 @@ export function CursiveStudio() {
                               className="cursive-style-svg"
                               viewBox={preview.viewBox}
                               preserveAspectRatio="xMinYMid meet"
-                              style={{ color: effectiveInkColor }}
+                              style={{ color: previewInk(effectiveInkColor) }}
                               aria-hidden="true"
                             >
                               <g fill="none" stroke="currentColor" strokeWidth={preview === WRITER_PREVIEWS[h.id] ? 2.05 : 0.85} strokeLinecap="round" strokeLinejoin="round">
@@ -2280,7 +2335,7 @@ export function CursiveStudio() {
                       const hp = WRITER_PREVIEWS[h.id]
                       return hp ? (
                         <>
-                          <svg className="ed-pill-hand-svg" viewBox={hp.viewBox} style={{ color: effectiveInkColor }} aria-hidden="true">
+                          <svg className="ed-pill-hand-svg" viewBox={hp.viewBox} style={{ color: previewInk(effectiveInkColor) }} aria-hidden="true">
                             <g fill="none" stroke="currentColor" strokeWidth={2.0} strokeLinecap="round" strokeLinejoin="round">
                               {hp.paths.map((d, idx) => (
                                 <path key={idx} d={d} />
@@ -2310,7 +2365,7 @@ export function CursiveStudio() {
                             onClick={() => handleSelectHand(h.id)}
                           >
                             {hp && (
-                              <svg className="wet-hand-svg" viewBox={hp.viewBox} style={{ color: effectiveInkColor }} aria-hidden="true">
+                              <svg className="wet-hand-svg" viewBox={hp.viewBox} style={{ color: previewInk(effectiveInkColor) }} aria-hidden="true">
                                 <g fill="none" stroke="currentColor" strokeWidth={2.0} strokeLinecap="round" strokeLinejoin="round">
                                   {hp.paths.map((d, idx) => (
                                     <path key={idx} d={d} />
@@ -2500,17 +2555,26 @@ export function CursiveStudio() {
                         {bgMode === 'photo' && <Check size={12} style={{ marginLeft: 'auto', flex: 'none' }} />}
                       </button>
                       {bgPhoto && (
-                        <button
-                          type="button"
-                          className="tool-pop-item"
-                          onClick={() => {
-                            pushHistory()
-                            setBgPhoto(null)
-                            setBgMode('cream')
-                          }}
-                        >
-                          <span>Remove photo</span>
-                        </button>
+                        <>
+                          <button
+                            type="button"
+                            className="tool-pop-item"
+                            onClick={() => {
+                              setBgMode('photo')
+                              setSelectedId('bg')
+                              setOpenPop(null)
+                            }}
+                          >
+                            <span>Edit background</span>
+                          </button>
+                          <button
+                            type="button"
+                            className="tool-pop-item"
+                            onClick={() => deleteBgPhoto()}
+                          >
+                            <span>Remove photo</span>
+                          </button>
+                        </>
                       )}
                     </div>
                   </Panel.Section>
@@ -2533,8 +2597,9 @@ export function CursiveStudio() {
                     style={{ '--zoom': zoom, '--aspect': SVG_W / geometry.svgHeight } as CSSProperties}
                     onClick={(e) => {
                       e.stopPropagation()
+                      const behind = bgMode === 'photo' && bgPhoto ? 'bg' : null
                       if (!svgBox || !cardRef.current) {
-                        setSelectedId(null)
+                        setSelectedId(behind)
                         return
                       }
                       const rect = cardRef.current.getBoundingClientRect()
@@ -2547,7 +2612,7 @@ export function CursiveStudio() {
                       const cx = baseCx + inkTransform.dxPct
                       const cy = baseCy + inkTransform.dyPct
                       const inBox = xPct >= cx - hw - 6 && xPct <= cx + hw + 6 && yPct >= cy - hh - 6 && yPct <= cy + hh + 6
-                      setSelectedId(inBox ? 'ink' : null)
+                      setSelectedId(inBox ? 'ink' : behind)
                     }}
                     onDoubleClick={(e) => {
                       e.stopPropagation()
@@ -2613,13 +2678,7 @@ export function CursiveStudio() {
                   >
                     <div className="stage-clip">
                     {bgMode === 'photo' && bgPhoto && (
-                      <img
-                        className="wet-bg-layer"
-                        src={bgPhoto.src}
-                        alt=""
-                        aria-hidden="true"
-                        style={{ objectFit: 'cover' }}
-                      />
+                      <BgPhotoLayer photo={bgPhoto} />
                     )}
 
                     {images
@@ -3001,6 +3060,9 @@ export function CursiveStudio() {
                               </button>
                             </div>
                             <StageBar dock={barDock} label="Handwriting">
+                              <button type="button" className="canva-float-btn" onClick={() => setEditingTextId('ink')}>
+                                Edit
+                              </button>
                               {inkTransform.rotation !== 0 && (
                                 <button
                                   type="button"
@@ -3023,6 +3085,20 @@ export function CursiveStudio() {
                               >
                                 Center
                               </button>
+                              {images.length > 0 && (
+                                <button
+                                  type="button"
+                                  className="canva-float-btn"
+                                  onClick={() => {
+                                    pushHistory()
+                                    setImages((prev) =>
+                                      prev.map((x) => ({ ...x, zOrder: overlayInFront ? 'behind' : 'front' }))
+                                    )
+                                  }}
+                                >
+                                  {overlayInFront ? 'Bring in front' : 'Send behind'}
+                                </button>
+                              )}
                               <span className="selection-sep" aria-hidden="true" />
                               <label className="canva-float-btn" title="Ink opacity">
                                 <span className="canva-float-label">Opacity</span>
@@ -3355,22 +3431,6 @@ export function CursiveStudio() {
                                   >
                                     Edit
                                   </button>
-                                  {(imgItem.textData.renderMode ?? 'cursive') !== 'font' && (
-                                    <button
-                                      type="button"
-                                      className="canva-float-btn"
-                                      title="Fresh handwritten take"
-                                      onClick={() =>
-                                        updateTextLayer(
-                                          imgItem.id,
-                                          { seed: newSeed() },
-                                          true
-                                        )
-                                      }
-                                    >
-                                      Rewrite
-                                    </button>
-                                  )}
                                   <button
                                     type="button"
                                     className="canva-float-btn"
@@ -3392,22 +3452,6 @@ export function CursiveStudio() {
                                         ? 'Serif'
                                         : 'Clean'}
                                   </button>
-                                  <label className="canva-float-btn" title="Text color">
-                                    <span
-                                      className="canva-color-swatch"
-                                      style={{ background: imgItem.textData.color }}
-                                    >
-                                      <input
-                                        type="color"
-                                        value={imgItem.textData.color}
-                                        aria-label="Text color"
-                                        onChange={(e) => {
-                                          pushGesture('ink')
-                                          updateTextLayer(imgItem.id, { color: e.target.value }, false, true)
-                                        }}
-                                      />
-                                    </span>
-                                  </label>
                                 </>
                               ) : croppingImg ? (
                                 <>
@@ -3454,10 +3498,12 @@ export function CursiveStudio() {
                                         name: imgItem.name,
                                         width: Math.max(1, Math.round(imgItem.naturalWidth * (1 - c.left - c.right))),
                                         height: Math.max(1, Math.round(imgItem.naturalHeight * (1 - c.top - c.bottom))),
+                                        opacity: imgItem.opacity,
+                                        brightness: 1,
                                       })
                                       setBgMode('photo')
                                       setImages((prev) => prev.filter((x) => x.id !== imgItem.id))
-                                      setSelectedId(null)
+                                      setSelectedId('bg')
                                     }}
                                   >
                                     Make background
@@ -3527,6 +3573,98 @@ export function CursiveStudio() {
                           </>
                         )
                       })()}
+
+                    {selectedId === 'bg' && bgMode === 'photo' && bgPhoto && (() => {
+                      const bgOp = bgPhoto.opacity ?? 1
+                      const bgBright = bgPhoto.brightness ?? 1
+                      return (
+                        <>
+                        <div className="wet-select-box is-bg" aria-hidden="true" />
+                        <StageBar dock={barDock} label="Background">
+                          <label className="canva-float-btn" title="Background opacity">
+                            <span className="canva-float-label">Opacity</span>
+                            <input
+                              type="range"
+                              min={0.1}
+                              max={1}
+                              step={0.05}
+                              value={bgOp}
+                              aria-label="Background opacity"
+                              className="float-range"
+                              style={{ '--fill': `${((bgOp - 0.1) / 0.9) * 100}%` } as CSSProperties}
+                              onChange={(e) => {
+                                pushGesture('bg-opacity')
+                                const nextOp = Number(e.target.value)
+                                setBgPhoto((cur) => (cur ? { ...cur, opacity: nextOp } : cur))
+                              }}
+                            />
+                            <span className="canva-float-value">{Math.round(bgOp * 100)}%</span>
+                          </label>
+                          <label className="canva-float-btn" title="Background brightness">
+                            <span className="canva-float-label">Brightness</span>
+                            <input
+                              type="range"
+                              min={0.4}
+                              max={1.3}
+                              step={0.05}
+                              value={bgBright}
+                              aria-label="Background brightness"
+                              className="float-range"
+                              style={{ '--fill': `${((bgBright - 0.4) / 0.9) * 100}%` } as CSSProperties}
+                              onChange={(e) => {
+                                pushGesture('bg-brightness')
+                                const nextBr = Number(e.target.value)
+                                setBgPhoto((cur) => (cur ? { ...cur, brightness: nextBr } : cur))
+                              }}
+                            />
+                            <span className="canva-float-value">{Math.round(bgBright * 100)}%</span>
+                          </label>
+                          <label className="canva-float-btn" title="Background blur">
+                            <span className="canva-float-label">Blur</span>
+                            <input
+                              type="range"
+                              min={0}
+                              max={1}
+                              step={0.05}
+                              value={bgPhoto.blur ?? 0}
+                              aria-label="Background blur"
+                              className="float-range"
+                              style={{ '--fill': `${(bgPhoto.blur ?? 0) * 100}%` } as CSSProperties}
+                              onChange={(e) => {
+                                pushGesture('bg-blur')
+                                const nextBlur = Number(e.target.value)
+                                setBgPhoto((cur) => (cur ? { ...cur, blur: nextBlur } : cur))
+                              }}
+                            />
+                            <span className="canva-float-value">{Math.round((bgPhoto.blur ?? 0) * 100)}%</span>
+                          </label>
+                          <button
+                            type="button"
+                            className="canva-float-btn"
+                            onClick={handleDetachBgPhoto}
+                          >
+                            Detach to image
+                          </button>
+                          <button
+                            type="button"
+                            className="canva-float-btn"
+                            onClick={() => bgFileRef.current?.click()}
+                          >
+                            Replace
+                          </button>
+                          <button
+                            type="button"
+                            className="canva-float-btn is-danger"
+                            title="Remove background"
+                            aria-label="Remove background"
+                            onClick={deleteBgPhoto}
+                          >
+                            <Trash2 size={13} />
+                          </button>
+                        </StageBar>
+                        </>
+                      )
+                    })()}
                   </div>
                 </div>
 
@@ -3540,6 +3678,9 @@ export function CursiveStudio() {
                     inkHidden,
                   })}
                   backgroundLabel={bgMode === 'photo' ? 'Photo' : bgObj.label}
+                  backgroundEditable={bgMode === 'photo' && Boolean(bgPhoto)}
+                  backgroundSelected={selectedId === 'bg'}
+                  onSelectBackground={() => setSelectedId('bg')}
                   onSelect={(id) => setSelectedId(id)}
                   onMoveUp={(id) => {
                     pushHistory()
@@ -3758,6 +3899,20 @@ export function CursiveStudio() {
                             <ImagePlus size={14} aria-hidden="true" />
                             <span>Add image here</span>
                           </button>
+                          {bgMode === 'photo' && bgPhoto && (
+                            <button
+                              type="button"
+                              className="sheet-ctx-item"
+                              role="menuitem"
+                              onClick={() => {
+                                setCtxMenu(null)
+                                setSelectedId('bg')
+                              }}
+                            >
+                              <SlidersHorizontal size={14} aria-hidden="true" />
+                              <span>Edit background</span>
+                            </button>
+                          )}
                           <div className="sheet-ctx-sep" role="separator" />
                           <button
                             type="button"

@@ -17,7 +17,7 @@ import {
   Upload,
   X,
 } from 'lucide-react'
-import { DRAWING_IDEAS, DRAWING_STYLE_INFO, FEATURED_WRITERS, INK_PRESETS, TEMPLATE_LIST } from '../data/templates'
+import { DRAWING_IDEAS, DRAWING_STYLE_INFO, FEATURED_WRITERS, INK_PRESETS, TEMPLATE_LIST, previewInk } from '../data/templates'
 import { WRITER_PREVIEWS } from '../data/writerPreviews'
 import { spans } from '../engine/drawEngine'
 import type { CustomPaper, DrawingBlock, HandwritingBlock, ModelState, PaperTemplateId, PenType } from '../types/letter'
@@ -150,7 +150,7 @@ export function HandPanel({
                 <svg
                   className="ri-style-svg"
                   viewBox={preview.viewBox}
-                  style={{ color: inkColor }}
+                  style={{ color: previewInk(inkColor) }}
                   aria-hidden="true"
                 >
                   <g fill="none" stroke="currentColor" strokeWidth={2.05} strokeLinecap="round" strokeLinejoin="round">

@@ -19,7 +19,15 @@ export const INK_PRESETS: InkPreset[] = [
   { id: 'orange', name: 'Orange', color: '#E8731C' },
   { id: 'brown', name: 'Brown', color: '#7A4B2A' },
   { id: 'gold', name: 'Gold', color: '#B8892B' },
+  { id: 'white', name: 'White', color: '#FFFFFF' },
 ]
+
+/** Sample writing on the white panels: near-white inks would vanish there, so they show in the normal ink color. */
+export const previewInk = (hex: string): string => {
+  const n = parseInt(hex.slice(1), 16)
+  const light = (0.299 * (n >> 16) + 0.587 * ((n >> 8) & 255) + 0.114 * (n & 255)) / 255
+  return light > 0.85 ? 'var(--color-ink)' : hex
+}
 
 export const PAPER_TEMPLATES: Record<PaperTemplateId, PaperTemplate> = {
   'clean-white': {

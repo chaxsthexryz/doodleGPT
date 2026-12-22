@@ -429,6 +429,7 @@ export function PeekingBird({ initialOpenFeedback = false }: { initialOpenFeedba
       setPeeking(true)
       setDucked(false)
       setCloudShown(true)
+      later(650, adjustGlasses)
 
       if (reduced) {
         setLine1Chars(LINE1_FULL.length)
@@ -451,17 +452,23 @@ export function PeekingBird({ initialOpenFeedback = false }: { initialOpenFeedba
       later(line1DoneMs + 2000, startTypingLine2)
     }
 
-    later(500, () => setPeeking(true))
+    if (!isEditorPage()) {
+      later(500, () => setPeeking(true))
 
-    later(1150, () => {
-      setBlinking(true)
-      later(180, () => setBlinking(false))
-    })
+      later(1150, () => {
+        setBlinking(true)
+        later(180, () => setBlinking(false))
+      })
 
-    later(2150, adjustGlasses)
-
-    if (isDemo && isEditorPage()) {
-      later(3180, () => showCloud('active_timer'))
+      later(2150, adjustGlasses)
+    } else if (isDemo) {
+      later(300, () => setPeeking(true))
+      later(950, () => {
+        setBlinking(true)
+        later(180, () => setBlinking(false))
+      })
+      later(1550, adjustGlasses)
+      later(2200, () => showCloud('active_timer'))
     }
 
     // Track real active visible editing seconds (60-120s random threshold) and post-download prompt (1.5s).
@@ -628,6 +635,10 @@ export function PeekingBird({ initialOpenFeedback = false }: { initialOpenFeedba
     writeStorage(window.localStorage, DISMISSED_AT_KEY, String(Date.now()))
     setIsOpen(false)
     setCloudShown(false)
+    if (isEditorPage()) {
+      setPeeking(false)
+      setDucked(false)
+    }
   }
 
   const openPopover = (via: BirdTriggerSource = cloudTriggeredRef.current ? triggerSourceRef.current : 'bird_click') => {
@@ -646,6 +657,7 @@ export function PeekingBird({ initialOpenFeedback = false }: { initialOpenFeedba
     if (!isEditorPage()) {
       setIsOpen(false)
       setCloudShown(false)
+      setPeeking(false)
       setDucked(true)
       setHiddenOnPage(true)
       return
@@ -654,9 +666,7 @@ export function PeekingBird({ initialOpenFeedback = false }: { initialOpenFeedba
       openPopover(cloudShown ? triggerSourceRef.current : 'bird_click')
       return
     }
-    setDucked(true)
     closeAll()
-    window.setTimeout(() => setDucked(false), 1100)
   }
 
   const formattedFeedback = useMemo(() => {

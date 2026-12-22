@@ -11,6 +11,7 @@ import {
   Layers,
   Lock,
   PenLine,
+  SlidersHorizontal,
   Sparkles,
   StickyNote,
   Trash2,
@@ -22,6 +23,9 @@ interface LayersPopoverProps {
   items: LayerRowItem[]
   backgroundLabel: string
   onSelect: (id: string) => void
+  onSelectBackground?: () => void
+  backgroundSelected?: boolean
+  backgroundEditable?: boolean
   onMoveUp: (id: string) => void
   onMoveDown: (id: string) => void
   onReorder?: (fromId: string, toIndex: number) => void
@@ -53,6 +57,9 @@ export function LayersPopover({
   items,
   backgroundLabel,
   onSelect,
+  onSelectBackground,
+  backgroundSelected = false,
+  backgroundEditable = false,
   onMoveUp,
   onMoveDown,
   onReorder,
@@ -273,15 +280,34 @@ export function LayersPopover({
             )}
           </div>
 
-          <div className="layers-bg-row">
-            <span className="layers-row-ico">
-              <FileText size={13} aria-hidden="true" />
-            </span>
-            <span className="layers-row-label">{backgroundLabel}</span>
-            <span className="layers-bg-tag">
-              <Lock size={11} aria-hidden="true" /> Background
-            </span>
-          </div>
+          {backgroundEditable && onSelectBackground ? (
+            <button
+              type="button"
+              className={`layers-bg-row is-editable${backgroundSelected ? ' is-selected' : ''}`}
+              onClick={() => {
+                onSelectBackground()
+                setOpen(false)
+              }}
+            >
+              <span className="layers-row-ico">
+                <ImageIcon size={13} aria-hidden="true" />
+              </span>
+              <span className="layers-row-label">{backgroundLabel}</span>
+              <span className="layers-bg-tag">
+                <SlidersHorizontal size={11} aria-hidden="true" /> Edit
+              </span>
+            </button>
+          ) : (
+            <div className="layers-bg-row">
+              <span className="layers-row-ico">
+                <FileText size={13} aria-hidden="true" />
+              </span>
+              <span className="layers-row-label">{backgroundLabel}</span>
+              <span className="layers-bg-tag">
+                <Lock size={11} aria-hidden="true" /> Background
+              </span>
+            </div>
+          )}
         </div>
       )}
     </div>

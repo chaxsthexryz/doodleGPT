@@ -1,4 +1,4 @@
-import { USUAL_DOSE, describeInkAbsorbance, toLinearColor } from "./ink-properties.js";
+import { USUAL_DOSE, describeInkAbsorbance, describeInkCover, toLinearColor } from "./ink-properties.js";
 
 /** A rolling ball draws the same width in every direction, and barely wider when pressed. */
 function ballFootprint(settings, pressure) {
@@ -31,7 +31,13 @@ export const rollerball = {
   footprint: ballFootprint,
 
   delivery(settings) {
-    return ballDelivery(settings, { liquidShare: 0.6, pressureFlow: 0.2, skipping: 0.6, impression: 0.9, cover: null });
+    return ballDelivery(settings, {
+      liquidShare: 0.6,
+      pressureFlow: 0.2,
+      skipping: 0.6,
+      impression: 0.9,
+      cover: describeInkCover(settings),
+    });
   },
 };
 
@@ -42,7 +48,7 @@ export const gelPen = {
   footprint: ballFootprint,
 
   delivery(settings) {
-    const cover = { color: toLinearColor(settings.inkColor), opacity: settings.opacity };
+    const cover = describeInkCover(settings) ?? { color: toLinearColor(settings.inkColor), opacity: settings.opacity };
 
     return ballDelivery(settings, { liquidShare: 0.2, pressureFlow: 0.25, skipping: 1, impression: 1, cover });
   },

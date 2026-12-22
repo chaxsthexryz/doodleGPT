@@ -258,7 +258,7 @@ export const WET_STANDARD_INKS: WetInkColor[] = [
   { id: 'teal', label: 'Bright Teal', color: '#00aabf' },
   { id: 'plum', label: 'Deep Plum', color: '#4b2a86' },
   { id: 'vermilion', label: 'Vermilion', color: '#c2410c' },
-  { id: 'white-gel', label: 'White Gel', color: '#f6f5f0' },
+  { id: 'white', label: 'White', color: '#ffffff' },
 ]
 
 export const WET_SPECIAL_INKS: WetSpecialInk[] = [
