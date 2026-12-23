@@ -596,7 +596,7 @@ export function PeekingBird({ initialOpenFeedback = false }: { initialOpenFeedba
       emitBirdMetric('feedback_opened')
       const r = document.querySelector('a.site-header-feedback')?.getBoundingClientRect()
       setDock(
-        r
+        r?.width
           ? { top: Math.round(r.bottom + 8), right: Math.max(12, Math.round(document.documentElement.clientWidth - r.right)) }
           : { top: 72, right: 12 }
       )
@@ -612,7 +612,7 @@ export function PeekingBird({ initialOpenFeedback = false }: { initialOpenFeedba
     }
     const onDocClick = (e: MouseEvent) => {
       const target = e.target as Element | null
-      const link = target?.closest('a.site-header-feedback')
+      const link = target?.closest('a.site-header-feedback, a[data-feedback]')
       if (!link) return
       e.preventDefault()
       openFromHeader()

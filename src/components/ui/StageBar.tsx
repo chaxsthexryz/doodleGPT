@@ -1,25 +1,30 @@
 import { useEffect, useLayoutEffect, type ReactNode, type RefObject, type SyntheticEvent } from 'react'
 import { createPortal } from 'react-dom'
+import { ItemTools, usePhone } from './Dock'
 
 const stop = (e: SyntheticEvent) => e.stopPropagation()
 
-/** Actions for the selected item, docked at the top of the canvas so they never move or get cut off by the page. */
-export function StageBar({ dock, label, children }: { dock: HTMLElement | null; label: string; children: ReactNode }) {
-  if (!dock) return null
-  return createPortal(
+/**
+ * Actions for the selected item, docked at the top of the canvas so they never move or get cut off by the page.
+ * On phones they take over the bottom dock instead.
+ */
+export function StageBar(props: { dock: HTMLElement | null; label: string; onDone: () => void; children: ReactNode }) {
+  const phone = usePhone()
+  const bar = (
     <div
       className="canva-float-bar"
       role="toolbar"
-      aria-label={label}
+      aria-label={props.label}
       onClick={stop}
       onDoubleClick={stop}
       onPointerDown={stop}
       onMouseDown={stop}
     >
-      {children}
-    </div>,
-    dock
+      {props.children}
+    </div>
   )
+  if (phone) return <ItemTools onDone={props.onDone}>{bar}</ItemTools>
+  return props.dock && createPortal(bar, props.dock)
 }
 
 /** Size of the scroll area that a page can fill (scrollbars ignored, so the answer never flips back and forth). */

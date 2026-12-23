@@ -145,11 +145,6 @@
   padding: 0 12px;
 }
 
-/* Phone-only tabs (Text | Preview) */
-.ed-tabs.ui-chip-track {
-  display: none;
-}
-
 /* Split body: text 360px | preview */
 .ed-body {
   display: grid;
@@ -708,12 +703,9 @@
   align-items: center;
   gap: 5px;
 }
-
 .ed-pill:focus-visible,
 .ed-draw:focus-visible,
-.ed-doodle-btn:focus-visible,
-.ed-pagebar-btn:focus-visible,
-.topbar-more-trigger:focus-visible {
+.ed-doodle-btn:focus-visible {
   outline: 2px solid var(--color-primary);
   outline-offset: 2px;
 }
@@ -731,84 +723,6 @@
 /* Playback bar: over the pages, at the bottom of the preview (base styles in dialogs.css) */
 .ed-preview .pb {
   width: min(480px, calc(100% - 32px));
-}
-
-/* Phone page bar: hidden on wider screens */
-.ed-pagebar {
-  display: none;
-}
-
-/* "…" menu: phone-only now that Custom models is removed */
-.topbar-more {
-  position: relative;
-  display: none;
-}
-
-.topbar-more-trigger {
-  width: 34px;
-  height: 34px;
-  border: 0;
-  border-radius: var(--radius-md);
-  background: transparent;
-  color: var(--color-muted);
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  cursor: pointer;
-  transition: color 120ms ease-out, background-color 120ms ease-out;
-}
-
-.topbar-more-trigger:hover,
-.topbar-more-trigger[aria-expanded='true'] {
-  background: var(--color-panel);
-  color: var(--color-ink);
-}
-
-.topbar-menu {
-  position: absolute;
-  top: calc(100% + 8px);
-  right: 0;
-  min-width: 200px;
-  padding: 6px;
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-  background: var(--color-bg);
-  border: 1px solid var(--color-border);
-  border-radius: var(--radius-lg);
-  box-shadow: var(--shadow-menu);
-  z-index: 40;
-}
-
-.topbar-menu-item {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  height: 32px;
-  padding: 0 10px;
-  border: 0;
-  border-radius: var(--radius-sm);
-  background: transparent;
-  font: 400 var(--text-sm) / 1 var(--font-sans);
-  color: var(--color-ink);
-  text-align: left;
-  cursor: pointer;
-}
-
-.topbar-menu-item svg {
-  color: var(--color-muted);
-  flex-shrink: 0;
-}
-
-.topbar-menu-item:hover,
-.topbar-menu-item:focus-visible {
-  background: var(--color-panel);
-  outline: none;
-}
-
-/* Replay and Share live in the bar on wider screens, in the menu on phones */
-.topbar-menu-phone {
-  display: none;
 }
 
 /* Tablet: narrower text pane */

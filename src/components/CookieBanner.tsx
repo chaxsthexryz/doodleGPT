@@ -186,7 +186,7 @@ export function CookieBanner() {
     if (birdReady) return
     const onPreIdleFeedback = (e: MouseEvent) => {
       const target = e.target as Element | null
-      if (!target?.closest('a.site-header-feedback')) return
+      if (!target?.closest('a.site-header-feedback, a[data-feedback]')) return
       e.preventDefault()
       setOpenFeedbackOnMount(true)
       setBirdReady(true)

@@ -841,11 +841,6 @@
   white-space: nowrap;
 }
 
-
-
-
-
-
 .mac-body {
   position: relative;
   display: grid;
@@ -1042,8 +1037,6 @@
     opacity: 0;
   }
 }
-
-
 
 @media (max-width: 767px) {
   .demo-stage {
@@ -2304,20 +2297,6 @@
   }
 }
 
-.topbar-menu-item.is-active {
-  background: var(--color-panel);
-  font-weight: 600;
-}
-
-.topbar-menu-item.is-active::after {
-  content: '';
-  width: 6px;
-  height: 6px;
-  border-radius: 50%;
-  background: var(--color-accent, #f97316);
-  margin-left: auto;
-}
-
 .ed-settings-end .ed-speed-group {
   margin-left: 0;
 }
@@ -2434,16 +2413,8 @@
   cursor: pointer;
 }
 
-.sig-adjust-btn {
-  display: none;
-}
-
 .sig-adjust-group {
   display: contents;
-}
-
-.wet-mobile-undo {
-  display: none;
 }
 
 /* ---------- Cursive editor page (.cursive-ed is only on /cursive-generator/) ---------- */
@@ -2586,107 +2557,3 @@
 }
 
 /* Phone: one column with the text box, the pills and the paper on the first screen, no tabs. */
-@media (max-width: 767px) {
-  .cursive-ed .ed-page {
-    padding: 0 0 24px;
-  }
-
-  .cursive-ed .ed-hero {
-    display: block;
-    padding: 10px 14px 0;
-  }
-
-  .cursive-ed .ed-hero-title {
-    font-size: 20px;
-    line-height: 1.25;
-  }
-
-  .cursive-ed .ed-hero-lede {
-    display: none;
-  }
-
-  .cursive-ed .ed-card {
-    margin-top: 0;
-  }
-
-  .cursive-ed .ed-body {
-    display: flex;
-    flex-direction: column;
-    height: auto;
-  }
-
-  .cursive-ed .ed-text,
-  .cursive-ed .ed-preview {
-    display: contents;
-  }
-
-  .cursive-ed .cursive-input-wrap {
-    order: 1;
-    padding: 10px 12px 8px;
-    border-bottom: 0;
-  }
-
-  .cursive-ed .cursive-input {
-    font-size: 16px;
-  }
-
-  .cursive-ed .ed-settings {
-    order: 2;
-    flex-wrap: nowrap;
-    height: 56px;
-    min-height: 0;
-    padding: 0 12px;
-    overflow-x: auto;
-    overflow-y: hidden;
-    border-top: 1px solid var(--color-border);
-  }
-
-  .cursive-ed .ed-settings .ed-pill {
-    height: 44px;
-  }
-
-  .cursive-ed .ed-settings .ed-pill-dice {
-    width: 44px;
-  }
-
-  .cursive-ed .tool-stage-layout {
-    order: 3;
-    flex: none;
-  }
-
-  .cursive-ed .stage-bar-dock ~ .tool-stage-scroll {
-    padding: 14px 12px 56px;
-    max-height: 72dvh;
-  }
-
-  .cursive-ed .ed-toolbar {
-    order: 4;
-    border-top: 1px solid var(--color-border);
-  }
-
-  .cursive-ed .ed-toolbar .ed-doodle-btn {
-    height: 44px;
-    padding: 0 14px;
-  }
-
-  .cursive-ed .ed-elem-panel {
-    order: 5;
-  }
-
-  .cursive-ed .ed-elem-action,
-  .cursive-ed .cursive-fit {
-    height: 44px;
-  }
-
-  .cursive-ed .ed-elem-icon {
-    width: 44px;
-    height: 44px;
-  }
-
-  .cursive-ed .cursive-style-card {
-    height: 56px;
-  }
-}
-
-
-

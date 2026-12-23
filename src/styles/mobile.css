@@ -1,8 +1,7 @@
 /*
  * mobile.css — every viewport-size rule for the editor, imported last. Breakpoints (tokens.css): md 768px.
- *   <768  phone (Doop "Phone preview"): compact top bar, Text | Preview tabs, pills scroll sideways,
- *         one page in view with a bottom page bar (prev / Page n of N / next, Doodle, Draw),
- *         dialogs as bottom sheets. 44px touch targets.
+ *   <768  phone: compact top bar, dialogs as bottom sheets, 44px touch targets. The bottom dock and
+ *         its sheets are in dock.css, which loads after this file.
  */
 
 @media (max-width: 767px) {
@@ -81,37 +80,6 @@
     display: none;
   }
 
-  .topbar-more {
-    display: block;
-  }
-
-  .topbar-more-trigger {
-    width: 44px;
-    height: 44px;
-  }
-
-  .topbar-menu-phone {
-    display: flex;
-  }
-
-  .topbar-menu-item {
-    height: 44px;
-  }
-
-  .ed-tabs.ui-chip-track {
-    display: grid;
-    grid-template-columns: 1fr 1fr;
-    margin: 0 12px 10px;
-    border-radius: var(--radius-lg);
-  }
-
-  .ed-tabs .ui-chip {
-    justify-content: center;
-    height: 40px;
-    border-radius: 9px;
-    font-size: var(--text-base);
-  }
-
   .ed-body {
     display: block;
     border-top: 1px solid var(--color-border);
@@ -121,11 +89,6 @@
   .ed-preview {
     height: 100%;
     border-right: 0;
-  }
-
-  .ed-body[data-tab='text'] .ed-preview,
-  .ed-body[data-tab='preview'] .ed-text {
-    display: none;
   }
 
   .ed-toolbar {
@@ -210,11 +173,6 @@
     padding: 70px 12px 32px;
   }
 
-  .sheet-frame,
-  .sheet-frame[data-orientation='landscape'] {
-    width: 100% !important;
-  }
-
   .sheet-zoom {
     display: none;
   }
@@ -230,75 +188,6 @@
   /* Clear of the sticky page bar, which overlaps the bottom of the stage */
   .ed-preview .layers-dock {
     bottom: 80px;
-  }
-
-  /* Bottom page bar */
-  .ed-pagebar {
-    position: sticky;
-    bottom: 0;
-    z-index: 2;
-    display: flex;
-    align-items: center;
-    gap: 5px;
-    padding: 8px 10px calc(8px + env(safe-area-inset-bottom));
-    background: var(--color-bg);
-    border-top: 1px solid var(--color-border);
-    overflow-x: auto;
-    scrollbar-width: none;
-  }
-
-  .ed-pagebar::-webkit-scrollbar {
-    display: none;
-  }
-
-  .ed-pagebar-btn {
-    flex: none;
-    width: 38px;
-    height: 44px;
-    display: grid;
-    place-items: center;
-    border: 1px solid var(--color-border);
-    border-radius: var(--radius-md);
-    background: var(--color-bg);
-    color: var(--color-ink);
-    cursor: pointer;
-  }
-
-  .ed-pagebar-btn:disabled {
-    color: var(--color-muted);
-    opacity: 0.5;
-    cursor: default;
-  }
-
-  .ed-pagebar-btn[aria-pressed='true'] {
-    border-color: var(--color-primary);
-    background: var(--color-primary);
-    color: var(--color-bg);
-  }
-
-  .ed-pagebar-count {
-    flex: 1 0 auto;
-    min-width: max-content;
-    padding: 0 2px;
-    text-align: center;
-    font-size: var(--text-xs);
-    font-weight: 500;
-    font-variant-numeric: tabular-nums;
-    white-space: nowrap;
-  }
-
-  .ed-pagebar-sep {
-    flex: none;
-    width: 1px;
-    height: 24px;
-    background: var(--color-border);
-  }
-
-  .ed-pagebar .ed-doodle-btn {
-    flex: none;
-    margin-left: 0;
-    padding: 0 9px;
-    font-size: var(--text-xs);
   }
 
   /* Popover form controls: 16px text (no zoom on focus) and 44px targets */
@@ -453,7 +342,7 @@
     display: none;
   }
 
-  .dlg-download .dlg-foot > .ui-btn[data-tone='primary'] {
+  .dlg-download .dlg-foot > .dl-go {
     order: -1;
     flex: 1 1 100%;
     height: 48px;
@@ -486,54 +375,6 @@
     height: 44px;
     padding: 0 8px;
     font-size: 12.5px;
-  }
-
-  /* Area 2 (wet) */
-  .wet-mobile-undo {
-    position: absolute;
-    right: 14px;
-    bottom: 14px;
-    z-index: 15;
-    display: inline-flex;
-    align-items: center;
-    gap: 6px;
-  }
-
-  .wet-mobile-undo-btn {
-    display: grid;
-    place-items: center;
-    width: 44px;
-    height: 44px;
-    border: 1px solid var(--color-border);
-    border-radius: var(--radius-lg);
-    background: rgba(255, 255, 255, 0.94);
-    color: var(--color-ink);
-    box-shadow: var(--shadow-float);
-    cursor: pointer;
-  }
-
-  .wet-mobile-undo-btn:disabled {
-    opacity: 0.4;
-    cursor: default;
-  }
-
-  .sig-adjust-btn {
-    display: inline-flex;
-    align-items: center;
-    gap: 6px;
-    min-height: 44px;
-    padding: 0 12px;
-    border: 1px solid var(--color-border);
-    border-radius: var(--radius-md);
-    background: var(--color-bg);
-    color: var(--color-ink);
-    font: 500 var(--text-sm) / 1 var(--font-sans);
-    cursor: pointer;
-    margin-left: auto;
-  }
-
-  .sig-adjust-btn[aria-expanded='true'] svg {
-    rotate: 180deg;
   }
 
   .sig-adjust-group {

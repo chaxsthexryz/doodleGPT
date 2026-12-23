@@ -432,7 +432,7 @@
 @media (max-width: 767px) {
   .ui-toasts {
     right: 12px;
-    bottom: calc(var(--m-bar, 72px) + var(--sheet-h, 154px) + 12px);
+    bottom: calc(var(--m-bar, 72px) + var(--sheet-h, 0px) + 12px);
     transition: bottom 260ms var(--sheet-ease, ease-out);
   }
 }

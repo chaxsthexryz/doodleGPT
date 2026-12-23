@@ -10,6 +10,7 @@ import '../styles/canvas.css'
 import '../styles/pages.css'
 import '../styles/tools.css'
 import '../styles/mobile.css'
+import '../styles/dock.css'
 
 initConsent()
 

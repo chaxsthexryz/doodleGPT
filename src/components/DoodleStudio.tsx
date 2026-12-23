@@ -1,6 +1,8 @@
 import { Suspense, lazy, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
-import { ArrowRight, Check, ChevronDown, Copy, Dices, Download, Droplets, FastForward, FileCode2, MoreHorizontal, RotateCw, Sparkles, Wand2 } from 'lucide-react'
+import { ArrowRight, Check, ChevronDown, Copy, Dices, Download, Droplet, Droplets, FileCode2, PenTool, RotateCw, Sparkles, StickyNote, Wand2 } from 'lucide-react'
 import { SheetZoom } from './ui/SheetZoom'
+import { Dock, SheetPanel, TopMore, usePhone, type DockItem } from './ui/Dock'
+import { PagePill, pagePreview, usePageSwipe } from './ui/PageSwipe'
 import { DRAWING_IDEAS, INK_PRESETS } from '../data/templates'
 import { penEngine, type EngineSnapshot } from '../engine/engineClient'
 import type { PenType } from '../types/letter'
@@ -53,7 +55,7 @@ interface CandidateTake {
 }
 
 type DetailPreset = { id: string; label: string; short: string; strokes: number | null; defaultSource: string }
-type PopId = 'detail' | 'ink' | 'pen' | 'bg' | 'paper' | 'download'
+type PopId = 'text' | 'detail' | 'ink' | 'pen' | 'bg' | 'paper' | 'download'
 
 const WET_DOODLE_PAPERS = ['Cream office', 'Smooth notebook', 'Antique laid', 'Washi', 'Navy'] as const
 
@@ -113,9 +115,9 @@ ${paths}
 
 export function DoodleStudio() {
   const [engine, setEngine] = useState<EngineSnapshot>(() => penEngine.getSnapshot())
-  const [tab, setTab] = useState<'text' | 'preview'>('text')
-  const [openPop, setOpenPop] = useState<PopId | null>(null)
-  const [moreOpen, setMoreOpen] = useState(false)
+  const phone = usePhone()
+  // On a phone the first thing to do is type an idea, so that sheet starts open.
+  const [openPop, setOpenPop] = useState<PopId | null>(phone ? 'text' : null)
   const [prompt, setPrompt] = useState('a coffee cup')
   const [activePrompt, setActivePrompt] = useState('a coffee cup')
   const [detailId, setDetailId] = useState<string>('icons')
@@ -162,7 +164,6 @@ export function DoodleStudio() {
   const promptInputRef = useRef<HTMLInputElement>(null)
   const clickTimerRef = useRef<number | null>(null)
   const colorInputRef = useRef<HTMLInputElement>(null)
-  const moreRef = useRef<HTMLDivElement>(null)
   const wetRef = useRef<WetInkDoodleHandle | null>(null)
 
   useEffect(() => penEngine.subscribe(setEngine), [])
@@ -186,15 +187,6 @@ export function DoodleStudio() {
       if (clickTimerRef.current !== null) clearTimeout(clickTimerRef.current)
     }
   }, [])
-
-  useEffect(() => {
-    if (!moreOpen) return
-    const onDown = (e: MouseEvent) => {
-      if (!moreRef.current?.contains(e.target as Node)) setMoreOpen(false)
-    }
-    window.addEventListener('mousedown', onDown)
-    return () => window.removeEventListener('mousedown', onDown)
-  }, [moreOpen])
 
   useEffect(() => {
     const el = stageScrollRef.current
@@ -525,8 +517,10 @@ export function DoodleStudio() {
 
   const pillProps = (id: PopId) => ({
     open: openPop === id,
-    onOpenChange: (o: boolean) => setOpenPop(o ? id : null),
+    onOpenChange: (o: boolean) => (o ? setOpenPop(id) : closePop(id)),
   })
+  /** Close a phone sheet, unless another one has taken its place. */
+  const closePop = (id: PopId) => setOpenPop((p) => (p === id ? null : p))
   const pill = (label: string, value: ReactNode) => (
     <>
       <span className="ed-pill-label">{label}</span>
@@ -555,6 +549,37 @@ export function DoodleStudio() {
     : inkName(inkColor)
   const detailObj = DETAIL_PRESETS.find((d) => d.id === detailId) ?? DETAIL_PRESETS[0]
   const bgObj = BG_MODES.find((b) => b.id === bgMode) ?? BG_MODES[0]
+  usePageSwipe({
+    scrollRef: stageScrollRef,
+    frameRef: cardRef,
+    index: selectedIdx,
+    count: candidates.length,
+    zoom,
+    drawing: false,
+    onGo: (idx) => {
+      dirtyRef.current = true
+      setSelectedIdx(idx)
+    },
+    preview: (idx) =>
+      pagePreview(
+        `data:image/svg+xml,${encodeURIComponent(buildStandaloneSvg(getStrokesForTake(idx), displayedInkColor, wetInkMode ? 'gel' : penType, strokeWidth))}`,
+        cardRef.current ? getComputedStyle(cardRef.current).backgroundColor : '#fff'
+      ),
+  })
+  const dockItems: DockItem<PopId>[] = [
+    { label: 'Draw', icon: Sparkles, panels: [{ value: 'text', label: 'What to draw' }] },
+    {
+      label: 'Style',
+      icon: PenTool,
+      panels: [
+        { value: 'detail', label: 'Detail' },
+        { value: 'pen', label: 'Pen' },
+      ],
+    },
+    { label: 'Ink', icon: Droplet, dot: wetInkMode && wetSpecialObj ? wetSpecialObj.swatch : displayedInkColor, panels: [{ value: 'ink', label: 'Ink' }] },
+    { label: 'Paper', icon: StickyNote, panels: [{ value: wetInkMode ? 'paper' : 'bg', label: 'Paper' }] },
+    { label: 'Wet Ink', icon: Droplets, pressed: wetInkMode, dot: wetInkMode ? '#3898ff' : undefined, onPress: () => setWetInkMode((v) => !v) },
+  ]
   const strokeFill = `${((strokeWidth - 1.0) / 3.5) * 100}%`
   useToolChoices({
     drawing_style: detailObj.label,
@@ -578,6 +603,7 @@ export function DoodleStudio() {
         </section>
 
         <section className="ed-card" aria-label="Doodle Generator">
+          <Dock open={openPop} onOpen={setOpenPop} items={dockItems}>
           <header className="ed-top">
             <span className="ed-doc-icon" aria-hidden="true">
               <Sparkles size={16} />
@@ -599,6 +625,7 @@ export function DoodleStudio() {
             </div>
 
             <div className="ed-top-actions" role="group" aria-label="Doodle actions">
+              <TopMore>
               <Button tone="ghost" className="ed-top-secondary" disabled={!layout.strokes.length} onClick={replayCurrent}>
                 Replay
               </Button>
@@ -620,6 +647,7 @@ export function DoodleStudio() {
               >
                 In Handwriting <ArrowRight size={13} />
               </a>
+              </TopMore>
 
               <Popover
                 label="Download options"
@@ -723,90 +751,19 @@ export function DoodleStudio() {
                 </div>
               </Popover>
 
-              <div className="topbar-more" ref={moreRef}>
-                <button
-                  type="button"
-                  className="topbar-more-trigger"
-                  aria-label="More actions"
-                  aria-expanded={moreOpen}
-                  onClick={() => setMoreOpen((v) => !v)}
-                >
-                  <MoreHorizontal size={18} />
-                </button>
-                {moreOpen && (
-                  <div className="topbar-menu" role="menu">
-                    <button
-                      type="button"
-                      role="menuitem"
-                      className="topbar-menu-item topbar-menu-phone"
-                      onClick={() => {
-                        setMoreOpen(false)
-                        replayCurrent()
-                      }}
-                    >
-                      <RotateCw size={15} /> Replay strokes
-                    </button>
-                    {wetInkMode && (
-                      <button
-                        type="button"
-                        role="menuitem"
-                        className="topbar-menu-item topbar-menu-phone"
-                        onClick={() => {
-                          setMoreOpen(false)
-                          wetRef.current?.dryNow()
-                        }}
-                      >
-                        <FastForward size={15} /> Dry ink
-                      </button>
-                    )}
-                    <button
-                      type="button"
-                      role="menuitem"
-                      className="topbar-menu-item topbar-menu-phone"
-                      onClick={() => {
-                        setMoreOpen(false)
-                        void handleCopySvg()
-                      }}
-                    >
-                      <Copy size={15} /> Copy SVG
-                    </button>
-                    <button
-                      type="button"
-                      role="menuitem"
-                      className="topbar-menu-item topbar-menu-phone"
-                      onClick={() => {
-                        setMoreOpen(false)
-                        saveDoodleHandoff()
-                        window.location.href = sendToNotebookHref
-                      }}
-                    >
-                      <ArrowRight size={15} /> Open in Handwriting
-                    </button>
-                  </div>
-                )}
-              </div>
             </div>
           </header>
 
-          <ChipTrack
-            label="Studio view"
-            className="ed-tabs"
-            value={tab}
-            options={[
-              { value: 'text', label: 'Prompts' },
-              { value: 'preview', label: 'Preview' },
-            ]}
-            onChange={setTab}
-          />
-
-          <div className="ed-body" data-tab={tab}>
+          <div className="ed-body">
+            <SheetPanel open={openPop === 'text'} label="What to draw" onClose={() => closePop('text')}>
             <section className="ed-text" aria-label="Prompt and takes">
-              <div className="ed-toolbar" style={{ padding: '0 12px', gap: 6 }}>
+              <div className="ed-toolbar is-prompt" style={{ padding: '0 12px', gap: 6 }}>
                 <form
                   className="ri-prompt"
                   style={{ flex: 1, height: 34 }}
                   onSubmit={(e) => {
                     e.preventDefault()
+                    if (phone) promptInputRef.current?.blur() // puts the keyboard away, so the drawing shows
                     const nextSeed = Math.floor(Math.random() * 10000)
                     setSeed(nextSeed)
                     runGeneration(prompt, nextSeed, detailId, true)
@@ -935,6 +892,7 @@ export function DoodleStudio() {
                 </div>
               </div>
             </section>
+            </SheetPanel>
 
             <section className="ed-preview" aria-label="Doodle preview">
               <div className="ed-settings" role="toolbar" aria-label="Doodle appearance settings">
@@ -976,6 +934,11 @@ export function DoodleStudio() {
                   {...pillProps('detail')}
                 >
                   <Panel.Section title="Detail level">
+                    {phone && (
+                      <button type="button" className="dock-switch" role="switch" aria-checked={polishLines} onClick={() => setPolishLines((v) => !v)}>
+                        Polish lines
+                      </button>
+                    )}
                     <div className="tool-pop-list">
                       {DETAIL_PRESETS.map((d) => (
                         <button
@@ -1225,7 +1188,7 @@ export function DoodleStudio() {
                           clearTimeout(clickTimerRef.current)
                           clickTimerRef.current = null
                         }
-                        setTab('text')
+                        setOpenPop('text')
                         requestAnimationFrame(() => promptInputRef.current?.focus())
                       }}
                       onContextMenu={(e) => {
@@ -1274,7 +1237,7 @@ export function DoodleStudio() {
                           clearTimeout(clickTimerRef.current)
                           clickTimerRef.current = null
                         }
-                        setTab('text')
+                        setOpenPop('text')
                         requestAnimationFrame(() => promptInputRef.current?.focus())
                       }}
                       onContextMenu={(e) => {
@@ -1311,7 +1274,7 @@ export function DoodleStudio() {
                         </p>
                       ) : (
                         <p className="tool-left-note">
-                          {busy ? 'Drawing 4 sketch takes…' : 'Enter a prompt on the left.'}
+                          {busy ? 'Drawing 4 sketch takes…' : phone ? 'Tap Draw and type an idea.' : 'Enter a prompt on the left.'}
                         </p>
                       )}
                     </div>
@@ -1319,6 +1282,9 @@ export function DoodleStudio() {
                 </div>
 
                 <SheetZoom zoom={zoom} onChange={(next) => setZoom(next)} />
+                {candidates.length > 1 && (
+                  <PagePill noun="Take" index={selectedIdx} count={candidates.length} onOpen={() => setOpenPop((p) => (p === 'text' ? null : 'text'))} />
+                )}
 
                 {ctxMenu && (
                   <div
@@ -1373,7 +1339,7 @@ export function DoodleStudio() {
                       role="menuitem"
                       onClick={() => {
                         setCtxMenu(null)
-                        setTab('text')
+                        setOpenPop('text')
                         requestAnimationFrame(() => promptInputRef.current?.focus())
                       }}
                     >
@@ -1452,6 +1418,7 @@ export function DoodleStudio() {
               </div>
             </section>
           </div>
+          </Dock>
         </section>
       </div>
     </div>

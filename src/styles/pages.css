@@ -281,6 +281,10 @@ a.ui-btn {
   padding-top: 6px;
   border-top: 1px solid var(--color-border);
 }
+/* On phones the header is only the logo and this menu, so the other links live in it (dock.css). */
+.site-nav-drop-phone {
+  display: none;
+}
 .site-nav-drop-heading {
   padding: 4px 10px 2px;
   font-size: 11px;
@@ -851,16 +855,11 @@ a.ui-btn {
   }
 }
 @media (max-width: 767px) {
+  /* The editor fills one screen and its title reads below it (dock.css) */
   :root {
-    --tool-body-h: max(480px, calc(100dvh - 124px));
-    --tool-h: 217px;
-    --sig-h: 3011px;
-  }
-  #root {
-    --tool-h: 312px;
-  }
-  #wet-ink-root {
-    --tool-h: 192px; /* one-line title */
+    --tool-body-h: max(460px, 100svh);
+    --tool-h: 96px;
+    --sig-h: calc(var(--tool-body-h) + var(--tool-h));
   }
 }
 #root,

@@ -1,6 +1,6 @@
 import { SpeedButton, speedMultiplier, DEFAULT_SPEED, type SpeedId } from './ui/SpeedButton'
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { Check, ChevronDown, Copy, Download, FileCode2, PenTool, RotateCw, Sparkles, Type, X } from 'lucide-react'
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { Check, Copy, Download, Droplet, FileCode2, PenTool, RotateCw, Signature, SlidersHorizontal, Sparkles, TextCursorInput, Type, X } from 'lucide-react'
 import { WET_INK_HANDOFF_KEY, copyCanvasPngToClipboard, downloadBlob } from '../utils/wetInkExport'
 import { THUMB_PAGE, WetInkSignatureRenderer, renderHighResSignature, type WetSignatureBitmap } from '../utils/wetInkThumbRenderer'
 import { SIGNATURE_INK_IDS, WET_STANDARD_INKS, applyWetInkToSettings, applyWetNibToSettings, toWetText } from '../utils/wetInkPresets'
@@ -15,6 +15,8 @@ import { DEFAULT_PARAMETERS } from '../vendor/wet-ink/presets/default-parameters
 import { Button } from './ui/Button'
 import { ChipTrack } from './ui/Chip'
 import { ColorPickerBar } from './ui/ColorPickerBar'
+import { Dock, SheetPanel, usePhone, type DockItem } from './ui/Dock'
+import { PagePill } from './ui/PageSwipe'
 import { Popover } from './ui/Popover'
 import { Swatch } from './ui/Swatch'
 import { toast } from './ui/Toast'
@@ -47,6 +49,14 @@ const WEIGHT_OPTIONS: Array<{ id: 'fine' | 'normal' | 'bold'; label: string; sca
   { id: 'fine', label: 'Fine', scale: 0.78 },
   { id: 'normal', label: 'Normal', scale: 1.0 },
   { id: 'bold', label: 'Bold', scale: 1.32 },
+]
+
+type SheetId = 'name' | 'styles' | 'ink' | 'adjust'
+const DOCK_ITEMS: DockItem<SheetId>[] = [
+  { label: 'Name', icon: TextCursorInput, panels: [{ value: 'name', label: 'Name' }] },
+  { label: 'Styles', icon: Signature, panels: [{ value: 'styles', label: 'Styles' }] },
+  { label: 'Ink', icon: Droplet, panels: [{ value: 'ink', label: 'Ink' }] },
+  { label: 'Adjust', icon: SlidersHorizontal, panels: [{ value: 'adjust', label: 'Adjust' }] },
 ]
 
 const LEARNED_HAND_PRIORITY = ['j323n', 'p8m7r', '26h2y', 'sam', 'v9xbz', '6djta']
@@ -155,7 +165,10 @@ export function SignatureStudio() {
   const [slantOffset, setSlantOffset] = useState(0)
   const [debouncedSlant, setDebouncedSlant] = useState(0)
   const [customColorOpen, setCustomColorOpen] = useState(false)
-  const [mobileAdjustOpen, setMobileAdjustOpen] = useState(false)
+  const phone = usePhone()
+  const [sheet, setSheet] = useState<SheetId | null>(null)
+  const closeSheet = (id: SheetId) => setSheet((s) => (s === id ? null : s))
+  const [current, setCurrent] = useState(0)
   const [draftReady, setDraftReady] = useState(false)
   const editedRef = useRef(false)
   const [seeds, setSeeds] = useState<Record<string, number>>(initialSeeds)
@@ -369,6 +382,14 @@ export function SignatureStudio() {
         : null,
     [name, inkColor, weightId, exportRes, speedId, slantOffset]
   )
+
+  // The gallery loses its scroll position while the draw pad is open.
+  const currentRef = useRef(current)
+  currentRef.current = current
+  useLayoutEffect(() => {
+    if (!phone || studioTab !== 'type' || !currentRef.current) return
+    cardRefs.current[SIGNATURE_GALLERY_STYLES[currentRef.current].id]?.scrollIntoView({ block: 'nearest', inline: 'center' })
+  }, [phone, studioTab])
 
   useEffect(() => {
     if (typeof IntersectionObserver === 'undefined' || studioTab !== 'type') return
@@ -735,6 +756,7 @@ export function SignatureStudio() {
               value={studioTab}
               onChange={(next) => {
                 if (next === 'draw') setDrawMounted(true)
+                setSheet(null)
                 setStudioTab(next)
               }}
               options={[
@@ -772,7 +794,19 @@ export function SignatureStudio() {
           )}
 
           <div className="sig-type-shell" style={{ display: studioTab === 'type' ? undefined : 'none' }}>
+            <Dock open={sheet} onOpen={setSheet} items={DOCK_ITEMS.map((d) => (d.label === 'Ink' ? { ...d, dot: inkColor } : d))}>
+              {phone && (
+                <header className="ed-top">
+                  <Button tone="ghost" disabled={!name.trim()} onClick={handleRerollAll}>
+                    <span className="ui-btn-icon" aria-hidden="true">
+                      <RotateCw size={16} />
+                    </span>
+                    New takes
+                  </Button>
+                </header>
+              )}
               <div className="sig-controls-bar">
+                <SheetPanel open={sheet === 'name'} label="Name" onClose={() => closeSheet('name')}>
                 <div className="sig-name-row">
                   <label className="sig-name-wrap">
                     <span className="sig-name-kicker">Name</span>
@@ -801,12 +835,14 @@ export function SignatureStudio() {
                     )}
                   </label>
 
-                  <Button tone="ghost" size="md" disabled={!name.trim()} onClick={handleRerollAll}>
-                    <span className="ui-btn-icon" aria-hidden="true">
-                      <RotateCw size={14} />
-                    </span>
-                    New takes
-                  </Button>
+                  {!phone && (
+                    <Button tone="ghost" size="md" disabled={!name.trim()} onClick={handleRerollAll}>
+                      <span className="ui-btn-icon" aria-hidden="true">
+                        <RotateCw size={14} />
+                      </span>
+                      New takes
+                    </Button>
+                  )}
                 </div>
 
                 {wetInfo.unsupported.length > 0 && (
@@ -829,7 +865,10 @@ export function SignatureStudio() {
                   </div>
                 )}
 
+                </SheetPanel>
+
                 <div className="sig-style-row">
+                  <SheetPanel open={sheet === 'ink'} label="Ink" onClose={() => closeSheet('ink')}>
                   <div className="sig-ctrl-group" role="group" aria-label="Ink color">
                     <span className="sig-ctrl-label">Color</span>
                     <div className="sig-swatches">
@@ -852,7 +891,7 @@ export function SignatureStudio() {
                         className="ed-popover ed-popover-slim"
                         triggerClassName="sig-custom-swatch-trigger"
                         trigger={
-                          <span className="ui-swatch ui-swatch-custom" aria-hidden="true" />
+                          <span className="ui-swatch" data-ink="custom" aria-hidden="true" />
                         }
                         triggerProps={{
                           'aria-label': 'Custom ink color',
@@ -874,17 +913,10 @@ export function SignatureStudio() {
                     </div>
                   </div>
 
-                  <button
-                    type="button"
-                    className="sig-adjust-btn"
-                    aria-expanded={mobileAdjustOpen}
-                    onClick={() => setMobileAdjustOpen((v) => !v)}
-                  >
-                    <span>Adjust</span>
-                    <ChevronDown size={14} aria-hidden="true" />
-                  </button>
+                  </SheetPanel>
 
-                  <div className="sig-adjust-group" data-open={mobileAdjustOpen ? 'true' : 'false'}>
+                  <SheetPanel open={sheet === 'adjust'} label="Adjust" onClose={() => closeSheet('adjust')}>
+                  <div className="sig-adjust-group">
                     <div className="sig-ctrl-group" role="group" aria-label="Nib thickness">
                       <span className="sig-ctrl-label">Weight</span>
                       <ChipTrack
@@ -942,10 +974,44 @@ export function SignatureStudio() {
                       />
                     </label>
                   </div>
+                  </SheetPanel>
                 </div>
               </div>
 
+              {phone && (
+                <SheetPanel open={sheet === 'styles'} label="Styles" onClose={() => closeSheet('styles')}>
+                  <div className="sig-style-grid" role="group" aria-label="Signature styles">
+                    {SIGNATURE_GALLERY_STYLES.map((style, i) => (
+                      <button
+                        key={style.id}
+                        type="button"
+                        className="sig-style-pick"
+                        aria-pressed={i === current}
+                        onClick={() => {
+                          closeSheet('styles')
+                          cardRefs.current[style.id]?.scrollIntoView({ behavior: 'smooth', block: 'nearest', inline: 'center' })
+                        }}
+                      >
+                        <span className="sig-style-art">
+                          {wetBitmaps[style.id] && <img src={wetBitmaps[style.id].bitmap.dataUrl} alt="" />}
+                        </span>
+                        {style.name}
+                      </button>
+                    ))}
+                  </div>
+                </SheetPanel>
+              )}
+
               <div
+                onScroll={
+                  phone
+                    ? (e) => {
+                        const el = e.currentTarget
+                        if (!el.clientWidth) return
+                        setCurrent(Math.round((el.scrollLeft / Math.max(1, el.scrollWidth - el.clientWidth)) * (SIGNATURE_GALLERY_STYLES.length - 1)))
+                      }
+                    : undefined
+                }
                 className="sig-gallery"
                 role="list"
                 aria-label="Signature style gallery"
@@ -1100,6 +1166,12 @@ export function SignatureStudio() {
                   )
                 })}
               </div>
+              <PagePill
+                noun="Style"
+                index={current}
+                count={SIGNATURE_GALLERY_STYLES.length}
+                onOpen={() => setSheet((s) => (s === 'styles' ? null : 'styles'))}
+              />
 
               {ctxMenu && (
                 <div
@@ -1171,6 +1243,7 @@ export function SignatureStudio() {
                   </button>
                 </div>
               )}
+            </Dock>
             </div>
         </section>
       </div>

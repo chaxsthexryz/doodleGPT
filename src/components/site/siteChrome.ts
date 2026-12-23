@@ -90,16 +90,20 @@ export function siteHeaderHtml(active: SitePage): string {
         )
         .join('')}</div>`
   ).join('')
-  const toolsDropdown = `<details class="site-nav-drop">
-<summary class="site-nav-link site-nav-drop-btn"${isToolActive ? ' data-active="true"' : ''}>Tools <svg class="site-nav-chevron" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg></summary>
-<div class="site-nav-drop-menu" role="region" aria-label="tackii tools">${groups}<a class="site-nav-drop-all" href="/"${active === 'home' ? ' aria-current="page"' : ''}>View all tools →</a></div>
-</details>`
   const isToolWorkspace =
     active === 'editor' ||
     active === 'cursive' ||
     active === 'signature' ||
     active === 'wet_ink' ||
     active === 'doodle'
+  const toolsDropdown = `<details class="site-nav-drop">
+<summary class="site-nav-link site-nav-drop-btn"${isToolActive ? ' data-active="true"' : ''}>Tools <svg class="site-nav-chevron" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg></summary>
+<div class="site-nav-drop-menu" role="region" aria-label="tackii tools">${groups}${
+    isToolWorkspace
+      ? `<div class="site-nav-drop-group site-nav-drop-phone">${NAV.map((n) => `<a class="site-nav-drop-item" href="${n.href}"><span class="site-nav-drop-title">${n.label}</span></a>`).join('')}<a class="site-nav-drop-item" data-feedback href="mailto:contact@tackii.com?subject=tackii%20feedback"><span class="site-nav-drop-title">Feedback</span></a></div>`
+      : ''
+  }<a class="site-nav-drop-all" href="/"${active === 'home' ? ' aria-current="page"' : ''}>View all tools →</a></div>
+</details>`
   const ctaHtml = isToolWorkspace
     ? `<a class="ui-btn site-header-cta site-header-feedback" data-tone="ghost" data-size="md" href="mailto:contact@tackii.com?subject=tackii%20feedback"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg>Feedback</a>`
     : `<a class="ui-btn site-header-cta" data-tone="primary" data-size="md" href="/text-to-handwriting/">Start writing</a>`

@@ -2,16 +2,19 @@ import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } fro
 import {
   ArrowLeft,
   ChevronDown,
-  ChevronLeft,
-  ChevronRight,
+  CirclePlus,
   Copy,
   Dices,
+  Droplet,
   Eraser,
   ImagePlus,
   PenLine,
   Redo2,
   RotateCw,
+  Signature,
   Sparkles,
+  StickyNote,
+  TextCursorInput,
   Trash2,
   Type,
   Undo2,
@@ -28,6 +31,7 @@ import { SEAL_COLORS, ShareDialog, type ShareEnvelope } from './components/Share
 import { TopBar } from './components/TopBar'
 import { SiteHeader } from './components/site/SiteHeader'
 import { ChipTrack } from './components/ui/Chip'
+import { ItemStyle, ItemTools, Dock, SheetPanel, usePhone, type DockItem } from './components/ui/Dock'
 import { Popover } from './components/ui/Popover'
 import { ToastStack, toast } from './components/ui/Toast'
 import { SidePanelToggle } from './components/ui/SidePanelToggle'
@@ -88,7 +92,7 @@ function readEnvelope(p: SharedLetterPayload): ShareEnvelope | null {
 
 const sealHex = (env: ShareEnvelope | null) => (env ? SEAL_COLORS.find((s) => s.id === env.seal)?.color : undefined)
 
-type PanelId = 'size' | 'neat' | 'hand' | 'ink' | 'pen' | 'paper' | 'doodle' | 'doodle-bar'
+type PanelId = 'size' | 'neat' | 'hand' | 'ink' | 'pen' | 'paper' | 'text' | 'add' | 'pages'
 
 /** Pause in typing before the pen starts, so it writes finished words instead of restarting on every letter. */
 const TEXT_SYNC_MS = 800
@@ -262,19 +266,17 @@ function App({ preset = 'default' }: { preset?: 'default' | 'cursive' } = {}) {
   const [shareOpen, setShareOpen] = useState(false)
   const [currentPage, setCurrentPage] = useState(0)
   const [scrollRequest, setScrollRequest] = useState<{ page: number; nonce: number }>()
-  // Phones show one pane at a time: open on the writing, not on a text box.
   const [panelHidden, setPanelHidden] = useState(false)
-  const [tab, setTab] = useState<'text' | 'preview'>(() =>
-    isPhone() && new URLSearchParams(window.location.search).get('mode') !== 'doodle' ? 'preview' : 'text'
-  )
   const [leftMode, setLeftMode] = useState<'write' | 'doodle'>(() =>
     new URLSearchParams(window.location.search).get('mode') === 'doodle' ? 'doodle' : 'write'
   )
   const [historyTick, setHistoryTick] = useState(0)
   const [diceTick, setDiceTick] = useState(0)
-  const [openPanel, setOpenPanel] = useState<PanelId | null>(() =>
-    new URLSearchParams(window.location.search).get('paper') === 'upload' ? 'paper' : null
-  )
+  const phone = usePhone()
+  const [openPanel, setOpenPanel] = useState<PanelId | null>(() => {
+    const params = new URLSearchParams(window.location.search)
+    return params.get('paper') === 'upload' ? 'paper' : isPhone() && params.get('mode') === 'doodle' ? 'text' : null
+  })
 
   const svgRef = useRef<SVGSVGElement>(null)
   const textAreaRef = useRef<HTMLTextAreaElement>(null)
@@ -757,7 +759,7 @@ function App({ preset = 'default' }: { preset?: 'default' | 'cursive' } = {}) {
     const range = n >= 0 ? paragraphRange(textRef.current, n) : null
     if (!range) return
     setPanelHidden(false)
-    setTab('text')
+    setOpenPanel('text')
     requestAnimationFrame(() => {
       const ta = textAreaRef.current
       if (!ta) return
@@ -1001,7 +1003,7 @@ function App({ preset = 'default' }: { preset?: 'default' | 'cursive' } = {}) {
   const handleDropDoodle = (x: number, y: number) => {
     addDoodle(DRAWING_IDEAS[Math.floor(Math.random() * DRAWING_IDEAS.length)], { x, y })
     setPanelHidden(false)
-    if (isPhone()) setTab('text')
+    if (isPhone()) setOpenPanel('text')
   }
 
   const addTextNote = (noteText: string, at?: { x: number; y: number }) => {
@@ -1116,7 +1118,7 @@ function App({ preset = 'default' }: { preset?: 'default' | 'cursive' } = {}) {
   const handleDropTextNote = (x: number, y: number) => {
     addTextNote("P.S. Don't forget!", { x, y })
     setPanelHidden(false)
-    if (isPhone()) setTab('text')
+    if (isPhone()) setOpenPanel('text')
   }
 
   const addImageFromFile = async (file: File, at?: { x: number; y: number }) => {
@@ -1150,7 +1152,6 @@ function App({ preset = 'default' }: { preset?: 'default' | 'cursive' } = {}) {
       setSelectedBlockId(block.id)
       setLeftMode('write')
       setTool('select')
-      if (isPhone()) setTab('text')
       toast(`Added "${img.name}"`)
     } catch (err) {
       toast(err instanceof Error ? err.message : "Couldn't load this image.", 'error')
@@ -1619,12 +1620,6 @@ function App({ preset = 'default' }: { preset?: 'default' | 'cursive' } = {}) {
     setBlocks((prev) => eraseFreehandAt(prev, x, y, radius))
   }
 
-  const goToPage = (k: number) => {
-    const target = Math.max(0, Math.min(pageCount - 1, k))
-    setCurrentPage(target)
-    setScrollRequest((r) => ({ page: target, nonce: (r?.nonce ?? 0) + 1 }))
-  }
-
   /** Wait for pending generation to finish and snap playback to complete so exports contain every stroke. */
   const waitForWritingComplete = async () => {
     setIsPaused(false)
@@ -1825,8 +1820,27 @@ function App({ preset = 'default' }: { preset?: 'default' | 'cursive' } = {}) {
   const pillStroke = selectedOverlay ? selectedOverlay.strokeWidth : strokeWidth
   const panelProps = (id: PanelId) => ({
     open: openPanel === id,
-    onOpenChange: (o: boolean) => setOpenPanel(o ? id : null),
+    onOpenChange: (o: boolean) => (o ? setOpenPanel(id) : closePanel(id)),
   })
+  /** Close a phone sheet, unless another one has taken its place. */
+  const closePanel = (id: PanelId) => setOpenPanel((p) => (p === id ? null : p))
+  const dockItems: DockItem<PanelId>[] = [
+    { label: 'Write', icon: TextCursorInput, panels: [{ value: 'text', label: 'Text' }] },
+    {
+      label: 'Style',
+      shared: true,
+      icon: Signature,
+      panels: [
+        { value: 'hand', label: 'Hand' },
+        { value: 'pen', label: 'Pen' },
+        { value: 'size', label: 'Size' },
+        { value: 'neat', label: 'Neat' },
+      ],
+    },
+    { label: 'Ink', shared: true, icon: Droplet, dot: pillInk, panels: [{ value: 'ink', label: 'Ink' }] },
+    { label: 'Paper', icon: StickyNote, panels: [{ value: 'paper', label: 'Paper' }] },
+    { label: 'Add', icon: CirclePlus, panels: [{ value: 'add', label: 'Add' }] },
+  ]
   const pill = (label: string, value: ReactNode) => (
     <>
       <span className="ed-pill-label">{label}</span>
@@ -1842,6 +1856,18 @@ function App({ preset = 'default' }: { preset?: 'default' | 'cursive' } = {}) {
       onAdd={(prompt) => addDoodle(prompt)}
       onUpdateDrawing={handleUpdateDrawing}
       onSelectDrawingCandidate={handleSelectDrawingCandidate}
+    />
+  )
+  const drawTools = (
+    <ChipTrack
+      label="Drawing tool"
+      className="ed-draw-tools"
+      value={tool}
+      options={[
+        { value: 'pen', label: <span className="ed-tool-label"><PenLine size={14} aria-hidden="true" />Pen</span> },
+        { value: 'eraser', label: <span className="ed-tool-label"><Eraser size={14} aria-hidden="true" />Eraser</span> },
+      ]}
+      onChange={setTool}
     />
   )
   const drawToggle = (
@@ -1925,6 +1951,34 @@ function App({ preset = 'default' }: { preset?: 'default' | 'cursive' } = {}) {
         </section>
 
         <section className="ed-card" aria-label="Letter editor">
+          <input
+            ref={docInputRef}
+            type="file"
+            aria-label="Import document (.txt, .md, .docx)"
+            accept=".txt,.md,.docx,text/plain,application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+            className="dlg-sr"
+            onChange={(e) => {
+              const file = e.target.files?.[0]
+              e.target.value = ''
+              if (file) void handleImportDocument(file)
+            }}
+          />
+          <input
+            ref={imageInputRef}
+            type="file"
+            aria-label="Upload page image"
+            accept="image/png,image/jpeg,image/webp,image/gif"
+            className="dlg-sr"
+            onChange={(e) => {
+              const file = e.target.files?.[0]
+              e.target.value = ''
+              if (!file) return
+              const pending = pendingImageTargetRef.current
+              if (pending.mode === 'replace') void replaceImageFromFile(pending.blockId, file)
+              else void addImageFromFile(file, pending.at)
+            }}
+          />
+          <Dock open={openPanel} onOpen={setOpenPanel} items={dockItems}>
           <TopBar
             title={docTitle}
             onTitleChange={(next) => {
@@ -1939,20 +1993,14 @@ function App({ preset = 'default' }: { preset?: 'default' | 'cursive' } = {}) {
             onReplayAll={handleReplayAll}
             onOpenDownload={() => setDownloadOpen(true)}
             onOpenShare={() => setShareOpen(true)}
+            canUndo={canUndo}
+            canRedo={canRedo}
+            onUndo={handleUndo}
+            onRedo={handleRedo}
           />
 
-          <ChipTrack
-            label="Editor view"
-            className="ed-tabs"
-            value={tab}
-            options={[
-              { value: 'text', label: 'Text' },
-              { value: 'preview', label: 'Preview' },
-            ]}
-            onChange={setTab}
-          />
-
-          <div className="ed-body" data-tab={tab} data-panel={panelHidden ? 'hidden' : undefined}>
+          <div className="ed-body" data-panel={panelHidden ? 'hidden' : undefined}>
+            <SheetPanel open={openPanel === 'text'} label="Text" onClose={() => closePanel('text')}>
             <section className="ed-text" aria-label="Letter text">
               <div className="ed-toolbar">
                 <SidePanelToggle hidden={panelHidden} onChange={setPanelHidden} />
@@ -1969,33 +2017,6 @@ function App({ preset = 'default' }: { preset?: 'default' | 'cursive' } = {}) {
                   aria-pressed={undefined}
                   disabled={!canRedo}
                   onClick={handleRedo}
-                />
-                <input
-                  ref={docInputRef}
-                  type="file"
-                  aria-label="Import document (.txt, .md, .docx)"
-                  accept=".txt,.md,.docx,text/plain,application/vnd.openxmlformats-officedocument.wordprocessingml.document"
-                  className="dlg-sr"
-                  onChange={(e) => {
-                    const file = e.target.files?.[0]
-                    e.target.value = ''
-                    if (file) void handleImportDocument(file)
-                  }}
-                />
-                <input
-                  ref={imageInputRef}
-                  type="file"
-                  aria-label="Upload page image"
-                  accept="image/png,image/jpeg,image/webp,image/gif"
-                  className="dlg-sr"
-                  onChange={(e) => {
-                    const file = e.target.files?.[0]
-                    e.target.value = ''
-                    if (!file) return
-                    const pending = pendingImageTargetRef.current
-                    if (pending.mode === 'replace') void replaceImageFromFile(pending.blockId, file)
-                    else void addImageFromFile(file, pending.at)
-                  }}
                 />
                 <div className="ed-toolbar-actions">
                   <button
@@ -2386,6 +2407,7 @@ function App({ preset = 'default' }: { preset?: 'default' | 'cursive' } = {}) {
                 </span>
               </footer>
             </section>
+            </SheetPanel>
 
             <section className="ed-preview" aria-label="Handwritten preview">
               <div className="ed-settings ed-settings-roomy" role="toolbar" aria-label="Letter style">
@@ -2508,18 +2530,7 @@ function App({ preset = 'default' }: { preset?: 'default' | 'cursive' } = {}) {
                 </Popover>
                 </div>
                 <span className="ed-settings-end">
-                  {tool !== 'select' && (
-                    <ChipTrack
-                      label="Drawing tool"
-                      className="ed-draw-tools"
-                      value={tool}
-                      options={[
-                        { value: 'pen', label: <span className="ed-tool-label"><PenLine size={14} aria-hidden="true" />Pen</span> },
-                        { value: 'eraser', label: <span className="ed-tool-label"><Eraser size={14} aria-hidden="true" />Eraser</span> },
-                      ]}
-                      onChange={setTool}
-                    />
-                  )}
+                  {tool !== 'select' && drawTools}
                   {drawToggle}
                 </span>
               </div>
@@ -2559,7 +2570,7 @@ function App({ preset = 'default' }: { preset?: 'default' | 'cursive' } = {}) {
                   setSelectedBlockId(id)
                   setLeftMode(target?.kind === 'drawing' ? 'doodle' : 'write')
                   setPanelHidden(false)
-                  setTab('text')
+                  setOpenPanel('text')
                   if (target?.kind === 'handwriting') {
                     requestAnimationFrame(() => textAreaRef.current?.focus())
                   }
@@ -2597,76 +2608,57 @@ function App({ preset = 'default' }: { preset?: 'default' | 'cursive' } = {}) {
                 onReorderPage={handleReorderPage}
                 onDeletePage={handleDeletePage}
                 scrollRequest={scrollRequest}
+                pagesOpen={openPanel === 'pages'}
+                onPagesOpen={(o) => setOpenPanel(o ? 'pages' : null)}
               />
 
-              <nav className="ed-pagebar" aria-label="Page and tools">
-                <button type="button" className="ed-pagebar-btn" aria-label="Previous page" disabled={page === 0} onClick={() => goToPage(page - 1)}>
-                  <ChevronLeft size={18} aria-hidden="true" />
-                </button>
-                <span className="ed-pagebar-count" aria-live="polite">
-                  Page {page + 1} of {pageCount}
-                </span>
-                <button
-                  type="button"
-                  className="ed-pagebar-btn"
-                  aria-label="Next page"
-                  disabled={page >= pageCount - 1}
-                  onClick={() => goToPage(page + 1)}
-                >
-                  <ChevronRight size={18} aria-hidden="true" />
-                </button>
-                <span className="ed-pagebar-sep" aria-hidden="true" />
-                <button
-                  type="button"
-                  className="ed-doodle-btn"
-                  onClick={() => {
-                    addTextNote('New text note')
-                    setPanelHidden(false)
-                    setTab('text')
-                  }}
-                >
-                  <Type size={14} aria-hidden="true" />
-                  Text
-                </button>
-                <button
-                  type="button"
-                  className="ed-doodle-btn"
-                  onClick={() => {
-                    pendingImageTargetRef.current = { mode: 'add' }
-                    imageInputRef.current?.click()
-                  }}
-                >
-                  <ImagePlus size={14} aria-hidden="true" />
-                  Image
-                </button>
-                <Popover
-                  label="Doodle"
-                  {...panelProps('doodle-bar')}
-                  placement="up"
-                  className="ed-popover"
-                  triggerClassName="ed-doodle-btn"
-                  trigger={
-                    <>
-                      <Sparkles size={14} aria-hidden="true" />
+              {phone && tool !== 'select' && (
+                <ItemTools onDone={() => setTool('select')}>
+                  {drawTools}
+                  <ItemStyle />
+                </ItemTools>
+              )}
+              {phone && (
+                <SheetPanel open={openPanel === 'add'} label="Add to the page" onClose={() => closePanel('add')}>
+                  <div className="dock-add">
+                    <button type="button" className="ed-doodle-btn" onClick={() => {
+                      addTextNote('New text note')
+                      setOpenPanel('text')
+                    }}>
+                      <Type aria-hidden="true" />
+                      Text
+                    </button>
+                    <button type="button" className="ed-doodle-btn" onClick={() => {
+                      closePanel('add')
+                      pendingImageTargetRef.current = { mode: 'add' }
+                      imageInputRef.current?.click()
+                    }}>
+                      <ImagePlus aria-hidden="true" />
+                      Image
+                    </button>
+                    <button type="button" className="ed-doodle-btn" onClick={() => {
+                      setSelectedBlockId(null)
+                      setLeftMode('doodle')
+                      void penEngine.ensureDrawReady()
+                      setOpenPanel('text')
+                    }}>
+                      <Sparkles aria-hidden="true" />
                       Doodle
-                    </>
-                  }
-                >
-                  {doodlePanel}
-                </Popover>
-                <button
-                  type="button"
-                  className="ed-pagebar-btn"
-                  aria-label={tool === 'select' ? 'Draw on the page' : tool === 'pen' ? 'Switch to eraser' : 'Stop drawing'}
-                  aria-pressed={tool !== 'select'}
-                  data-tool={tool}
-                  onClick={() => setTool((t) => (t === 'select' ? 'pen' : t === 'pen' ? 'eraser' : 'select'))}
-                >
-                  {tool === 'eraser' ? <Eraser size={18} aria-hidden="true" /> : <PenLine size={18} aria-hidden="true" />}
-                </button>
-              </nav>
+                    </button>
+                    <button type="button" className="ed-doodle-btn" onClick={() => {
+                      closePanel('add')
+                      setSelectedBlockId(null)
+                      setTool('pen')
+                    }}>
+                      <PenLine aria-hidden="true" />
+                      Draw
+                    </button>
+                  </div>
+                </SheetPanel>
+              )}
             </section>
           </div>
+          </Dock>
         </section>
       </EditorWrap>
 

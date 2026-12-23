@@ -8,28 +8,36 @@ import {
   ArrowDownToLine,
   ArrowUpToLine,
   ChevronDown,
+  CirclePlus,
   Copy,
   Crop,
   Download,
+  Droplet,
   Droplets,
-  FastForward,
   FileCode2,
   FileDown,
   FileText,
   ImagePlus,
   Maximize2,
-  MoreHorizontal,
   PenTool,
   Pencil,
   Redo2,
-  RotateCcw,
   RotateCw,
+  Signature,
   SlidersHorizontal,
+  StickyNote,
+  TextCursorInput,
   Trash2,
   Type,
   Undo2,
   ZoomIn,
   ZoomOut,
+  BringToFront,
+  Focus,
+  ImageDown,
+  RotateCcw,
+  SendToBack,
+  Wallpaper,
 } from 'lucide-react'
 import {
   DEFAULT_IMAGE_CROP,
@@ -69,6 +77,8 @@ import { WetInkSignatureRenderer, type LiveWetInkSession, type WetSignatureBitma
 import { CroppedOverlayImage } from './ui/CroppedOverlayImage'
 import { LayersPopover } from './ui/LayersPopover'
 import { StudioPageRail } from './ui/StudioPageRail'
+import { BarIcon, ItemQuick, ItemStyle, ItemTools, Dock, SheetPanel, TopMore, TopUndo, usePhone, type DockItem } from './ui/Dock'
+import { PagePill, pagePreview, usePageSwipe } from './ui/PageSwipe'
 import { SidePanelToggle } from './ui/SidePanelToggle'
 import { ToolButton } from './ui/ToolButton'
 import { DEFAULT_PARAMETERS } from '../vendor/wet-ink/presets/default-parameters.js'
@@ -130,7 +140,14 @@ import { toast } from './ui/Toast'
 import { WetNibPreview } from './WetNibPreview'
 import { SheetZoom } from './ui/SheetZoom'
 
-type PopId = 'size' | 'neat' | 'hand' | 'pen' | 'ink' | 'paper' | 'download'
+/** Page picture size. On phones it also slides beside the paper, so it keeps the paper's shape and is sharper. */
+function pageThumbSize(paper: HTMLElement | null) {
+  if (!paper?.clientHeight || !window.matchMedia('(max-width: 767px)').matches) return { w: 160, h: 100 }
+  const k = 560 / Math.max(paper.clientWidth, paper.clientHeight)
+  return { w: Math.round(paper.clientWidth * k), h: Math.round(paper.clientHeight * k) }
+}
+
+type PopId = 'size' | 'neat' | 'hand' | 'pen' | 'ink' | 'paper' | 'download' | 'text' | 'add' | 'pages'
 
 const HANDS: Array<{ id: string; label: string; short: string }> = [
   { id: 'own', label: 'Geometric Cursive', short: 'Geometric' },
@@ -451,7 +468,6 @@ export function WetInkStudio({
   const bgFileRef = useRef<HTMLInputElement>(null)
   const textareaRef = useRef<HTMLTextAreaElement>(null)
   const controllerRef = useRef<WetController | null>(null)
-  const moreRef = useRef<HTMLDivElement>(null)
   const pageRef = useRef<{ width: number; height: number }>({ width: 210, height: 118 })
   const blankPaperRef = useRef<HTMLCanvasElement | null>(null)
   const undoStackRef = useRef<WetCanvasSnapshot[]>([])
@@ -472,10 +488,9 @@ export function WetInkStudio({
   const [controllerResetKey, setControllerResetKey] = useState(0)
   const [draftReady, setDraftReady] = useState(false)
 
-  const [tab, setTab] = useState<'text' | 'preview'>('preview')
+  const phone = usePhone()
   const [panelHidden, setPanelHidden] = useState(false)
   const [openPop, setOpenPop] = useState<PopId | null>(null)
-  const [moreOpen, setMoreOpen] = useState(false)
   const [backend, setBackend] = useState<'webgl' | 'svg'>('webgl')
   const [qualityLevel, setQualityLevel] = useState<WetQuality>(defaultQualityRef.current)
   const [freehandOn, setFreehandOn] = useState<boolean>(isSignature)
@@ -741,15 +756,6 @@ export function WetInkStudio({
       window.removeEventListener('keydown', onKey)
     }
   }, [ctxMenu])
-
-  useEffect(() => {
-    if (!moreOpen) return
-    const onDown = (e: MouseEvent) => {
-      if (!moreRef.current?.contains(e.target as Node)) setMoreOpen(false)
-    }
-    window.addEventListener('mousedown', onDown)
-    return () => window.removeEventListener('mousedown', onDown)
-  }, [moreOpen])
 
   useEffect(() => {
     const onPress = (e: Event) => {
@@ -1829,10 +1835,11 @@ export function WetInkStudio({
         }
         const snap2d = snapshotCanvas2D(canvas)
         const th = document.createElement('canvas')
-        th.width = 160
-        th.height = 100
+        const { w, h } = pageThumbSize(canvas)
+        th.width = w
+        th.height = h
         const tctx = th.getContext('2d')!
-        tctx.drawImage(snap2d, 0, 0, 160, 100)
+        tctx.drawImage(snap2d, 0, 0, w, h)
         return th.toDataURL('image/png')
       },
       getPaperBgUrl() {
@@ -1873,8 +1880,10 @@ export function WetInkStudio({
 
   const pillProps = (id: PopId) => ({
     open: openPop === id,
-    onOpenChange: (o: boolean) => setOpenPop(o ? id : null),
+    onOpenChange: (o: boolean) => (o ? setOpenPop(id) : closePop(id)),
   })
+  /** Close a phone sheet, unless another one has taken its place. */
+  const closePop = (id: PopId) => setOpenPop((p) => (p === id ? null : p))
   const pill = (label: string, value: ReactNode) => (
     <>
       <span className="ed-pill-label">{label}</span>
@@ -1886,6 +1895,32 @@ export function WetInkStudio({
       <ChevronDown size={14} className="ed-pill-chevron" aria-hidden="true" style={{ flexShrink: 0 }} />
     </>
   )
+  const setDrawing = (next: boolean) => {
+    setFreehandOn(next)
+    if (next) {
+      unfreezeForRedraw(true)
+    } else if (bgMode !== 'paper' && hasInk) {
+      ensureInkFrozen()
+    }
+    controllerRef.current?.setFreehand(next)
+  }
+  const handleNewTake = () => {
+    trackFeature('new take')
+    setDiceSpin((k) => k + 1)
+    if (selectedTextItem) {
+      updateTextLayer(
+        selectedTextItem.id,
+        { renderMode: 'wet-ink', seed: Math.floor(Math.random() * 10000) },
+        true,
+        dryNowOnRef.current && (selectedTextItem.textData?.renderMode ?? 'wet-ink') !== 'font'
+      )
+      return
+    }
+    pushHistory()
+    refreshInkInPlace((instant) => {
+      controllerRef.current?.newTake(instant)
+    })
+  }
   const visibleNibs = isSignature
     ? WET_NIB_PRESETS.filter((n) => (SIGNATURE_NIB_IDS as readonly string[]).includes(n.id))
     : WET_NIB_PRESETS
@@ -2536,9 +2571,9 @@ export function WetInkStudio({
   useEffect(() => {
     if (!editingTextId) return
     // The field is hidden until its tab (phones) or the folded panel is open, and a hidden field can't take focus.
-    if (tab !== 'text' || panelHidden) {
+    if ((phone && openPop !== 'text') || panelHidden) {
       setPanelHidden(false)
-      setTab('text')
+      setOpenPop('text')
       return
     }
     setEditingTextId(null)
@@ -2551,7 +2586,7 @@ export function WetInkStudio({
       void ta.offsetWidth
       ta.classList.add('is-flash')
     })
-  }, [editingTextId, tab, panelHidden])
+  }, [editingTextId, phone, openPop, panelHidden])
 
   useEffect(() => {
     if (editingTextId && selectedId !== editingTextId) {
@@ -3483,6 +3518,7 @@ export function WetInkStudio({
 
   const refreshPageThumb = useCallback((pageId: string, snap: WetStudioPage) => {
     const baseThumb = snap.thumbUrl
+    const { w: W, h: H } = pageThumbSize(frameRef.current)
     const loadImg = (src: string) =>
       new Promise<HTMLImageElement | null>((resolve) => {
         const im = new Image()
@@ -3495,26 +3531,26 @@ export function WetInkStudio({
       const visImgs = snap.images.filter((im) => !im.hidden)
       if (!hasBgPhoto && visImgs.length === 0) return
       const canvas = document.createElement('canvas')
-      canvas.width = 160
-      canvas.height = 100
+      canvas.width = W
+      canvas.height = H
       const ctx = canvas.getContext('2d')!
       if (hasBgPhoto && snap.bgPhoto) {
         const bgIm = await loadImg(snap.bgPhoto.src)
-        if (bgIm) drawBgPhoto(ctx, bgIm, 160, 100, snap.bgPhoto)
+        if (bgIm) drawBgPhoto(ctx, bgIm, W, H, snap.bgPhoto)
       } else if (snap.bgMode === 'paper') {
         ctx.fillStyle = String(
           PAPER_PRESETS.find((p: { name: string }) => p.name === snap.style.paperPreset)?.values?.paperColor ?? '#fbf7ee'
         )
-        ctx.fillRect(0, 0, 160, 100)
+        ctx.fillRect(0, 0, W, H)
       }
       const drawOverlay = async (item: CanvasImageItem) => {
         const im = await loadImg(item.src)
         if (!im) return
-        const w = (item.widthPct / 100) * 160
+        const w = (item.widthPct / 100) * W
         const h = w * (im.naturalHeight / Math.max(1, im.naturalWidth))
         ctx.save()
         ctx.globalAlpha = item.opacity
-        ctx.translate((item.xPct / 100) * 160, (item.yPct / 100) * 100)
+        ctx.translate((item.xPct / 100) * W, (item.yPct / 100) * H)
         ctx.rotate((item.rotation * Math.PI) / 180)
         ctx.drawImage(im, -w / 2, -h / 2, w, h)
         ctx.restore()
@@ -3522,7 +3558,7 @@ export function WetInkStudio({
       for (const im of visImgs.filter((i) => i.zOrder === 'behind')) await drawOverlay(im)
       if (baseThumb && !snap.inkHidden) {
         const inkIm = await loadImg(baseThumb)
-        if (inkIm) ctx.drawImage(inkIm, 0, 0, 160, 100)
+        if (inkIm) ctx.drawImage(inkIm, 0, 0, W, H)
       }
       for (const im of visImgs.filter((i) => i.zOrder === 'front')) await drawOverlay(im)
       const url = canvas.toDataURL('image/png')
@@ -3856,38 +3892,89 @@ export function WetInkStudio({
     toast(`Downloaded ${updated.length}-page PDF`)
   }
 
+  const slideToPage = usePageSwipe({
+    scrollRef: stageScrollRef,
+    frameRef,
+    index: activePageIdx,
+    count: pages.length,
+    zoom,
+    drawing: freehandOn,
+    onGo: handleSelectPage,
+    preview: (k) => pagePreview(pages[k].thumbUrl, activePaperColor),
+  })
+  const dockItems: DockItem<PopId>[] = [
+    { label: 'Write', icon: TextCursorInput, panels: [{ value: 'text', label: 'Text' }] },
+    {
+      label: 'Style',
+      shared: true,
+      icon: Signature,
+      panels: [
+        { value: 'hand', label: 'Hand' },
+        { value: 'pen', label: 'Pen' },
+        { value: 'size', label: 'Size' },
+        { value: 'neat', label: 'Neat' },
+      ],
+    },
+    { label: 'Ink', shared: true, icon: Droplet, dot: effectiveInkColor, panels: [{ value: 'ink', label: 'Ink' }] },
+    { label: 'Paper', icon: StickyNote, panels: [{ value: 'paper', label: 'Paper' }] },
+    { label: 'Add', icon: CirclePlus, panels: [{ value: 'add', label: 'Add' }] },
+  ]
+  const doc = (
+    <div className="ed-doc">
+      <div className="ed-doc-title-wrap">
+        <input
+          type="text"
+          className="ed-doc-title-input"
+          value={docTitle}
+          maxLength={50}
+          aria-label="Sheet title"
+          size={Math.max(10, Math.min(28, docTitle.length + 1))}
+          onChange={(e) => {
+            editedRef.current = true
+            setDocTitle(e.target.value)
+          }}
+        />
+      </div>
+      <span className="ed-doc-meta">
+        {backend === 'webgl'
+          ? `${WET_QUALITY_OPTIONS.find((q) => q.id === qualityLevel)?.label ?? 'Balanced'} ink`
+          : 'Standard ink'}
+        {isSignature ? ' · Signature Pad' : ''}
+        {wordCount > 0 ? ` · ${wordCount} words` : ''}
+        {freehandCount > 0 ? ` · ${freehandCount} drawn` : ''}
+      </span>
+    </div>
+  )
+
   const studioBody = (
     <>
+          <input
+            ref={overlayFileRef}
+            type="file"
+            aria-label="Upload image overlay"
+            accept="image/*"
+            style={{ display: 'none' }}
+            onChange={handleOverlayFile}
+          />
+          <input
+            ref={bgFileRef}
+            type="file"
+            aria-label="Upload background photo"
+            accept="image/*"
+            style={{ display: 'none' }}
+            onChange={handleBgFile}
+          />
+          <Dock open={openPop} onOpen={setOpenPop} items={dockItems}>
           <header className="ed-top">
             <span className="ed-doc-icon" aria-hidden="true">
               <FileText size={16} />
             </span>
-            <div className="ed-doc">
-              <div className="ed-doc-title-wrap">
-                <input
-                  type="text"
-                  className="ed-doc-title-input"
-                  value={docTitle}
-                  maxLength={50}
-                  aria-label="Sheet title"
-                  size={Math.max(10, Math.min(28, docTitle.length + 1))}
-                  onChange={(e) => {
-                    editedRef.current = true
-                    setDocTitle(e.target.value)
-                  }}
-                />
-              </div>
-              <span className="ed-doc-meta">
-                {backend === 'webgl'
-                  ? `${WET_QUALITY_OPTIONS.find((q) => q.id === qualityLevel)?.label ?? 'Balanced'} ink`
-                  : 'Standard ink'}
-                {isSignature ? ' · Signature Pad' : ''}
-                {wordCount > 0 ? ` · ${wordCount} words` : ''}
-                {freehandCount > 0 ? ` · ${freehandCount} drawn` : ''}
-              </span>
-            </div>
+            {!phone && doc}
 
             <div className="ed-top-actions" role="group" aria-label="Sheet actions">
+              <TopUndo canUndo={canUndo} canRedo={canRedo} onUndo={handleUndo} onRedo={handleRedo} />
+              <TopMore>
+              {phone && doc}
               <Button
                 tone="ghost"
                 className="ed-top-secondary"
@@ -3916,6 +4003,7 @@ export function WetInkStudio({
               >
                 Dry now
               </Button>
+              </TopMore>
               <Popover
                 label="Download options"
                 triggerClassName="ui-btn"
@@ -4026,60 +4114,11 @@ export function WetInkStudio({
                 </div>
               </Popover>
 
-              <div className="topbar-more" ref={moreRef}>
-                <button
-                  type="button"
-                  className="topbar-more-trigger"
-                  aria-label="More actions"
-                  aria-expanded={moreOpen}
-                  onClick={() => setMoreOpen((v) => !v)}
-                >
-                  <MoreHorizontal size={18} />
-                </button>
-                {moreOpen && (
-                  <div className="topbar-menu" role="menu">
-                    <button
-                      type="button"
-                      role="menuitem"
-                      className="topbar-menu-item topbar-menu-phone"
-                      onClick={() => {
-                        setMoreOpen(false)
-                        refreshInkInPlace(() => controllerRef.current?.replay())
-                        replayAllFloatingText()
-                      }}
-                    >
-                      <RotateCcw size={15} /> Replay
-                    </button>
-                    <button
-                      type="button"
-                      role="menuitem"
-                      aria-pressed={dryNowOn}
-                      className={`topbar-menu-item topbar-menu-phone${dryNowOn ? ' is-active' : ''}`}
-                      onClick={() => {
-                        setMoreOpen(false)
-                        handleToggleDryNow()
-                      }}
-                    >
-                      <FastForward size={15} /> Dry now
-                    </button>
-                  </div>
-                )}
-              </div>
             </div>
           </header>
 
-          <ChipTrack
-            label="Studio view"
-            className="ed-tabs"
-            value={tab}
-            options={[
-              { value: 'text', label: 'Controls' },
-              { value: 'preview', label: 'Canvas' },
-            ]}
-            onChange={setTab}
-          />
-
-          <div className="ed-body" data-tab={tab} data-panel={panelHidden ? 'hidden' : undefined}>
+          <div className="ed-body" data-panel={panelHidden ? 'hidden' : undefined}>
+            <SheetPanel open={openPop === 'text'} label={selectedTextItem ? 'Text box' : 'Text'} onClose={() => closePop('text')}>
             <section className="ed-text" aria-label={isSignature ? 'Signature input' : 'Calligraphy input'}>
               <div className="ed-toolbar">
                 <SidePanelToggle hidden={panelHidden} onChange={setPanelHidden} />
@@ -4096,22 +4135,6 @@ export function WetInkStudio({
                   aria-pressed={undefined}
                   disabled={!canRedo}
                   onClick={handleRedo}
-                />
-                <input
-                  ref={overlayFileRef}
-                  type="file"
-                  aria-label="Upload image overlay"
-                  accept="image/*"
-                  style={{ display: 'none' }}
-                  onChange={handleOverlayFile}
-                />
-                <input
-                  ref={bgFileRef}
-                  type="file"
-                  aria-label="Upload background photo"
-                  accept="image/*"
-                  style={{ display: 'none' }}
-                  onChange={handleBgFile}
                 />
                 <div className="ed-toolbar-actions">
                   <button
@@ -4145,16 +4168,7 @@ export function WetInkStudio({
                     className="ed-doodle-btn wet-draw-btn"
                     aria-pressed={freehandOn}
                     title={freehandOn ? 'Switch back to select & move mode' : 'Draw freehand on the sheet'}
-                    onClick={() => {
-                      const next = !freehandOn
-                      setFreehandOn(next)
-                      if (next) {
-                        unfreezeForRedraw(true)
-                      } else if (bgMode !== 'paper' && hasInk) {
-                        ensureInkFrozen()
-                      }
-                      controllerRef.current?.setFreehand(next)
-                    }}
+                    onClick={() => setDrawing(!freehandOn)}
                   >
                     <PenTool size={14} aria-hidden="true" />
                     Draw
@@ -4261,6 +4275,7 @@ export function WetInkStudio({
                 </div>
               )}
             </section>
+            </SheetPanel>
 
             <section className="ed-preview" aria-label="Wet ink sheet preview">
               <div className="ed-settings" role="toolbar" aria-label="Pen and paper settings">
@@ -4331,23 +4346,7 @@ export function WetInkStudio({
                   className="ed-pill ed-pill-dice"
                   title="New handwritten take"
                   aria-label="New handwritten take"
-                  onClick={() => {
-                    trackFeature('new take')
-                    setDiceSpin((k) => k + 1)
-                    if (selectedTextItem) {
-                      updateTextLayer(
-                        selectedTextItem.id,
-                        { renderMode: 'wet-ink', seed: Math.floor(Math.random() * 10000) },
-                        true,
-                        dryNowOnRef.current && (selectedTextItem.textData?.renderMode ?? 'wet-ink') !== 'font'
-                      )
-                      return
-                    }
-                    pushHistory()
-                    refreshInkInPlace((instant) => {
-                      controllerRef.current?.newTake(instant)
-                    })
-                  }}
+                  onClick={handleNewTake}
                 >
                   <RotateCw key={diceSpin} size={14} className={diceSpin ? 'ed-dice-spin' : undefined} aria-hidden="true" />
                 </button>
@@ -4376,7 +4375,17 @@ export function WetInkStudio({
                   className="ed-popover"
                   {...pillProps('hand')}
                 >
-                  <Panel.Section title={selectedTextItem ? 'Selected text hand' : 'Writing hand'}>
+                  <Panel.Section
+                    title={selectedTextItem ? 'Selected text hand' : 'Writing hand'}
+                    aside={
+                      phone && (
+                        <button type="button" className="ri-text-btn" onClick={handleNewTake}>
+                          <RotateCw key={diceSpin} size={14} className={diceSpin ? 'ed-dice-spin' : undefined} aria-hidden="true" />
+                          New take
+                        </button>
+                      )
+                    }
+                  >
                     <div className="tool-pop-list wet-hand-list">
                       {HANDS.map((h) => {
                         const hp = WRITER_PREVIEWS[h.id]
@@ -4959,7 +4968,7 @@ export function WetInkStudio({
                     onDoubleClick={(e) => {
                       e.stopPropagation()
                       if (!freehandOn) {
-                        setTab('text')
+                        setOpenPop('text')
                         setPanelHidden(false)
                         requestAnimationFrame(() => textareaRef.current?.focus())
                       }
@@ -5257,7 +5266,7 @@ export function WetInkStudio({
 
                     {multi.overlay}
                     {multi.count > 0 && (
-                      <StageBar dock={barDock} label={`${multi.count} items`}>
+                      <StageBar dock={barDock} label={`${multi.count} items`} onDone={multi.clear}>
                         <MultiSelectActions multi={multi} className="canva-float-btn" />
                       </StageBar>
                     )}
@@ -5512,12 +5521,14 @@ export function WetInkStudio({
                                 )}
                               </button>
                             </div>
-                            <StageBar dock={barDock} label="Handwriting">
+                            <StageBar dock={barDock} label="Handwriting" onDone={() => setSelectedId(null)}>
                               {text.trim() && (
                                 <button type="button" className="canva-float-btn" onClick={editMainText}>
+                                  <BarIcon icon={Pencil} />
                                   Edit
                                 </button>
                               )}
+                              <ItemStyle />
                               {inkTransform.rotation !== 0 && (
                                 <button
                                   type="button"
@@ -5527,6 +5538,7 @@ export function WetInkStudio({
                                     setInkTransform((t) => ({ ...t, rotation: 0 }))
                                   }}
                                 >
+                                  <BarIcon icon={RotateCcw} />
                                   0°
                                 </button>
                               )}
@@ -5539,6 +5551,7 @@ export function WetInkStudio({
                                   setInkTransform((t) => ({ ...t, dxPct: 0, dyPct: 0 }))
                                 }}
                               >
+                                <BarIcon icon={Focus} />
                                 Center
                               </button>
                               {images.length > 0 && (
@@ -5553,6 +5566,7 @@ export function WetInkStudio({
                                     )
                                   }}
                                 >
+                                  <BarIcon icon={overlayInFront ? BringToFront : SendToBack} />
                                   {overlayInFront ? 'Bring in front' : 'Send behind'}
                                 </button>
                               )}
@@ -5593,27 +5607,31 @@ export function WetInkStudio({
                                     setInkTransform(DEFAULT_INK_TRANSFORM)
                                   }}
                                 >
+                                  <BarIcon icon={RotateCcw} />
                                   Reset
                                 </button>
                                 </>
                               )}
                               <span className="selection-sep" aria-hidden="true" />
-                              <button
-                                type="button"
-                                className="canva-float-btn"
-                                onClick={() => handleDuplicateSelected()}
-                              >
-                                Duplicate
-                              </button>
-                              <button
-                                type="button"
-                                className="canva-float-btn is-danger"
-                                title="Delete"
-                                aria-label="Delete handwriting"
-                                onClick={() => deleteMainInk()}
-                              >
-                                <Trash2 size={13} />
-                              </button>
+                              <ItemQuick>
+                                <button
+                                  type="button"
+                                  className="canva-float-btn"
+                                  onClick={() => handleDuplicateSelected()}
+                                >
+                                  <BarIcon icon={Copy} />
+                                  Duplicate
+                                </button>
+                                <button
+                                  type="button"
+                                  className="canva-float-btn is-danger"
+                                  title="Delete"
+                                  aria-label="Delete handwriting"
+                                  onClick={() => deleteMainInk()}
+                                >
+                                  <Trash2 size={13} />
+                                </button>
+                              </ItemQuick>
                             </StageBar>
                           </>
                         )
@@ -5904,7 +5922,7 @@ export function WetInkStudio({
                                 )}
                               </button>
                             </div>
-                            <StageBar dock={barDock} label="Selected item">
+                            <StageBar dock={barDock} label="Selected item" onDone={() => (croppingId ? setCroppingId(null) : setSelectedId(null))}>
                               {imgItem.kind === 'text' && imgItem.textData ? (
                                 <>
                                   <button
@@ -5912,8 +5930,10 @@ export function WetInkStudio({
                                     className="canva-float-btn"
                                     onClick={() => setEditingTextId(imgItem.id)}
                                   >
+                                    <BarIcon icon={Pencil} />
                                     Edit
                                   </button>
+                                  <ItemStyle />
                                   <button
                                     type="button"
                                     className="canva-float-btn"
@@ -5929,6 +5949,7 @@ export function WetInkStudio({
                                       }
                                     }}
                                   >
+                                    <BarIcon icon={Type} />
                                     {(imgItem.textData.renderMode ?? 'wet-ink') !== 'font'
                                       ? 'Wet Ink'
                                       : imgItem.textData.font === 'serif'
@@ -5938,14 +5959,16 @@ export function WetInkStudio({
                                 </>
                               ) : croppingImg ? (
                                 <>
-                                  <button
-                                    type="button"
-                                    className="canva-float-btn"
-                                    style={{ fontWeight: 600 }}
-                                    onClick={() => setCroppingId(null)}
-                                  >
-                                    Done
-                                  </button>
+                                  {!phone && (
+                                    <button
+                                      type="button"
+                                      className="canva-float-btn"
+                                      style={{ fontWeight: 600 }}
+                                      onClick={() => setCroppingId(null)}
+                                    >
+                                      Done
+                                    </button>
+                                  )}
                                   {hasImageCrop(imgItem.crop) && (
                                     <button
                                       type="button"
@@ -5957,6 +5980,7 @@ export function WetInkStudio({
                                         )
                                       }}
                                     >
+                                      <BarIcon icon={RotateCcw} />
                                       Reset crop
                                     </button>
                                   )}
@@ -5968,6 +5992,7 @@ export function WetInkStudio({
                                     className="canva-float-btn"
                                     onClick={() => setCroppingId(imgItem.id)}
                                   >
+                                    <BarIcon icon={Crop} />
                                     Crop
                                   </button>
                                   <button
@@ -5990,6 +6015,7 @@ export function WetInkStudio({
                                       setSelectedId('bg')
                                     }}
                                   >
+                                    <BarIcon icon={Wallpaper} />
                                     Make background
                                   </button>
                                 </>
@@ -6008,6 +6034,7 @@ export function WetInkStudio({
                                   )
                                 }}
                               >
+                                <BarIcon icon={imgItem.zOrder === 'front' ? SendToBack : BringToFront} />
                                 {imgItem.zOrder === 'front' ? 'Send behind ink' : 'Bring in front'}
                               </button>
                               <span className="selection-sep" aria-hidden="true" />
@@ -6039,22 +6066,25 @@ export function WetInkStudio({
                                 <span className="canva-float-value">{Math.round(imgItem.opacity * 100)}%</span>
                               </label>
                               <span className="selection-sep" aria-hidden="true" />
-                              <button
-                                type="button"
-                                className="canva-float-btn"
-                                onClick={() => handleDuplicateSelected()}
-                              >
-                                Duplicate
-                              </button>
-                              <button
-                                type="button"
-                                className="canva-float-btn is-danger"
-                                title="Delete"
-                                aria-label="Delete image"
-                                onClick={() => deleteOverlayById(imgItem.id)}
-                              >
-                                <Trash2 size={13} />
-                              </button>
+                              <ItemQuick>
+                                <button
+                                  type="button"
+                                  className="canva-float-btn"
+                                  onClick={() => handleDuplicateSelected()}
+                                >
+                                  <BarIcon icon={Copy} />
+                                  Duplicate
+                                </button>
+                                <button
+                                  type="button"
+                                  className="canva-float-btn is-danger"
+                                  title="Delete"
+                                  aria-label="Delete image"
+                                  onClick={() => deleteOverlayById(imgItem.id)}
+                                >
+                                  <Trash2 size={13} />
+                                </button>
+                              </ItemQuick>
                             </StageBar>
                           </>
                         )
@@ -6066,7 +6096,7 @@ export function WetInkStudio({
                       return (
                         <>
                         <div className="wet-select-box is-bg" aria-hidden="true" />
-                        <StageBar dock={barDock} label="Background">
+                        <StageBar dock={barDock} label="Background" onDone={() => setSelectedId(null)}>
                           <label className="canva-float-btn" title="Background opacity">
                             <span className="canva-float-label">Opacity</span>
                             <input
@@ -6150,6 +6180,7 @@ export function WetInkStudio({
                               className="canva-float-btn"
                               onClick={handleDetachBgPhoto}
                             >
+                              <BarIcon icon={ImageDown} />
                               Detach to image
                             </button>
                           )}
@@ -6158,17 +6189,20 @@ export function WetInkStudio({
                             className="canva-float-btn"
                             onClick={() => bgFileRef.current?.click()}
                           >
+                            <BarIcon icon={ImagePlus} />
                             Replace
                           </button>
-                          <button
-                            type="button"
-                            className="canva-float-btn is-danger"
-                            title="Remove background"
-                            aria-label="Remove background"
-                            onClick={deleteBgPhoto}
-                          >
-                            <Trash2 size={13} />
-                          </button>
+                          <ItemQuick>
+                            <button
+                              type="button"
+                              className="canva-float-btn is-danger"
+                              title="Remove background"
+                              aria-label="Remove background"
+                              onClick={deleteBgPhoto}
+                            >
+                              <Trash2 size={13} />
+                            </button>
+                          </ItemQuick>
                         </StageBar>
                         </>
                       )
@@ -6259,26 +6293,7 @@ export function WetInkStudio({
 
                 <SheetZoom zoom={zoom} onChange={setZoom} stopPropagation />
 
-                <div className="wet-mobile-undo" onClick={(e) => e.stopPropagation()}>
-                  <button
-                    type="button"
-                    className="wet-mobile-undo-btn"
-                    aria-label="Undo"
-                    disabled={!canUndo}
-                    onClick={handleUndo}
-                  >
-                    <Undo2 size={16} aria-hidden="true" />
-                  </button>
-                  <button
-                    type="button"
-                    className="wet-mobile-undo-btn"
-                    aria-label="Redo"
-                    disabled={!canRedo}
-                    onClick={handleRedo}
-                  >
-                    <Redo2 size={16} aria-hidden="true" />
-                  </button>
-                </div>
+                <PagePill index={activePageIdx} count={pages.length} onOpen={() => setOpenPop((p) => (p === 'pages' ? null : 'pages'))} onAdd={handleAddPage} />
 
                 {ctxMenu && (() => {
                   const targetItem =
@@ -6531,6 +6546,7 @@ export function WetInkStudio({
                 })()}
               </div>
 
+              <SheetPanel open={openPop === 'pages'} label="Pages" onClose={() => closePop('pages')}>
               <StudioPageRail
                 pages={pages.map((p, k) => ({
                   id: p.id,
@@ -6540,14 +6556,63 @@ export function WetInkStudio({
                   overlayCount: k === activePageIdx ? images.length : p.images.length,
                 }))}
                 activeIndex={activePageIdx}
-                onSelect={handleSelectPage}
+                onSelect={slideToPage}
                 onAddPage={handleAddPage}
                 onDuplicatePage={handleDuplicatePage}
                 onDeletePage={handleDeletePage}
               />
+              </SheetPanel>
               </div>
+              {phone && freehandOn && (
+                <ItemTools onDone={() => setDrawing(false)}>
+                  <span className="dock-bar-label">Draw on the page</span>
+                  <ItemStyle />
+                </ItemTools>
+              )}
+              {phone && (
+                <SheetPanel open={openPop === 'add'} label="Add to the page" onClose={() => closePop('add')}>
+                  <div className="dock-add">
+                    <button
+                      type="button"
+                      className="ed-doodle-btn"
+                      onClick={() => {
+                        handleAddTextLayer()
+                        setOpenPop('text')
+                      }}
+                    >
+                      <Type aria-hidden="true" />
+                      Text
+                    </button>
+                    <button
+                      type="button"
+                      className="ed-doodle-btn"
+                      onClick={() => {
+                        closePop('add')
+                        pendingImgSpotRef.current = null
+                        overlayFileRef.current?.click()
+                      }}
+                    >
+                      <ImagePlus aria-hidden="true" />
+                      Image
+                    </button>
+                    <button
+                      type="button"
+                      className="ed-doodle-btn"
+                      onClick={() => {
+                        closePop('add')
+                        setSelectedId(null)
+                        setDrawing(true)
+                      }}
+                    >
+                      <PenTool aria-hidden="true" />
+                      Draw
+                    </button>
+                  </div>
+                </SheetPanel>
+              )}
             </section>
           </div>
+          </Dock>
     </>
   )
 

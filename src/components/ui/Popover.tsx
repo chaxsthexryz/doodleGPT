@@ -1,4 +1,6 @@
 import { useEffect, useId, useLayoutEffect, useRef, useState, type ButtonHTMLAttributes, type ReactNode } from 'react'
+import { createPortal } from 'react-dom'
+import { useSheetPanel } from './Dock'
 
 export interface PopoverProps {
   /** Accessible name of the panel, e.g. "Handwriting style". */
@@ -21,6 +23,7 @@ const MARGIN = 8
 /**
  * Small non-modal panel under (or above) its trigger button. Fixed-positioned from the trigger's
  * rect, so it is never clipped by a scrolling pill row. Esc or a click outside closes it.
+ * On phones it opens in the Dock's bottom sheet instead, which handles closing.
  */
 export function Popover({
   label,
@@ -39,6 +42,7 @@ export function Popover({
   const [pos, setPos] = useState<{ left: number; top?: number; bottom?: number; maxH: number } | null>(null)
   const onOpenChangeRef = useRef(onOpenChange)
   onOpenChangeRef.current = onOpenChange
+  const { body: sheet, shown } = useSheetPanel(open, label, () => onOpenChange(false))
 
   const place = () => {
     const t = triggerRef.current?.getBoundingClientRect()
@@ -51,16 +55,17 @@ export function Popover({
   }
 
   useLayoutEffect(() => {
-    if (!open) {
+    if (!open || sheet) {
       setPos(null)
       return
     }
     place()
-  }, [open])
+  }, [open, sheet])
 
   useEffect(() => {
     if (!open) return
     panelRef.current?.focus({ preventScroll: true })
+    if (sheet) return
     const onDown = (e: PointerEvent) => {
       const n = e.target as Node
       if (!panelRef.current?.contains(n) && !triggerRef.current?.contains(n)) onOpenChangeRef.current(false)
@@ -81,7 +86,7 @@ export function Popover({
       window.removeEventListener('resize', onMove)
       window.removeEventListener('scroll', onMove, true)
     }
-  }, [open])
+  }, [open, sheet])
 
   return (
     <>
@@ -97,7 +102,15 @@ export function Popover({
       >
         {trigger}
       </button>
-      {open && (
+      {sheet &&
+        shown &&
+        createPortal(
+          <div ref={panelRef} id={id} role="group" aria-label={label} tabIndex={-1} className={className ? `dock-panel ${className}` : 'dock-panel'}>
+            {children}
+          </div>,
+          sheet
+        )}
+      {!sheet && open && (
         <div
           ref={panelRef}
           id={id}

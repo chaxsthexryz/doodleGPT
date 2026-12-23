@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState, type ReactNode, type RefObject } from 'react'
+import { ItemQuick } from './Dock'
 import { Copy, Group, Trash2, Ungroup } from 'lucide-react'
 import { computeMoveSnap, isTextEntry, newGroupId, withGroups, type SelectItem, type SnapBox, type SnapGuides } from '../../utils/canvasOverlays'
 
@@ -297,7 +298,7 @@ export function useMultiSelect(options: MultiSelectOptions) {
     </>
   )
 
-  return { count: picked.length, isGroup, actions, overlay, spaceDown }
+  return { count: picked.length, isGroup, actions, overlay, spaceDown, clear: () => setIds([]) }
 }
 
 /** Buttons for the docked bar while several items are selected. */
@@ -315,13 +316,15 @@ export function MultiSelectActions({ multi, className }: { multi: ReturnType<typ
         <span>{isGroup ? 'Ungroup' : 'Group'}</span>
       </button>
       <span className="selection-sep" aria-hidden="true" />
-      <button type="button" className={className} title="Duplicate (Ctrl+D)" onClick={actions.duplicate}>
-        <Copy size={14} aria-hidden="true" />
-        <span>Duplicate</span>
-      </button>
-      <button type="button" className={`${className} is-danger`} aria-label="Delete" title="Delete" onClick={actions.remove}>
-        <Trash2 size={14} aria-hidden="true" />
-      </button>
+      <ItemQuick>
+        <button type="button" className={className} title="Duplicate (Ctrl+D)" onClick={actions.duplicate}>
+          <Copy size={14} aria-hidden="true" />
+          <span>Duplicate</span>
+        </button>
+        <button type="button" className={`${className} is-danger`} aria-label="Delete" title="Delete" onClick={actions.remove}>
+          <Trash2 size={14} aria-hidden="true" />
+        </button>
+      </ItemQuick>
     </>
   )
 }

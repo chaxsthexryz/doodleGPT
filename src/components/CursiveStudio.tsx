@@ -12,29 +12,41 @@ import {
   ArrowUpToLine,
   Check,
   ChevronDown,
+  CirclePlus,
   Copy,
   Crop,
   Dices,
   Download,
+  Droplet,
   Droplets,
   FileCode2,
   FileDown,
   ImagePlus,
   Maximize2,
-  MoreHorizontal,
   PenTool,
   Pencil,
   Redo2,
   RotateCw,
+  Signature,
   SlidersHorizontal,
+  StickyNote,
+  TextCursorInput,
   Trash2,
   Type,
   Undo2,
   ZoomIn,
   ZoomOut,
+  BringToFront,
+  Focus,
+  ImageDown,
+  RotateCcw,
+  SendToBack,
+  Wallpaper,
 } from 'lucide-react'
 import { SheetZoom } from './ui/SheetZoom'
 import { StudioPageRail } from './ui/StudioPageRail'
+import { BarIcon, ItemQuick, ItemStyle, Dock, SheetPanel, TopMore, TopUndo, usePhone, type DockItem } from './ui/Dock'
+import { PagePill, pagePreview, usePageSwipe } from './ui/PageSwipe'
 import { SidePanelToggle } from './ui/SidePanelToggle'
 import { ToolButton } from './ui/ToolButton'
 import { ColorPickerBar } from './ui/ColorPickerBar'
@@ -106,7 +118,7 @@ const CURSIVE_PEN_OPTIONS = PEN_OPTIONS.filter((p) => p.value !== 'crayon')
 const DEFAULT_CURSIVE_TEXT = 'Always yours,\nMeet me where the river bends.'
 
 type BgMode = 'cream' | 'white' | 'checker' | 'parchment' | 'ruled' | 'photo'
-type PopId = 'size' | 'neat' | 'hand' | 'pen' | 'ink' | 'paper' | 'download'
+type PopId = 'size' | 'neat' | 'hand' | 'pen' | 'ink' | 'paper' | 'download' | 'text' | 'add' | 'pages'
 
 const CURSIVE_BACKGROUNDS: Array<{ id: Exclude<BgMode, 'photo'>; label: string; hex: string }> = [
   { id: 'cream', label: 'Cream Cotton', hex: '#FBF7EE' },
@@ -700,6 +712,7 @@ export function CursiveStudio() {
   const [writer, setWriter] = useState(first.page.writer)
   const [inkColor, setInkColor] = useState(first.page.inkColor)
   const [penType, setPenType] = useState<PenType>(first.page.penType)
+  const phone = usePhone()
   const [panelHidden, setPanelHidden] = useState(false)
   const [fontSize, setFontSize] = useState<number | null>(null)
   const [mainWrapWidthPx, setMainWrapWidthPx] = useState<number | null>(first.page.wrapWidthPx ?? null)
@@ -716,7 +729,6 @@ export function CursiveStudio() {
   const [errMsg, setErrMsg] = useState<string | null>(null)
   const [revealed, setRevealed] = useState(0)
   const [openPop, setOpenPop] = useState<PopId | null>(null)
-  const [moreOpen, setMoreOpen] = useState(false)
   const [copiedPng, setCopiedPng] = useState(false)
   const [docTitle, setDocTitle] = useState('Untitled')
   const [zoom, setZoom] = useState(1)
@@ -742,7 +754,6 @@ export function CursiveStudio() {
     targetId: 'ink' | string | null
   } | null>(null)
 
-  const moreRef = useRef<HTMLDivElement>(null)
   const svgRef = useRef<SVGSVGElement>(null)
   const stageScrollRef = useRef<HTMLDivElement>(null)
   const cardRef = useRef<HTMLDivElement>(null)
@@ -1280,9 +1291,10 @@ export function CursiveStudio() {
   // Editing (a text box, or 'ink' for the main text) happens in the side panel: move the cursor there and flash it once.
   useEffect(() => {
     if (!editingTextId) return
-    // A field in the folded panel can't take focus, so open it first.
-    if (panelHidden) {
+    // A field in the folded panel or a closed phone sheet can't take focus, so open it first.
+    if ((phone && openPop !== 'text') || panelHidden) {
       setPanelHidden(false)
+      setOpenPop('text')
       return
     }
     setEditingTextId(null)
@@ -1296,7 +1308,7 @@ export function CursiveStudio() {
       void ta.offsetWidth
       ta.classList.add('is-flash')
     })
-  }, [editingTextId, panelHidden])
+  }, [editingTextId, phone, openPop, panelHidden])
 
   useEffect(() => {
     if (editingTextId && selectedId !== editingTextId) {
@@ -1393,22 +1405,6 @@ export function CursiveStudio() {
       if (clickTimerRef.current !== null) clearTimeout(clickTimerRef.current)
     }
   }, [])
-
-  useEffect(() => {
-    if (!moreOpen) return
-    const onDown = (e: PointerEvent) => {
-      if (moreRef.current && !moreRef.current.contains(e.target as Node)) setMoreOpen(false)
-    }
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') setMoreOpen(false)
-    }
-    window.addEventListener('pointerdown', onDown)
-    window.addEventListener('keydown', onKey)
-    return () => {
-      window.removeEventListener('pointerdown', onDown)
-      window.removeEventListener('keydown', onKey)
-    }
-  }, [moreOpen])
 
   const runSynthesis = useCallback((nextText: string, nextWriter: string, nextTemp: number, nextSeed: number) => {
     const clean = nextText.replace(/\r\n/g, '\n')
@@ -1967,8 +1963,10 @@ export function CursiveStudio() {
 
   const pillProps = (id: PopId) => ({
     open: openPop === id,
-    onOpenChange: (o: boolean) => setOpenPop(o ? id : null),
+    onOpenChange: (o: boolean) => (o ? setOpenPop(id) : closePop(id)),
   })
+  /** Close a phone sheet, unless another one has taken its place. */
+  const closePop = (id: PopId) => setOpenPop((p) => (p === id ? null : p))
   const pill = (label: string, value: ReactNode) => (
     <>
       <span className="ed-pill-label">{label}</span>
@@ -1977,6 +1975,18 @@ export function CursiveStudio() {
     </>
   )
 
+  const pagePaper = (k: number) =>
+    CURSIVE_BACKGROUNDS.find((b) => b.id === (k === activePageIdx ? bgMode : pages[k].bgMode))?.hex ?? '#f3efe6'
+  const slideToPage = usePageSwipe({
+    scrollRef: stageScrollRef,
+    frameRef: cardRef,
+    index: activePageIdx,
+    count: pages.length,
+    zoom,
+    drawing: false,
+    onGo: handleSelectPage,
+    preview: (k) => pagePreview(pages[k].thumbUrl, pagePaper(k)),
+  })
   const lineCount = text ? text.split('\n').length : 0
   const hasVisibleInk = Boolean(text.trim()) && !inkHidden
   const canExport = hasVisibleInk || images.some((i) => !i.hidden)
@@ -1989,6 +1999,45 @@ export function CursiveStudio() {
   const neatPct = Math.round(((0.45 - effectiveTemperature) / (0.45 - 0.08)) * 100)
   const flowFill = `${neatPct}%`
   const widthFill = `${((effectiveStrokeWidth - 1.1) / (3.2 - 1.1)) * 100}%`
+
+  const dockItems: DockItem<PopId>[] = [
+    { label: 'Write', icon: TextCursorInput, panels: [{ value: 'text', label: 'Text' }] },
+    {
+      label: 'Style',
+      shared: true,
+      icon: Signature,
+      panels: [
+        { value: 'hand', label: 'Hand' },
+        { value: 'pen', label: 'Pen' },
+        { value: 'size', label: 'Size' },
+        { value: 'neat', label: 'Neat' },
+      ],
+    },
+    { label: 'Ink', shared: true, icon: Droplet, dot: effectiveInkColor, panels: [{ value: 'ink', label: 'Ink' }] },
+    { label: 'Paper', icon: StickyNote, panels: [{ value: 'paper', label: 'Paper' }] },
+    { label: 'Add', icon: CirclePlus, panels: [{ value: 'add', label: 'Add' }] },
+  ]
+  const doc = (
+    <div className="ed-doc">
+      <div className="ed-doc-title-wrap">
+        <input
+          type="text"
+          className="ed-doc-title-input"
+          value={docTitle}
+          maxLength={50}
+          aria-label="Document title"
+          size={Math.max(8, Math.min(28, docTitle.length + 1))}
+          onChange={(e) => {
+            dirtyRef.current = true
+            setDocTitle(e.target.value)
+          }}
+        />
+      </div>
+      <span className="ed-doc-meta">
+        {busy ? 'Writing…' : `${handObj.name} · ${geometry.alignedStrokes.length} strokes`}
+      </span>
+    </div>
+  )
 
   return (
     <div className="app-shell cursive-ed">
@@ -2003,31 +2052,19 @@ export function CursiveStudio() {
         </section>
 
         <section className="ed-card" aria-label="Cursive Handwriting Studio">
+          <input ref={overlayFileRef} type="file" aria-label="Upload image overlay" accept="image/*" style={{ display: 'none' }} onChange={handleOverlayFile} />
+          <input ref={bgFileRef} type="file" aria-label="Upload background photo" accept="image/*" style={{ display: 'none' }} onChange={handleBgFile} />
+          <Dock open={openPop} onOpen={setOpenPop} items={dockItems}>
           <header className="ed-top">
             <span className="ed-doc-icon" aria-hidden="true">
               <PenTool size={16} />
             </span>
-            <div className="ed-doc">
-              <div className="ed-doc-title-wrap">
-                <input
-                  type="text"
-                  className="ed-doc-title-input"
-                  value={docTitle}
-                  maxLength={50}
-                  aria-label="Document title"
-                  size={Math.max(8, Math.min(28, docTitle.length + 1))}
-                  onChange={(e) => {
-                    dirtyRef.current = true
-                    setDocTitle(e.target.value)
-                  }}
-                />
-              </div>
-              <span className="ed-doc-meta">
-                {busy ? 'Writing…' : `${handObj.name} · ${geometry.alignedStrokes.length} strokes`}
-              </span>
-            </div>
+            {!phone && doc}
 
             <div className="ed-top-actions" role="group" aria-label="Cursive actions">
+              <TopUndo canUndo={canUndo} canRedo={canRedo} onUndo={handleUndo} onRedo={handleRedo} />
+              <TopMore>
+              {phone && doc}
               <Button tone="ghost" className="ed-top-secondary" disabled={!geometry.totalPoints} onClick={handleReplay}>
                 Replay
               </Button>
@@ -2044,6 +2081,7 @@ export function CursiveStudio() {
               >
                 Full Letters <ArrowRight size={13} />
               </a>
+              </TopMore>
 
               <Popover
                 label="Download options"
@@ -2150,58 +2188,11 @@ export function CursiveStudio() {
                 </div>
               </Popover>
 
-              <div className="topbar-more" ref={moreRef}>
-                <button
-                  type="button"
-                  className="topbar-more-trigger"
-                  aria-label="More actions"
-                  aria-expanded={moreOpen}
-                  onClick={() => setMoreOpen((v) => !v)}
-                >
-                  <MoreHorizontal size={18} />
-                </button>
-                {moreOpen && (
-                  <div className="topbar-menu" role="menu">
-                    <button
-                      type="button"
-                      role="menuitem"
-                      className="topbar-menu-item topbar-menu-phone"
-                      onClick={() => {
-                        setMoreOpen(false)
-                        handleReplay()
-                      }}
-                    >
-                      <RotateCw size={15} /> Replay strokes
-                    </button>
-                    <button
-                      type="button"
-                      role="menuitem"
-                      className="topbar-menu-item topbar-menu-phone"
-                      onClick={() => {
-                        setMoreOpen(false)
-                        void handleCopyPng()
-                      }}
-                    >
-                      <Copy size={15} /> Copy Transparent PNG
-                    </button>
-                    <button
-                      type="button"
-                      role="menuitem"
-                      className="topbar-menu-item topbar-menu-phone"
-                      onClick={() => {
-                        setMoreOpen(false)
-                        window.location.href = fullLetterHref
-                      }}
-                    >
-                      <ArrowRight size={15} /> Open in Text to Handwriting
-                    </button>
-                  </div>
-                )}
-              </div>
             </div>
           </header>
 
           <div className="ed-body" data-panel={panelHidden ? 'hidden' : undefined}>
+            <SheetPanel open={openPop === 'text'} label={selectedTextItem ? 'Text box' : 'Text'} onClose={() => closePop('text')}>
             <section className="ed-text" aria-label="Cursive text and style picker">
               <div className="ed-toolbar">
                 <SidePanelToggle hidden={panelHidden} onChange={setPanelHidden} />
@@ -2231,8 +2222,6 @@ export function CursiveStudio() {
                   <ImagePlus size={13} aria-hidden="true" />
                   Image
                 </button>
-                <input ref={overlayFileRef} type="file" aria-label="Upload image overlay" accept="image/*" style={{ display: 'none' }} onChange={handleOverlayFile} />
-                <input ref={bgFileRef} type="file" aria-label="Upload background photo" accept="image/*" style={{ display: 'none' }} onChange={handleBgFile} />
               </div>
 
               <div className="cursive-input-wrap">
@@ -2351,6 +2340,7 @@ export function CursiveStudio() {
                 </div>
               </div>
             </section>
+            </SheetPanel>
 
             <section className="ed-preview" aria-label="Cursive preview">
               <div className="ed-settings" role="toolbar" aria-label="Cursive appearance settings">
@@ -2480,7 +2470,30 @@ export function CursiveStudio() {
                   className="ed-popover"
                   {...pillProps('hand')}
                 >
-                  <Panel.Section title={selectedTextItem ? 'Selected text hand' : 'Cursive hand'}>
+                  <Panel.Section
+                    title={selectedTextItem ? 'Selected text hand' : 'Cursive hand'}
+                    aside={
+                      phone && (
+                        <>
+                          <button type="button" className="ri-text-btn" onClick={handleNewTake}>
+                            <RotateCw size={14} aria-hidden="true" />
+                            New take
+                          </button>
+                          <button
+                            type="button"
+                            className="ri-text-btn"
+                            onClick={() => {
+                              setDiceSpin((k) => k + 1)
+                              handleRandomHand()
+                            }}
+                          >
+                            <Dices key={diceSpin} size={14} className={diceSpin ? 'ed-dice-spin' : undefined} aria-hidden="true" />
+                            Random
+                          </button>
+                        </>
+                      )
+                    }
+                  >
                     <div className="tool-pop-list">
                       {CURSIVE_HANDS.map((h) => {
                         const hp = WRITER_PREVIEWS[h.id]
@@ -2972,7 +2985,7 @@ export function CursiveStudio() {
 
                     {multi.overlay}
                     {multi.count > 0 && (
-                      <StageBar dock={barDock} label={`${multi.count} items`}>
+                      <StageBar dock={barDock} label={`${multi.count} items`} onDone={multi.clear}>
                         <MultiSelectActions multi={multi} className="canva-float-btn" />
                       </StageBar>
                     )}
@@ -3218,10 +3231,12 @@ export function CursiveStudio() {
                                 )}
                               </button>
                             </div>
-                            <StageBar dock={barDock} label="Handwriting">
+                            <StageBar dock={barDock} label="Handwriting" onDone={() => setSelectedId(null)}>
                               <button type="button" className="canva-float-btn" onClick={() => setEditingTextId('ink')}>
+                                <BarIcon icon={Pencil} />
                                 Edit
                               </button>
+                              <ItemStyle />
                               {inkTransform.rotation !== 0 && (
                                 <button
                                   type="button"
@@ -3231,6 +3246,7 @@ export function CursiveStudio() {
                                     setInkTransform((t) => ({ ...t, rotation: 0 }))
                                   }}
                                 >
+                                  <BarIcon icon={RotateCcw} />
                                   0°
                                 </button>
                               )}
@@ -3242,6 +3258,7 @@ export function CursiveStudio() {
                                   setInkTransform((t) => ({ ...t, dxPct: 0, dyPct: 0 }))
                                 }}
                               >
+                                <BarIcon icon={Focus} />
                                 Center
                               </button>
                               {images.length > 0 && (
@@ -3255,6 +3272,7 @@ export function CursiveStudio() {
                                     )
                                   }}
                                 >
+                                  <BarIcon icon={overlayInFront ? BringToFront : SendToBack} />
                                   {overlayInFront ? 'Bring in front' : 'Send behind'}
                                 </button>
                               )}
@@ -3288,27 +3306,31 @@ export function CursiveStudio() {
                                     setInkTransform(DEFAULT_INK_TRANSFORM)
                                   }}
                                 >
+                                  <BarIcon icon={RotateCcw} />
                                   Reset
                                 </button>
                                 </>
                               )}
                               <span className="selection-sep" aria-hidden="true" />
-                              <button
-                                type="button"
-                                className="canva-float-btn"
-                                onClick={() => handleDuplicateSelected()}
-                              >
-                                Duplicate
-                              </button>
-                              <button
-                                type="button"
-                                className="canva-float-btn is-danger"
-                                title="Delete"
-                                aria-label="Delete text"
-                                onClick={() => deleteMainInk()}
-                              >
-                                <Trash2 size={13} />
-                              </button>
+                              <ItemQuick>
+                                <button
+                                  type="button"
+                                  className="canva-float-btn"
+                                  onClick={() => handleDuplicateSelected()}
+                                >
+                                  <BarIcon icon={Copy} />
+                                  Duplicate
+                                </button>
+                                <button
+                                  type="button"
+                                  className="canva-float-btn is-danger"
+                                  title="Delete"
+                                  aria-label="Delete text"
+                                  onClick={() => deleteMainInk()}
+                                >
+                                  <Trash2 size={13} />
+                                </button>
+                              </ItemQuick>
                             </StageBar>
                           </>
                         )
@@ -3588,7 +3610,7 @@ export function CursiveStudio() {
                                 )}
                               </button>
                             </div>
-                            <StageBar dock={barDock} label="Selected item">
+                            <StageBar dock={barDock} label="Selected item" onDone={() => (croppingId ? setCroppingId(null) : setSelectedId(null))}>
                               {imgItem.kind === 'text' && imgItem.textData ? (
                                 <>
                                   <button
@@ -3596,8 +3618,10 @@ export function CursiveStudio() {
                                     className="canva-float-btn"
                                     onClick={() => setEditingTextId(imgItem.id)}
                                   >
+                                    <BarIcon icon={Pencil} />
                                     Edit
                                   </button>
+                                  <ItemStyle />
                                   <button
                                     type="button"
                                     className="canva-float-btn"
@@ -3613,6 +3637,7 @@ export function CursiveStudio() {
                                       }
                                     }}
                                   >
+                                    <BarIcon icon={Type} />
                                     {(imgItem.textData.renderMode ?? 'cursive') !== 'font'
                                       ? 'Cursive'
                                       : imgItem.textData.font === 'serif'
@@ -3622,14 +3647,16 @@ export function CursiveStudio() {
                                 </>
                               ) : croppingImg ? (
                                 <>
-                                  <button
-                                    type="button"
-                                    className="canva-float-btn"
-                                    style={{ fontWeight: 600 }}
-                                    onClick={() => setCroppingId(null)}
-                                  >
-                                    Done
-                                  </button>
+                                  {!phone && (
+                                    <button
+                                      type="button"
+                                      className="canva-float-btn"
+                                      style={{ fontWeight: 600 }}
+                                      onClick={() => setCroppingId(null)}
+                                    >
+                                      Done
+                                    </button>
+                                  )}
                                   {hasImageCrop(imgItem.crop) && (
                                     <button
                                       type="button"
@@ -3641,6 +3668,7 @@ export function CursiveStudio() {
                                         )
                                       }}
                                     >
+                                      <BarIcon icon={RotateCcw} />
                                       Reset crop
                                     </button>
                                   )}
@@ -3652,6 +3680,7 @@ export function CursiveStudio() {
                                     className="canva-float-btn"
                                     onClick={() => setCroppingId(imgItem.id)}
                                   >
+                                    <BarIcon icon={Crop} />
                                     Crop
                                   </button>
                                   <button
@@ -3673,6 +3702,7 @@ export function CursiveStudio() {
                                       setSelectedId('bg')
                                     }}
                                   >
+                                    <BarIcon icon={Wallpaper} />
                                     Make background
                                   </button>
                                 </>
@@ -3691,6 +3721,7 @@ export function CursiveStudio() {
                                   )
                                 }}
                               >
+                                <BarIcon icon={imgItem.zOrder === 'front' ? SendToBack : BringToFront} />
                                 {imgItem.zOrder === 'front' ? 'Send behind ink' : 'Bring in front'}
                               </button>
                               <span className="selection-sep" aria-hidden="true" />
@@ -3716,26 +3747,29 @@ export function CursiveStudio() {
                                 <span className="canva-float-value">{Math.round(imgItem.opacity * 100)}%</span>
                               </label>
                               <span className="selection-sep" aria-hidden="true" />
-                              <button
-                                type="button"
-                                className="canva-float-btn"
-                                onClick={() => handleDuplicateSelected()}
-                              >
-                                Duplicate
-                              </button>
-                              <button
-                                type="button"
-                                className="canva-float-btn is-danger"
-                                title="Delete"
-                                aria-label="Delete image"
-                                onClick={() => {
-                                  pushHistory()
-                                  setImages((prev) => prev.filter((x) => x.id !== imgItem.id))
-                                  setSelectedId(null)
-                                }}
-                              >
-                                <Trash2 size={13} />
-                              </button>
+                              <ItemQuick>
+                                <button
+                                  type="button"
+                                  className="canva-float-btn"
+                                  onClick={() => handleDuplicateSelected()}
+                                >
+                                  <BarIcon icon={Copy} />
+                                  Duplicate
+                                </button>
+                                <button
+                                  type="button"
+                                  className="canva-float-btn is-danger"
+                                  title="Delete"
+                                  aria-label="Delete image"
+                                  onClick={() => {
+                                    pushHistory()
+                                    setImages((prev) => prev.filter((x) => x.id !== imgItem.id))
+                                    setSelectedId(null)
+                                  }}
+                                >
+                                  <Trash2 size={13} />
+                                </button>
+                              </ItemQuick>
                             </StageBar>
                           </>
                         )
@@ -3747,7 +3781,7 @@ export function CursiveStudio() {
                       return (
                         <>
                         <div className="wet-select-box is-bg" aria-hidden="true" />
-                        <StageBar dock={barDock} label="Background">
+                        <StageBar dock={barDock} label="Background" onDone={() => setSelectedId(null)}>
                           <label className="canva-float-btn" title="Background opacity">
                             <span className="canva-float-label">Opacity</span>
                             <input
@@ -3810,6 +3844,7 @@ export function CursiveStudio() {
                             className="canva-float-btn"
                             onClick={handleDetachBgPhoto}
                           >
+                            <BarIcon icon={ImageDown} />
                             Detach to image
                           </button>
                           <button
@@ -3817,17 +3852,20 @@ export function CursiveStudio() {
                             className="canva-float-btn"
                             onClick={() => bgFileRef.current?.click()}
                           >
+                            <BarIcon icon={ImagePlus} />
                             Replace
                           </button>
-                          <button
-                            type="button"
-                            className="canva-float-btn is-danger"
-                            title="Remove background"
-                            aria-label="Remove background"
-                            onClick={deleteBgPhoto}
-                          >
-                            <Trash2 size={13} />
-                          </button>
+                          <ItemQuick>
+                            <button
+                              type="button"
+                              className="canva-float-btn is-danger"
+                              title="Remove background"
+                              aria-label="Remove background"
+                              onClick={deleteBgPhoto}
+                            >
+                              <Trash2 size={13} />
+                            </button>
+                          </ItemQuick>
                         </StageBar>
                         </>
                       )
@@ -3888,6 +3926,7 @@ export function CursiveStudio() {
                 />
 
                 <SheetZoom zoom={zoom} onChange={setZoom} stopPropagation />
+                <PagePill index={activePageIdx} count={pages.length} onOpen={() => setOpenPop((p) => (p === 'pages' ? null : 'pages'))} onAdd={handleAddPage} />
 
                 {ctxMenu && (() => {
                   const targetItem =
@@ -4127,24 +4166,54 @@ export function CursiveStudio() {
                 })()}
               </div>
 
+              <SheetPanel open={openPop === 'pages'} label="Pages" onClose={() => closePop('pages')}>
               <StudioPageRail
                 pages={pages.map((p, k) => ({
                   id: p.id,
-                  paperColor:
-                    CURSIVE_BACKGROUNDS.find((b) => b.id === (k === activePageIdx ? bgMode : p.bgMode))?.hex ?? '#f3efe6',
+                  paperColor: pagePaper(k),
                   thumbUrl: p.thumbUrl,
                   hasText: k === activePageIdx ? Boolean(text.trim()) : Boolean(p.text.trim()),
                   overlayCount: k === activePageIdx ? images.length : p.images.length,
                 }))}
                 activeIndex={activePageIdx}
-                onSelect={handleSelectPage}
+                onSelect={slideToPage}
                 onAddPage={handleAddPage}
                 onDuplicatePage={handleDuplicatePage}
                 onDeletePage={handleDeletePage}
               />
+              </SheetPanel>
               </div>
+              {phone && (
+                <SheetPanel open={openPop === 'add'} label="Add to the page" onClose={() => closePop('add')}>
+                  <div className="dock-add">
+                    <button
+                      type="button"
+                      className="ed-doodle-btn"
+                      onClick={() => {
+                        handleAddTextLayer()
+                        setOpenPop('text')
+                      }}
+                    >
+                      <Type aria-hidden="true" />
+                      Text
+                    </button>
+                    <button
+                      type="button"
+                      className="ed-doodle-btn"
+                      onClick={() => {
+                        closePop('add')
+                        overlayFileRef.current?.click()
+                      }}
+                    >
+                      <ImagePlus aria-hidden="true" />
+                      Image
+                    </button>
+                  </div>
+                </SheetPanel>
+              )}
             </section>
           </div>
+          </Dock>
         </section>
       </div>
     </div>

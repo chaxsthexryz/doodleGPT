@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
 import { Copy, Plus, Trash2 } from 'lucide-react'
+import { PageActions } from './PageSwipe'
 
 export interface StudioPageThumb {
   id: string
@@ -47,6 +48,7 @@ export function StudioPageRail({
   }, [menu])
 
   return (
+    <>
     <nav className="sheet-rail studio-page-rail" aria-label="Pages" onClick={(e) => e.stopPropagation()}>
       {pages.map((p, k) => (
         <button
@@ -135,5 +137,7 @@ export function StudioPageRail({
         </div>
       )}
     </nav>
+    <PageActions count={pages.length} onDuplicate={() => onDuplicatePage(activeIndex)} onDelete={() => onDeletePage(activeIndex)} />
+    </>
   )
 }

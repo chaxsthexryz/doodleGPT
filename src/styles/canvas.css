@@ -124,6 +124,18 @@
   pointer-events: none;
 }
 
+/* Holds every page. On phones it is moved so only the current page shows (LetterCanvas). */
+.sheet-strip {
+  position: absolute;
+  inset: 0 0 auto;
+  height: 100%;
+}
+
+.page-pill,
+.page-actions {
+  display: none;
+}
+
 /* overflow: a selection box stays visible past the page edge; the items themselves are clipped to the page */
 .letter-svg {
   position: relative;
