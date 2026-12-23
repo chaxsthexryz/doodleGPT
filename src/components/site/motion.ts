@@ -63,18 +63,18 @@ export function observeReveal(root: ParentNode): () => void {
   return () => io.disconnect()
 }
 
-/** Looping clips play while enough of them is on screen: 40%, or data-play-at. With reduced motion they wait for the play button. */
+/** Looping clips play only while on screen. With reduced motion they wait for the play button. */
 export function playClipsInView() {
   if (matchMedia(REDUCED).matches) return
   const clips = new IntersectionObserver(
     (entries) => {
       for (const e of entries) {
         const video = e.target as HTMLVideoElement
-        if (e.intersectionRatio >= Number(video.dataset.playAt ?? 0.4) - 0.01) video.play().catch(() => {})
+        if (e.isIntersecting) video.play().catch(() => {})
         else video.pause()
       }
     },
-    { threshold: [0.4, 0.8] }
+    { threshold: 0.4 }
   )
   document.querySelectorAll('video[loop]').forEach((v) => clips.observe(v))
 }

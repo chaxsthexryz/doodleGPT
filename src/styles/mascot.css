@@ -305,6 +305,21 @@
   right: -65px;
 }
 
+/* On the home demo window he is a fifth bigger, scaled from the spot he sits on. */
+body:has(.hub-window) .bird-anchor--top .bird-body-clip {
+  transform: scale(1.2);
+  transform-origin: 66px 83px;
+}
+body:has(.hub-window) .bird-perch-wing {
+  scale: 1.2;
+}
+body:has(.hub-window) .bird-perch-wing--left {
+  left: -75px;
+}
+body:has(.hub-window) .bird-perch-wing--right {
+  right: -75px;
+}
+
 .bird-anchor.is-peeking:not(.is-ducked):not(.is-hidden) .bird-perch-wing {
   transform: scaleY(0.38);
 }

@@ -1372,38 +1372,30 @@ body:has(#guide-static) .app-shell {
   min-width: 0;
   min-height: 358px;
 }
-/* Headline on top, one big demo window across the hero's bottom edge, its top showing on the first screen. */
-main:has(> .hub-hero-demo) {
+/* Home: a hero as short as How it works and Guides, with the demo window over its bottom edge. */
+main:has(> .hub-window) {
   --container-page: 1168px;
-  --hub-window-drop: 160px;
 }
-.hub-hero-demo {
-  padding: 0 24px;
+.hub-short-hero {
+  max-width: 948px;
+  margin: 0 auto;
+  /* The bottom keeps 84px clear above the window for the bird. */
+  padding: 48px 24px 112px;
 }
-.hub-hero-demo + .pg-section {
-  padding-top: calc(var(--hub-window-drop) + 80px);
-}
-.hub-hero-demo .hub-hero-split {
-  max-width: 900px;
-  min-height: clamp(380px, 52svh, 540px);
-  padding: 32px 0 88px;
-  grid-template-columns: minmax(0, 1fr);
-}
-.hub-hero-demo .pg-title {
+.hub-short-hero .pg-title {
   margin-top: 0;
-  font-size: clamp(30px, 3.6vw, 44px);
-  line-height: 1.12;
 }
-.hub-hero-demo .pg-lede {
-  max-width: 560px;
+.hub-short-hero .pg-lede {
+  max-width: none;
 }
 .hub-window {
   position: relative;
+  width: calc(100% - 48px);
   max-width: 900px;
-  margin: 0 auto calc(-1 * var(--hub-window-drop));
-  padding: 14px;
+  margin: -28px auto 0;
+  padding: 12px;
   border: 1px solid var(--color-border);
-  border-radius: 22px;
+  border-radius: 20px;
   background: var(--color-bg);
   box-shadow: 0 30px 70px -24px rgba(28, 25, 23, 0.28);
 }
@@ -1974,20 +1966,11 @@ main:has(> .hub-hero-demo) {
   .guide-block {
     padding: 56px 16px 0;
   }
-  main:has(> .hub-hero-demo) {
-    --hub-window-drop: 90px;
-  }
-  .hub-hero-demo {
-    padding: 0 16px;
-  }
-  .hub-hero-demo + .pg-section {
-    padding-top: calc(var(--hub-window-drop) + 56px);
-  }
-  .hub-hero.hub-hero-demo .hub-hero-split {
-    min-height: 0;
-    padding: 36px 0 32px;
+  .hub-short-hero {
+    padding: 36px 16px 52px;
   }
   .hub-window {
+    width: calc(100% - 32px);
     padding: 8px;
     border-radius: 16px;
   }
