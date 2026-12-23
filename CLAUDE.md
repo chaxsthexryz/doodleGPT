@@ -93,6 +93,9 @@ Tokens are defined in `src/styles/tokens.css`:
 - A sheet's panel must not render before the sheet exists (`SheetPanel` returns null for that one render), or Wet Ink measures a page with no height and crashes.
 - Motion uses the Motion Brew springs `--spring-glide`, `--spring-sheet`, `--spring-pop` in `dock.css`, with a `prefers-reduced-motion` fallback.
 
+- `mobile.css` and `dock.css` must load after every other style. In the build, `vite.config.ts` puts them in one `phone-*.css` file and moves it last (`phone-styles-last`); localhost does not show it when this breaks, so check phone changes on a build too.
+- The `dev` branch is the test link `https://dev.tackii.pages.dev`. It has one extra commit (`.env.production`, `functions/models/`) because `models.tackii.com` only answers tackii.com. Merge into `dev`, never merge `dev` into `main`.
+
 ### Studio-Specific Behavior
 - **Text to Handwriting (`App.tsx`, `LetterCanvas.tsx`)**: Defaults to `Casual` hand and `Untitled` doc title; precomputes `STARTER_DOODLE` (`buildStarterDoodlePoints()`) to avoid an initial `sketch.npz` download (`penEngine.ensureDrawReady()` loads on Doodle intent); reads `sessionStorage` `tackii.doodle.handoff` for exact doodle sketch transfer; main flowing letter (`__handwriting__`) is selectable, draggable (`letterOffset`, in undo/redo & exports), and double-click focuses editing.
 - **Doodle Generator (`DoodleStudio.tsx`, `WetInkDoodleCanvas.tsx`)**: Generates 4 takes by default with `useAutosave('doodle', 1)`, `Loading model XX%` progress + error `Retry`, `Ctrl+wheel` zoom, `1600×1600` plain PNG, `2400×2400` WebGL2 `'cutout'`/`'everything'` Wet Ink PNG exports, mobile default `'text'` (Prompts) tab, and exact `"In Handwriting"` sketch handoff via `tackii.doodle.handoff`.

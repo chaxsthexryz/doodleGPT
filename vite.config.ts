@@ -47,6 +47,18 @@ export default defineConfig({
       },
     },
     {
+      // Shared chunks reach a page in any order, but the phone styles only work as the last ones.
+      name: 'phone-styles-last',
+      apply: 'build',
+      transformIndexHtml: {
+        order: 'post',
+        handler(html) {
+          const link = html.match(/\s*<link rel="stylesheet"[^>]*\/assets\/phone-[^>]*>/)?.[0]
+          return link ? html.replace(link, '').replace('</head>', `${link}\n</head>`) : html
+        },
+      },
+    },
+    {
       name: 'strip-prod-models',
       apply: 'build',
       closeBundle() {
@@ -66,6 +78,9 @@ export default defineConfig({
   },
   build: {
     rollupOptions: {
+      output: {
+        manualChunks: (id) => (/styles[\\/](mobile|dock)\.css/.test(id) ? 'phone' : undefined),
+      },
       input: {
         main: resolve(__dirname, 'index.html'),
         'text-to-handwriting': resolve(__dirname, 'text-to-handwriting/index.html'),
