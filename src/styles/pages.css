@@ -1373,8 +1373,11 @@ body:has(#guide-static) .app-shell {
   min-height: 358px;
 }
 /* Headline on top, one big demo window across the hero's bottom edge, its top showing on the first screen. */
-.hub-hero-demo {
+.hub-hero-demo,
+.hub-hero-demo + .pg-section {
   --hub-window-drop: 200px;
+}
+.hub-hero-demo {
   padding: 0 24px;
 }
 .hub-hero-demo + .pg-section {
@@ -1985,8 +1988,11 @@ body:has(#guide-static) .app-shell {
   .guide-block {
     padding: 56px 16px 0;
   }
-  .hub-hero-demo {
+  .hub-hero-demo,
+  .hub-hero-demo + .pg-section {
     --hub-window-drop: 90px;
+  }
+  .hub-hero-demo {
     padding: 0 16px;
   }
   .hub-hero-demo + .pg-section {
