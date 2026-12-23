@@ -43,6 +43,7 @@ import {
   extractInkLayerWithBox,
   getCroppedAspect,
   hasImageCrop,
+  isTextEntry,
   moveImageInkLayer,
   bgBlurRadius,
   drawBgPhoto,
@@ -3253,9 +3254,7 @@ export function WetInkStudio({
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       if (!activeRef.current) return
-      const activeEl = document.activeElement as HTMLElement | null
-      const tag = (activeEl?.tagName || '').toLowerCase()
-      if (tag === 'input' || tag === 'textarea' || tag === 'select' || activeEl?.isContentEditable) return
+      if (isTextEntry(document.activeElement)) return
       if ((e.target as Element | null)?.closest?.('[role="dialog"], dialog')) return
       if (document.querySelector('[role="dialog"][aria-modal="true"], dialog[open]')) return
 
@@ -4832,6 +4831,10 @@ export function WetInkStudio({
                   ref={stageScrollRef}
                   className="tool-stage-scroll"
                   data-panning={isPanning || undefined}
+                  onPointerDownCapture={() => {
+                    // Canvas drags cancel the browser's own blur, so keys would stay with the side textarea.
+                    if (document.activeElement instanceof HTMLTextAreaElement) document.activeElement.blur()
+                  }}
                   onPointerDown={handleStagePointerDown}
                   onPointerMove={handleStagePointerMove}
                   onPointerUp={finishStagePan}

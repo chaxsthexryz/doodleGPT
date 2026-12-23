@@ -48,6 +48,7 @@ import {
   computeMoveSnap,
   getCroppedAspect,
   hasImageCrop,
+  isTextEntry,
   moveImageInkLayer,
   bgBlurRadius,
   normalizeImageCrop,
@@ -1100,6 +1101,7 @@ export function CursiveStudio() {
     if (record) pushHistory()
     penEngine.cancelBlockJobs(MAIN_JOB)
     if (debounceRef.current) window.clearTimeout(debounceRef.current)
+    setBusy(false)
     setText('')
     showInk([], '')
     setInkTransform(DEFAULT_INK_TRANSFORM)
@@ -1303,9 +1305,7 @@ export function CursiveStudio() {
 
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
-      const active = document.activeElement as HTMLElement | null
-      const tag = (active?.tagName || '').toLowerCase()
-      if (tag === 'input' || tag === 'textarea' || tag === 'select' || active?.isContentEditable) return
+      if (isTextEntry(document.activeElement)) return
       if ((e.target as Element | null)?.closest?.('[role="dialog"], dialog')) return
       if (document.querySelector('[role="dialog"][aria-modal="true"], dialog[open]')) return
 
@@ -2676,7 +2676,14 @@ export function CursiveStudio() {
                 }}
               >
                 <div ref={setBarDock} className="stage-bar-dock" />
-                <div ref={stageScrollRef} className="tool-stage-scroll">
+                <div
+                  ref={stageScrollRef}
+                  className="tool-stage-scroll"
+                  onPointerDownCapture={() => {
+                    // Canvas drags cancel the browser's own blur, so keys would stay with the side textarea.
+                    if (document.activeElement instanceof HTMLTextAreaElement) document.activeElement.blur()
+                  }}
+                >
                   <div
                     ref={cardRef}
                     className={`cursive-stage-card bg-${bgMode}`}
