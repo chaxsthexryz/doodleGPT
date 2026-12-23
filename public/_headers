@@ -9,3 +9,7 @@ https://tackii.pages.dev/*
 
 https://:version.tackii.pages.dev/*
   X-Robots-Tag: noindex
+
+# Vite puts a content hash in these names, so a copy never goes stale
+/assets/*
+  Cache-Control: public, max-age=31536000, immutable
