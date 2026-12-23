@@ -176,6 +176,7 @@ const WetInkDoodleCanvas = forwardRef<WetInkDoodleHandle, WetInkDoodleProps>(fun
     let curStrokes = init.strokes
     let curCanvasSize = init.canvasSize
     let curPenPreset = initialNibId
+    let curInk = `${init.inkColor}|${init.specialInkId ?? ''}`
     let time = 0
     let currentMedium = PENS[settings.pen] ?? PENS['fountain-pen']
     let lastMedium = currentMedium
@@ -527,13 +528,17 @@ const WetInkDoodleCanvas = forwardRef<WetInkDoodleHandle, WetInkDoodleProps>(fun
         const nibId = WET_NIB_KEYS.includes(nextPen) ? nextPen : mapLegacyPenPreset(nextPen).nibId
         const presetChanged = nibId !== curPenPreset
         curPenPreset = nibId
+        const ink = `${nextInk}|${nextSpecial ?? ''}`
+        // Dye already on the paper keeps its old colour, so a new ink is drawn again.
+        const inkChanged = ink !== curInk
+        curInk = ink
         applyWetNibToSettings(settings, nibId, nextSpecial ?? null)
         applyWetInkToSettings(settings, nextInk, nextSpecial ?? null)
         settings.drawingLooseness = 0.12
         settings.pace = 1.45
         currentMedium = PENS[settings.pen] ?? PENS['fountain-pen']
         lastMedium = currentMedium
-        if (presetChanged || settings.pen === 'highlighter' || settings.pen === 'gel') {
+        if (presetChanged || inkChanged || settings.pen === 'highlighter' || settings.pen === 'gel') {
           restart(false)
         } else {
           redrawAll = true
