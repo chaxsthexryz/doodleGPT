@@ -1,5 +1,5 @@
 /// <reference lib="webworker" />
-import { Pen, Words, mulberry, spans, type PenTune } from './drawEngine'
+import { Pen, Words, mulberry, spans, tick, type PenTune } from './drawEngine'
 import { parseScenePrompt, composePointClouds } from '../utils/sceneComposer'
 
 const CACHE_NAME = 'drawgpt-models-v9'
@@ -432,6 +432,12 @@ self.onmessage = async (event: MessageEvent<WorkerInboundMessage>) => {
       return
     }
 
+    if (msg.type === 'write' || msg.type === 'draw') {
+      // Cancels queued behind this job drop it before it costs anything.
+      await tick()
+      if (cancelledJobs.delete(msg.jobId)) return
+    }
+
     if (msg.type === 'write') {
       if (!handPen) throw new Error('Handwriting model is not loaded yet')
       const t0 = performance.now()
@@ -465,7 +471,8 @@ self.onmessage = async (event: MessageEvent<WorkerInboundMessage>) => {
       }
 
       const collected: WriteCacheItem[] = []
-      for await (const item of handPen.writeLines(msg.text, msg.writer, msg.temperature, msg.seed, 3)) {
+      const stopped = () => cancelledJobs.has(msg.jobId)
+      for await (const item of handPen.writeLines(msg.text, msg.writer, msg.temperature, msg.seed, 3, stopped)) {
         await waitIfPaused()
         if (cancelledJobs.has(msg.jobId)) {
           cancelledJobs.delete(msg.jobId)
@@ -491,6 +498,8 @@ self.onmessage = async (event: MessageEvent<WorkerInboundMessage>) => {
           )
         }
       }
+      // A stopped job is half written: never cache it.
+      if (cancelledJobs.delete(msg.jobId)) return
       if (writeCache.size >= WRITE_CACHE_LIMIT) {
         const oldest = writeCache.keys().next().value
         if (oldest !== undefined) writeCache.delete(oldest)
