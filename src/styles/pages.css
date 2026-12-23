@@ -1373,9 +1373,9 @@ body:has(#guide-static) .app-shell {
   min-height: 358px;
 }
 /* Headline on top, one big demo window across the hero's bottom edge, its top showing on the first screen. */
-.hub-hero-demo,
-.hub-hero-demo + .pg-section {
-  --hub-window-drop: 200px;
+main:has(> .hub-hero-demo) {
+  --container-page: 1168px;
+  --hub-window-drop: 160px;
 }
 .hub-hero-demo {
   padding: 0 24px;
@@ -1384,29 +1384,22 @@ body:has(#guide-static) .app-shell {
   padding-top: calc(var(--hub-window-drop) + 80px);
 }
 .hub-hero-demo .hub-hero-split {
-  max-width: 1120px;
-  min-height: clamp(430px, 58svh, 620px);
-  padding: 40px 0 96px;
-  grid-template-columns: minmax(0, 1fr) auto;
+  max-width: 900px;
+  min-height: clamp(380px, 52svh, 540px);
+  padding: 32px 0 88px;
+  grid-template-columns: minmax(0, 1fr);
 }
 .hub-hero-demo .pg-title {
   margin-top: 0;
-  font-size: clamp(36px, 5vw, 64px);
-  line-height: 1.08;
+  font-size: clamp(30px, 3.6vw, 44px);
+  line-height: 1.12;
 }
 .hub-hero-demo .pg-lede {
   max-width: 560px;
 }
-/* The drawing runs down behind the window. */
-.hub-hero-art {
-  align-self: end;
-  width: 300px;
-  height: auto;
-  margin-bottom: -150px;
-}
 .hub-window {
   position: relative;
-  max-width: 1120px;
+  max-width: 900px;
   margin: 0 auto calc(-1 * var(--hub-window-drop));
   padding: 14px;
   border: 1px solid var(--color-border);
@@ -1902,13 +1895,6 @@ body:has(#guide-static) .app-shell {
   .hub-hero-stage {
     width: 100%;
   }
-  .hub-hero-demo .hub-hero-split {
-    grid-template-columns: minmax(0, 1fr) auto;
-  }
-  .hub-hero-art {
-    width: 220px;
-    margin-bottom: -120px;
-  }
 }
 
 @media (max-width: 960px) {
@@ -1988,8 +1974,7 @@ body:has(#guide-static) .app-shell {
   .guide-block {
     padding: 56px 16px 0;
   }
-  .hub-hero-demo,
-  .hub-hero-demo + .pg-section {
+  main:has(> .hub-hero-demo) {
     --hub-window-drop: 90px;
   }
   .hub-hero-demo {
@@ -1999,12 +1984,8 @@ body:has(#guide-static) .app-shell {
     padding-top: calc(var(--hub-window-drop) + 56px);
   }
   .hub-hero.hub-hero-demo .hub-hero-split {
-    grid-template-columns: minmax(0, 1fr);
     min-height: 0;
     padding: 36px 0 32px;
-  }
-  .hub-hero-art {
-    display: none;
   }
   .hub-window {
     padding: 8px;

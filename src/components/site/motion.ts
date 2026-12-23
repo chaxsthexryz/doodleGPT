@@ -74,7 +74,7 @@ export function playClipsInView() {
         else video.pause()
       }
     },
-    { threshold: [0.4, 0.65] }
+    { threshold: [0.4, 0.8] }
   )
   document.querySelectorAll('video[loop]').forEach((v) => clips.observe(v))
 }
