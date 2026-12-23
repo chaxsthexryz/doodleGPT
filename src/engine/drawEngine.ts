@@ -397,7 +397,7 @@ export function mulberry(seed: number): () => number {
   }
 }
 
-const tick = () =>
+export const tick = () =>
   new Promise<void>((done) => {
     const c = new MessageChannel()
     c.port1.onmessage = () => {
@@ -1000,8 +1000,14 @@ export class Pen {
     return h
   }
 
-  /** Writes a long word, or one with fixed symbols in it, in parts that join up. */
-  private compose(word: string, writer: string, temperature: number, seed: number): Float32Array {
+  /** Writes a long word, or one with fixed symbols in it, in parts that join up. Null when stopped. */
+  private async compose(
+    word: string,
+    writer: string,
+    temperature: number,
+    seed: number,
+    halt: () => Promise<boolean>
+  ): Promise<Float32Array | null> {
     const out: number[] = []
     const { cap, slant } = this.hand(writer)
     let n = 0
@@ -1015,6 +1021,7 @@ export class Pen {
           // Two extra letters on each side, so letters at a cut keep their mid-word shape and joining stroke.
           const from = Math.max(0, cuts[i] - 2)
           const part = run.slice(from, cuts[i + 1] + 2)
+          if (await halt()) return null
           const d = this.rewrite(part, undefined, [], [], writer, temperature, seed + 101 * ++n)
           join(p, late, this.decode(d.toks), this.owners(d), cuts[i] - from, cuts[i + 1] < run.length ? cuts[i + 1] - from : Infinity)
         }
@@ -1044,8 +1051,14 @@ export class Pen {
     writer = '',
     temperature = 0,
     seed = 0,
-    nAtATime = 2
+    nAtATime = 2,
+    stopped: () => boolean = () => false
   ): AsyncGenerator<{ kind: 'word'; points: Float32Array } | { kind: 'newline' }> {
+    // Writing is synchronous: let the worker hear a cancel before each word or part.
+    const halt = async () => {
+      await tick()
+      return stopped()
+    }
     const rng = mulberry(seed)
     const lines = text.replace(/\r\n?|[\u2028\u2029]/g, '\n').split('\n')
     const inParts = (w: string) => w.length > PART_LETTERS + 2 || GLYPH.test(w)
@@ -1066,8 +1079,9 @@ export class Pen {
         while (chunk.length < nAtATime && words[i + chunk.length] && !inParts(words[i + chunk.length])) chunk.push(words[i + chunk.length])
         if (!chunk.length) {
           const word = words[i++]
-          yield { kind: 'word', points: word ? this.compose(word, writer, temperature, seed + 31 * ++count) : new Float32Array(0) }
-          await tick()
+          const points = word ? await this.compose(word, writer, temperature, seed + 31 * ++count, halt) : new Float32Array(0)
+          if (!points) return
+          yield { kind: 'word', points }
           continue
         }
         i += chunk.length
@@ -1075,14 +1089,15 @@ export class Pen {
           prior = []
           priorTokens = []
         }
+        if (await halt()) return
         const drawn = this.write(prior, chunk, writer, priorTokens, temperature, rng)
         for (let k = 0; k < chunk.length; k++) {
+          if (await halt()) return
           const d = this.rewrite(chunk[k], drawn[k], prior, priorTokens, writer, temperature, seed + 31 * ++count)
           yield { kind: 'word', points: this.decode(d.toks) }
           prior = d.flaw ? [] : [chunk[k]]
           priorTokens = d.flaw ? [] : [d.toks]
         }
-        await tick()
       }
     }
   }
