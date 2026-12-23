@@ -166,7 +166,7 @@ export function SignatureStudio() {
   const [debouncedSlant, setDebouncedSlant] = useState(0)
   const [customColorOpen, setCustomColorOpen] = useState(false)
   const phone = usePhone()
-  const [sheet, setSheet] = useState<SheetId | null>(null)
+  const [sheet, setSheet] = useState<SheetId | null>('name')
   const closeSheet = (id: SheetId) => setSheet((s) => (s === id ? null : s))
   const [current, setCurrent] = useState(0)
   const [draftReady, setDraftReady] = useState(false)

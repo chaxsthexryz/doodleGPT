@@ -190,7 +190,6 @@ interface WetController {
   wake: () => void
   captureInkLayer: () => FrozenInkLayer | null
   captureExportInk: (targetLongEdge: number) => FrozenInkLayer | null
-  captureThumbnailUrl: () => string | null
   getPaperBgUrl: () => string | null
   renderFloatingWetInk: (opts: {
     text: string
@@ -709,6 +708,12 @@ export function WetInkStudio({
       return
     }
     ensureInkFrozen()
+  }
+
+  /** Ink that was moved, or sits on a photo, goes straight to its place instead of being drawn first and moved after. */
+  const freezeLoadedInk = (s: { text: string; freehandStrokes: unknown[]; inkTransform: InkTransform; bgMode: string; selectedId?: string | null }) => {
+    if (!s.text.trim() && s.freehandStrokes.length === 0) return
+    if (hasInkTransform(s.inkTransform) || s.bgMode !== 'paper' || s.selectedId === 'ink') ensureInkFrozen()
   }
 
   const ensureInkFrozen = (): FrozenInkLayer | null => {
@@ -1718,6 +1723,10 @@ export function WetInkStudio({
           captureBlankPaper()
         }
         if (instant || freehandStrokes.length > 0) {
+          // Only this sheet's own words can still be on their way from the pen model, not an edit on the last one.
+          changePending = !blank && settings.letters !== 'own' && !learnedHandwriting.find(settings.text, settings.letters)
+          instantOnLearnedReady = instant
+          keepWrittenOnLearned = false
           svgScene?.reset()
           planPerformance()
           replayPlannedAndFreehand()
@@ -1823,24 +1832,6 @@ export function WetInkStudio({
       },
       captureExportInk(targetLongEdge: number) {
         return captureCurrentCutout(targetLongEdge)
-      },
-      captureThumbnailUrl() {
-        if (blank && freehandStrokes.length === 0 && !activeExample) return null
-        if (activeMode === 'svg' && svgScene) {
-          svgScene.seek(Infinity)
-          drawFrame()
-        } else if (simulation) {
-          redrawAll = true
-          drawFrame()
-        }
-        const snap2d = snapshotCanvas2D(canvas)
-        const th = document.createElement('canvas')
-        const { w, h } = pageThumbSize(canvas)
-        th.width = w
-        th.height = h
-        const tctx = th.getContext('2d')!
-        tctx.drawImage(snap2d, 0, 0, w, h)
-        return th.toDataURL('image/png')
       },
       getPaperBgUrl() {
         return blankPaperRef.current ? blankPaperRef.current.toDataURL('image/png') : null
@@ -2555,16 +2546,7 @@ export function WetInkStudio({
     setMainWrapWidthMm(snap.style.wrapWidthMm ?? null)
     setSelectedId(snap.selectedId)
     controllerRef.current?.loadSheet({ text: snap.text, freehandStrokes: snap.freehandStrokes, style: snap.style }, true)
-    const shouldFreeze =
-      (snap.text.trim() || snap.freehandStrokes.length > 0) &&
-      (hasInkTransform(snap.inkTransform) || snap.bgMode !== 'paper' || snap.selectedId === 'ink')
-    if (shouldFreeze) {
-      const frozen = controllerRef.current?.captureInkLayer() ?? null
-      if (frozen) {
-        frozenInkRef.current = frozen
-        setFrozenInk(frozen)
-      }
-    }
+    freezeLoadedInk(snap)
   }, [cancelAllLiveText])
 
   // Editing a text box happens in the side panel: move the cursor there and flash it once so it's easy to find.
@@ -3516,9 +3498,33 @@ export function WetInkStudio({
     }
   }
 
-  const refreshPageThumb = useCallback((pageId: string, snap: WetStudioPage) => {
-    const baseThumb = snap.thumbUrl
+  /** The page's picture, with the ink where it was moved, resized or turned. Photos and images are added a moment later. */
+  const drawPageThumb = useCallback((snap: WetStudioPage, ink: FrozenInkLayer | null): string | null => {
     const { w: W, h: H } = pageThumbSize(frameRef.current)
+    const canvas = document.createElement('canvas')
+    canvas.width = W
+    canvas.height = H
+    const ctx = canvas.getContext('2d')!
+    if (snap.bgMode === 'paper') {
+      ctx.fillStyle = String(
+        PAPER_PRESETS.find((p: { name: string }) => p.name === snap.style.paperPreset)?.values?.paperColor ?? '#fbf7ee'
+      )
+      ctx.fillRect(0, 0, W, H)
+      if (blankPaperRef.current) ctx.drawImage(blankPaperRef.current, 0, 0, W, H)
+    }
+    const drawInk = () => {
+      if (!ink) return
+      const { boxPct: box } = ink
+      const t = snap.inkTransform
+      const w = (box.width / 100) * W * t.scale
+      const h = (box.height / 100) * H * t.scale
+      ctx.save()
+      ctx.globalAlpha = t.opacity
+      ctx.translate(((box.left + box.width / 2 + t.dxPct) / 100) * W, ((box.top + box.height / 2 + t.dyPct) / 100) * H)
+      ctx.rotate((t.rotation * Math.PI) / 180)
+      ctx.drawImage(ink.canvas, -w / 2, -h / 2, w, h)
+      ctx.restore()
+    }
     const loadImg = (src: string) =>
       new Promise<HTMLImageElement | null>((resolve) => {
         const im = new Image()
@@ -3526,22 +3532,16 @@ export function WetInkStudio({
         im.onerror = () => resolve(null)
         im.src = src
       })
+    const visImgs = snap.images.filter((im) => !im.hidden)
+    const hasBgPhoto = snap.bgMode === 'photo' && snap.bgPhoto
+    if (!hasBgPhoto && visImgs.length === 0) {
+      drawInk()
+      return canvas.toDataURL('image/png')
+    }
     void (async () => {
-      const hasBgPhoto = snap.bgMode === 'photo' && snap.bgPhoto
-      const visImgs = snap.images.filter((im) => !im.hidden)
-      if (!hasBgPhoto && visImgs.length === 0) return
-      const canvas = document.createElement('canvas')
-      canvas.width = W
-      canvas.height = H
-      const ctx = canvas.getContext('2d')!
       if (hasBgPhoto && snap.bgPhoto) {
         const bgIm = await loadImg(snap.bgPhoto.src)
         if (bgIm) drawBgPhoto(ctx, bgIm, W, H, snap.bgPhoto)
-      } else if (snap.bgMode === 'paper') {
-        ctx.fillStyle = String(
-          PAPER_PRESETS.find((p: { name: string }) => p.name === snap.style.paperPreset)?.values?.paperColor ?? '#fbf7ee'
-        )
-        ctx.fillRect(0, 0, W, H)
       }
       const drawOverlay = async (item: CanvasImageItem) => {
         const im = await loadImg(item.src)
@@ -3556,14 +3556,12 @@ export function WetInkStudio({
         ctx.restore()
       }
       for (const im of visImgs.filter((i) => i.zOrder === 'behind')) await drawOverlay(im)
-      if (baseThumb && !snap.inkHidden) {
-        const inkIm = await loadImg(baseThumb)
-        if (inkIm) ctx.drawImage(inkIm, 0, 0, W, H)
-      }
+      drawInk()
       for (const im of visImgs.filter((i) => i.zOrder === 'front')) await drawOverlay(im)
       const url = canvas.toDataURL('image/png')
-      setPages((prev) => prev.map((p) => (p.id === pageId ? { ...p, thumbUrl: url } : p)))
+      setPages((prev) => prev.map((p) => (p.id === snap.id ? { ...p, thumbUrl: url } : p)))
     })()
+    return snap.thumbUrl
   }, [])
 
   const captureCurrentPageSnapshot = useCallback(
@@ -3571,7 +3569,7 @@ export function WetInkStudio({
       if (withThumb) flushLiveTextRef.current()
       const cur = canvasStateRef.current
       const strokes = controllerRef.current?.exportFreehandStrokes() ?? []
-      const thumbUrl = !withThumb || cur.inkHidden ? null : (controllerRef.current?.captureThumbnailUrl() ?? null)
+      const ink = !withThumb || cur.inkHidden ? null : (frozenInkRef.current ?? controllerRef.current?.captureInkLayer() ?? null)
       const updated = curPages.map((p, k) =>
         k === idx
           ? {
@@ -3588,18 +3586,25 @@ export function WetInkStudio({
               bgMode: cur.bgMode,
               bgPhoto: cur.bgPhoto ? { ...cur.bgPhoto } : null,
               style: { ...cur.style, customSize: { ...cur.style.customSize } },
-              thumbUrl,
             }
           : p
       )
-      if (withThumb && updated[idx]) refreshPageThumb(updated[idx].id, updated[idx])
+      if (withThumb && updated[idx]) updated[idx].thumbUrl = drawPageThumb(updated[idx], ink)
       return updated
     },
-    [refreshPageThumb]
+    [drawPageThumb]
   )
 
   const loadSnapshotIntoWorkspace = useCallback((pg: WetStudioPage, clearHistory = true) => {
     cancelAllLiveText()
+    // An edit still under way on the page being left must not move this page's text.
+    pendingAnchorRef.current = null
+    freezeWhenDoneRef.current = false
+    // loadSheet draws right away and reads these to choose between paper and see-through ink.
+    inkTransformRef.current = { ...pg.inkTransform }
+    bgModeRef.current = pg.bgMode
+    selectedIdRef.current = null
+    hasBehindRef.current = pg.images.some((im) => !im.hidden && im.zOrder === 'behind')
     setFrozenInk(null)
     frozenInkRef.current = null
     setSelectedId(null)
@@ -3641,6 +3646,7 @@ export function WetInkStudio({
     }
     lastStrokesRef.current = cloneStrokes(pg.freehandStrokes)
     controllerRef.current?.loadSheet({ text: pg.text, freehandStrokes: pg.freehandStrokes, style: pg.style }, true)
+    freezeLoadedInk(pg)
   }, [])
 
   const startFresh = useCallback(() => {
@@ -5060,6 +5066,10 @@ export function WetInkStudio({
                         hasLiveTransform || Math.abs(liveDx) > 0.01 || Math.abs(liveDy) > 0.01
                           ? `translate(${liveDx}%, ${liveDy}%) scale(${inkTransform.scale}) rotate(${inkTransform.rotation}deg)`
                           : undefined
+                      // Turn and scale around the words, like the finished ink does, not around the page.
+                      const liveOrigin = textBoxPct
+                        ? `${textBoxPct.left + textBoxPct.width / 2}% ${textBoxPct.top + textBoxPct.height / 2}%`
+                        : 'center center'
                       return (
                         <>
                           <canvas
@@ -5069,7 +5079,7 @@ export function WetInkStudio({
                               display: backend === 'webgl' ? 'block' : 'none',
                               opacity: frozenInk || inkHidden ? 0 : inkTransform.opacity,
                               transform: liveTransform,
-                              transformOrigin: 'center center',
+                              transformOrigin: liveOrigin,
                               pointerEvents: freehandOn && !inkHidden ? 'auto' : 'none',
                             }}
                             aria-label="Wet ink simulation canvas"
@@ -5081,7 +5091,7 @@ export function WetInkStudio({
                               display: backend === 'svg' ? 'block' : 'none',
                               opacity: frozenInk || inkHidden ? 0 : inkTransform.opacity,
                               transform: liveTransform,
-                              transformOrigin: 'center center',
+                              transformOrigin: liveOrigin,
                               pointerEvents: freehandOn && !inkHidden ? 'auto' : 'none',
                             }}
                             aria-label="Wet ink preview canvas"
