@@ -917,7 +917,8 @@ export function CursiveStudio() {
     const written = floatWordsRef.current[item.id]
     if (!data || (data.renderMode ?? 'cursive') === 'font' || written?.key !== floatWordsKey(data)) return null
     const size = data.fontSize ?? TEXT_BOX_SIZE
-    const wrap = Math.max(120, wrapPx, longestWordPx(written.items, size))
+    // Rounded here, not on release: a word that only just misses would jump back a line.
+    const wrap = Math.ceil(Math.max(120, wrapPx, longestWordPx(written.items, size)))
     const { strokes } = layoutHandwritingBlock(written.items, wrap, size, data.text.replace(/\r\n/g, '\n').split('\n').map(leadingIndentSpaces))
     const reflow = textReflow(strokes, nibAt(data.strokeWidth ?? 1.7, size), 6)
     return reflow && { reflow, wrapPx: wrap }
@@ -962,7 +963,9 @@ export function CursiveStudio() {
           { crop: true, tightCrop: true }
         )
         void svgToPngDataUrl(svg, width, height, 1200).then((pngUrl) => {
-          if (floatGenRef.current[layerId] !== gen || !pngUrl) return
+          if (floatGenRef.current[layerId] !== gen) return
+          setTextWidthDrag((d) => (d?.id === layerId ? null : d))
+          if (!pngUrl) return
           activeFloatIdsRef.current.delete(layerId)
           setImages((prev) =>
             prev.map((im) => {
@@ -3475,7 +3478,8 @@ export function CursiveStudio() {
                             window.removeEventListener('pointerup', onUp)
                             setSnapGuides({ x: null, y: null })
                             setRotatingDeg(null)
-                            setTextWidthDrag(null)
+                            // The preview stays up until the re-wrapped picture is ready, or the old one would flash in between.
+                            if (!moved || !wrapNow) setTextWidthDrag(null)
                             if (moved) {
                               pushHistory(startSnap)
                               if ((mode === 'width-e' || mode === 'width-w') && imgItem.kind === 'text' && imgItem.textData) {

@@ -267,6 +267,8 @@ const hasInkTransform = (t: InkTransform) =>
 
 /** Smallest letter height the Size slider offers. */
 const MIN_LETTER_MM = 3
+/** Used while dragging, not on release: a word that only just misses would jump back a line. */
+const roundWrapMm = (mm: number) => Math.ceil(mm * 10) / 10
 
 /** Every third sample of a pen path (0.3 mm apart is plenty for a preview), always with its last one. */
 function penPoints(path: { xs: Float32Array; ys: Float32Array }): Array<[number, number]> {
@@ -1722,7 +1724,7 @@ export function WetInkStudio({
         const own = settings.letters === 'own'
         const learnedWords = own ? null : learnedHandwriting.find(settings.text, settings.letters)
         if (!String(settings.text || '').trim() || (!own && !learnedWords)) return null
-        const wrap = Math.max(wrapMm, Math.min(page.width - 4, measureText(settings.text, learnedWords).word * letterSize * 1.01))
+        const wrap = roundWrapMm(Math.max(wrapMm, Math.min(page.width - 4, measureText(settings.text, learnedWords).word * letterSize * 1.01)))
         const paths = layOutHandwriting(settings.text, { ...settings, wrapWidthMm: wrap, letterSize }, page, seed, learnedWords)
         const reflow = textReflow(paths.map(penPoints), nibWidth * 0.7 + 0.2, nibWidth / 2 + 1, true)
         return reflow && { reflow, wrapMm: wrap }
@@ -1742,9 +1744,10 @@ export function WetInkStudio({
             wrapWidthMm,
             seed: data.seed ?? 42,
           })
-        let built = at(wrapMm)
-        const wrap = Math.max(wrapMm, built?.minWrapMm ?? 0)
-        if (wrap > wrapMm) built = at(wrap)
+        const asked = roundWrapMm(wrapMm)
+        let built = at(asked)
+        const wrap = Math.max(asked, roundWrapMm(built?.minWrapMm ?? 0))
+        if (wrap > asked) built = at(wrap)
         if (!built?.paths || built.waitingForLearned) return null
         const nib = Number(built.boxSettings.nibWidth) || 1
         const reflow = textReflow(built.paths.map(penPoints), nib * 0.7 + 0.2, nib / 2 + 0.6, true)
@@ -5413,9 +5416,8 @@ export function WetInkStudio({
                             if (moved) {
                               pushHistory(startSnap)
                               if (mode === 'width-e' || mode === 'width-w') {
-                                const roundedWrap = Math.ceil(latestWrapMm * 10) / 10
-                                setMainWrapWidthMm(roundedWrap)
-                                mainWrapWidthMmRef.current = roundedWrap
+                                setMainWrapWidthMm(latestWrapMm)
+                                mainWrapWidthMmRef.current = latestWrapMm
                                 setLetterSize(widthSize)
                                 setNibWidth(widthNib)
                                 inkTransformRef.current = { ...inkTransformRef.current, scale: widthScale }
@@ -5424,7 +5426,7 @@ export function WetInkStudio({
                                 refreshInkInPlace(
                                   () => {
                                     controllerRef.current?.setParams(
-                                      { wrapWidthMm: roundedWrap, letterSize: widthSize, nibWidth: widthNib },
+                                      { wrapWidthMm: latestWrapMm, letterSize: widthSize, nibWidth: widthNib },
                                       { restart: true, immediate: true, instant: true }
                                     )
                                   },
@@ -5432,6 +5434,9 @@ export function WetInkStudio({
                                     ? { mode: 'left', edgePct: anchorLeft }
                                     : { mode: 'right', edgePct: anchorRight }
                                 )
+                                // Lock it to its edge now; the draw loop would only do so once the ink is dry, showing it off its spot until then.
+                                const snap = controllerRef.current?.captureInkLayer()
+                                if (snap) onAnimFinishedRef.current?.(snap)
                               }
                             }
                           }
@@ -5797,7 +5802,7 @@ export function WetInkStudio({
                                 )
                                 updateTextLayer(
                                   imgItem.id,
-                                  { wrapWidthMm: Math.min(260, Math.ceil(latestWrapMm * 10) / 10), renderMode: 'wet-ink' },
+                                  { wrapWidthMm: Math.min(260, latestWrapMm), renderMode: 'wet-ink' },
                                   false,
                                   false,
                                   true
