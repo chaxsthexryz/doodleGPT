@@ -9,7 +9,7 @@ import { clearDraft, loadDraft, useAutosave } from '../utils/autosave'
 import { penGroupAttrs, penLook, penStrokePath, slicePenStrokes } from '../utils/penTypes'
 import { layoutDrawingBlock } from '../utils/strokeLayout'
 import { WET_QUALITY_OPTIONS, copyCanvasPngToClipboard, detectDefaultWetQuality, type WetQuality } from '../utils/wetInkExport'
-import { WET_NIB_PRESETS, WET_SPECIAL_INKS } from '../utils/wetInkPresets'
+import { WET_NIB_PRESETS, WET_SPECIAL_INKS, WET_STANDARD_INKS } from '../utils/wetInkPresets'
 import type { WetInkDoodleHandle } from './WetInkDoodleCanvas'
 import { WetNibPreview } from './WetNibPreview'
 import { PEN_OPTIONS, inkName } from './EditorPanels'
@@ -127,7 +127,7 @@ export function DoodleStudio() {
   const [polishLines, setPolishLines] = useState(true)
   const [wetInkMode, setWetInkMode] = useState(false)
   const [wetNibId, setWetNibId] = useState<string>('fountain-medium')
-  const [wetSpecialInkId, setWetSpecialInkId] = useState<string | null>('red-sheen')
+  const [wetSpecialInkId, setWetSpecialInkId] = useState<string | null>(null)
   const [wetPaperPreset, setWetPaperPreset] = useState<string>('Cream office')
   const [wetInkColor, setWetInkColor] = useState('#00aabf')
   const [wetQuality, setWetQuality] = useState<WetQuality>(() => detectDefaultWetQuality())
@@ -257,7 +257,9 @@ export function DoodleStudio() {
       onDone: () => setBusy(false),
       onError: (msg) => {
         setBusy(false)
-        const textMsg = msg || 'Could not load the sketch model. Check your connection and try again.'
+        // A failed model download only says "Failed to fetch".
+        const loaded = penEngine.getSnapshot().draw.status === 'ready'
+        const textMsg = (loaded && msg) || 'Could not load the sketch model. Check your connection and try again.'
         setGenError(textMsg)
         toast(textMsg, 'error')
       },
@@ -548,13 +550,16 @@ export function DoodleStudio() {
 
   const wetNibObj = WET_NIB_PRESETS.find((n) => n.id === wetNibId) ?? WET_NIB_PRESETS[0]
   const wetSpecialObj = wetSpecialInkId ? WET_SPECIAL_INKS.find((s) => s.id === wetSpecialInkId) ?? null : null
+  const inkLabel = wetInkMode
+    ? wetSpecialObj?.label ?? WET_STANDARD_INKS.find((c) => c.color.toLowerCase() === wetInkColor.toLowerCase())?.label ?? inkName(wetInkColor)
+    : inkName(inkColor)
   const detailObj = DETAIL_PRESETS.find((d) => d.id === detailId) ?? DETAIL_PRESETS[0]
   const bgObj = BG_MODES.find((b) => b.id === bgMode) ?? BG_MODES[0]
   const strokeFill = `${((strokeWidth - 1.0) / 3.5) * 100}%`
   useToolChoices({
     drawing_style: detailObj.label,
     pen: wetInkMode ? wetNibObj.label : PEN_OPTIONS.find((p) => p.value === penType)?.label ?? penType,
-    ink: wetInkMode && wetSpecialObj ? wetSpecialObj.label : inkName(displayedInkColor),
+    ink: inkLabel,
     paper: wetInkMode ? wetPaperPreset : bgObj.label,
     look: wetInkMode ? 'Wet ink' : 'Plain',
   })
@@ -1002,7 +1007,7 @@ export function DoodleStudio() {
                         style={{ background: wetInkMode && wetSpecialObj ? wetSpecialObj.swatch : displayedInkColor }}
                         aria-hidden="true"
                       />
-                      {wetInkMode && wetSpecialObj ? wetSpecialObj.label : inkName(displayedInkColor)}
+                      {inkLabel}
                     </>
                   )}
                   className="ed-popover"
