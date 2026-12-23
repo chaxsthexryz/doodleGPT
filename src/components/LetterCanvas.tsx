@@ -1263,6 +1263,7 @@ export const LetterCanvas = React.memo<LetterCanvasProps>(({
             role="img"
             aria-label={`Handwritten letter, ${pageCount} page${pageCount === 1 ? '' : 's'}`}
             data-tool={readOnly ? undefined : tool}
+            data-selected={(interactive && Boolean(selectedBlockId)) || undefined}
             onDragOver={handleDragOver}
             onDragLeave={() => setDropBox(null)}
             onDrop={handleDrop}
@@ -1693,7 +1694,7 @@ export const LetterCanvas = React.memo<LetterCanvasProps>(({
                     />
                   )}
 
-                  {sliced.paths.length === 0 && !readOnly && (
+                  {sliced.paths.length === 0 && !readOnly && !(isNote && b.status !== 'error' && !b.text.trim()) && (
                     <g data-ui-only="true" pointerEvents="none">
                       <rect className="sheet-doodle-wait" x={0} y={0} width={bw} height={bh} rx={8} />
                       {isNote && b.status !== 'error' && b.text.trim() ? (
@@ -1721,9 +1722,7 @@ export const LetterCanvas = React.memo<LetterCanvasProps>(({
                       ) : (
                         <text className="sheet-wait" x={bw / 2} y={bh / 2} textAnchor="middle">
                           {isNote
-                            ? b.status === 'error'
-                              ? 'Couldn’t write text'
-                              : 'Empty text box'
+                            ? 'Couldn’t write text'
                             : b.status === 'error'
                               ? 'Couldn’t draw this'
                               : b.status === 'generating'
@@ -2086,7 +2085,10 @@ export const LetterCanvas = React.memo<LetterCanvasProps>(({
                       aria-label="Image opacity"
                       className="float-range"
                       style={{ '--fill': `${(((selected.opacity ?? 1) - 0.15) / 0.85) * 100}%` } as React.CSSProperties}
-                      onChange={(e) => onUpdateImageOpacity?.(selected.id, Number(e.target.value) / 100)}
+                      onChange={(e) => {
+                        onBlockTransformStart?.()
+                        onUpdateImageOpacity?.(selected.id, Number(e.target.value) / 100)
+                      }}
                     />
                     <span className="canva-float-value">{Math.round((selected.opacity ?? 1) * 100)}%</span>
                   </label>

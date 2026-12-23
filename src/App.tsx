@@ -1522,6 +1522,12 @@ function App({ preset = 'default' }: { preset?: 'default' | 'cursive' } = {}) {
     setBlocks((prev) => prev.map((b) => (b.id === id && b.kind !== 'freehand' ? { ...b, rotation } : b)))
   }, [])
 
+  // A text box whose text was cleared shows nothing, and goes away once deselected.
+  useEffect(() => {
+    const gone = (b: LetterBlock) => b.id !== selectedBlockId && b.kind === 'handwriting' && b.floating && !b.text.trim()
+    if (blocks.some(gone)) setBlocks((prev) => prev.filter((b) => !gone(b)))
+  }, [blocks, selectedBlockId])
+
   const handleSelectBlock = useCallback((id: string | null) => {
     setSelectedBlockId(id)
     if (!id) return
