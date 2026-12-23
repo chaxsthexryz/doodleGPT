@@ -11,11 +11,6 @@ function compileShader(gl, type, source) {
   const shader = gl.createShader(type);
   gl.shaderSource(shader, source);
   gl.compileShader(shader);
-
-  if (!gl.getShaderParameter(shader, gl.COMPILE_STATUS) && !gl.isContextLost()) {
-    throw new Error(`Shader failed to compile: ${gl.getShaderInfoLog(shader)}`);
-  }
-
   return shader;
 }
 
@@ -34,14 +29,30 @@ export function createProgram(gl, vertexSource, fragmentSource) {
   return known.get(source);
 }
 
+/**
+ * Starts the compile and link without asking how they went: asking waits for that one program, so asking
+ * later lets the browser build them all side by side. The first use of `uniforms` checks and reads them.
+ */
 function compileProgram(gl, vertexSource, fragmentSource) {
+  gl.getExtension("KHR_parallel_shader_compile");
   const program = gl.createProgram();
-  gl.attachShader(program, compileShader(gl, gl.VERTEX_SHADER, vertexSource));
-  gl.attachShader(program, compileShader(gl, gl.FRAGMENT_SHADER, fragmentSource));
+  const shaders = [compileShader(gl, gl.VERTEX_SHADER, vertexSource), compileShader(gl, gl.FRAGMENT_SHADER, fragmentSource)];
+  shaders.forEach((shader) => gl.attachShader(program, shader));
   gl.linkProgram(program);
+  let uniforms;
 
+  return {
+    program,
+    get uniforms() {
+      return (uniforms ??= readUniforms(gl, program, shaders));
+    },
+  };
+}
+
+function readUniforms(gl, program, shaders) {
   if (!gl.getProgramParameter(program, gl.LINK_STATUS) && !gl.isContextLost()) {
-    throw new Error(`Program failed to link: ${gl.getProgramInfoLog(program)}`);
+    const log = [gl.getProgramInfoLog(program), ...shaders.map((shader) => gl.getShaderInfoLog(shader))];
+    throw new Error(`Program failed to link: ${log.filter(Boolean).join(" ")}`);
   }
 
   const uniforms = new Map();
@@ -53,7 +64,7 @@ function compileProgram(gl, vertexSource, fragmentSource) {
     uniforms.set(name.replace("[0]", ""), { location: gl.getUniformLocation(program, name), type });
   }
 
-  return { program, uniforms };
+  return uniforms;
 }
 
 /** Sets uniforms by name. Textures are passed as WebGLTexture and get units in order. */

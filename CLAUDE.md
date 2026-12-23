@@ -114,6 +114,6 @@ Tokens are defined in `src/styles/tokens.css`:
 ## 6. Dev, Build & Verification Commands
 
 - Start local dev server: `npm run dev -- --port 5185 --strictPort`
-- Unit checks: `npx tsx src/utils/penText.check.ts`, `npx tsx src/engine/penEngine.check.ts`, `npx tsx src/utils/wetSheet.check.ts`, `npx tsx src/utils/cursiveText.check.ts`, `npx tsx src/utils/letterState.check.ts`, `npx tsx src/utils/shareLink.check.ts`, `npx tsx src/utils/analytics.check.ts`
+- Unit checks: `npx tsx src/utils/penText.check.ts`, `npx tsx src/engine/penEngine.check.ts`, `npx tsx src/utils/wetSheet.check.ts`, `npx tsx src/utils/cursiveText.check.ts`, `npx tsx src/utils/letterState.check.ts`, `npx tsx src/utils/shareLink.check.ts`, `npx tsx src/utils/analytics.check.ts`, `npx tsx src/engine/writeCancel.check.ts`
 - Production typecheck & bundle: `npm run build` (`tsc -b && vite build`)
 - Note: Automated preview on `127.0.0.1` blocks `https://models.tackii.com` via CORS when testing `dist/` because `dist/models` is stripped for R2; test live runtime features against `npm run dev` on `http://localhost:5185/`.
