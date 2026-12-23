@@ -1307,6 +1307,15 @@ body:has(#guide-static) .app-shell {
   border-radius: var(--radius-md);
   background: #fdfdf9;
 }
+/* The doodle picture's shape: the others lose only a sliver, and the pen clip keeps its edge labels. */
+.hub-examples .hub-card-shot {
+  aspect-ratio: 12 / 7;
+  object-position: center;
+}
+.hub-examples video.hub-card-shot {
+  object-fit: contain;
+  background: var(--color-bg);
+}
 .guide-about-list {
   list-style: none;
   margin: 0;
