@@ -227,6 +227,11 @@
     bottom: 80px;
   }
 
+  /* Clear of the sticky page bar, which overlaps the bottom of the stage */
+  .ed-preview .layers-dock {
+    bottom: 80px;
+  }
+
   /* Bottom page bar */
   .ed-pagebar {
     position: sticky;

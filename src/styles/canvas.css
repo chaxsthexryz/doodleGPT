@@ -137,6 +137,8 @@
   touch-action: pan-x pan-y pinch-zoom;
 }
 
+/* Touch ignores touch-action on SVG children, so the whole sheet stops panning while an item is selected. */
+.letter-svg[data-selected],
 .letter-svg[data-tool='pen'],
 .letter-svg[data-tool='eraser'] {
   touch-action: none;
