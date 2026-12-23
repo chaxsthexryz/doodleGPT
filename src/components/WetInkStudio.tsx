@@ -244,6 +244,12 @@ const CANVAS_SIZES: Array<{ id: CanvasSizeId; label: string; aspect?: number }> 
 /** Same range the photo backdrop always used, so the ink page never gets too thin to write on. */
 const clampAspect = (a: number) => Math.max(0.45, Math.min(2.4, a))
 
+/** A custom size brought into that range (the short side grows), so the download has the shape shown on screen. */
+const clampCustomSize = ({ w, h }: { w: number; h: number }) => {
+  const a = clampAspect(w / Math.max(1, h))
+  return { w: Math.max(w, Math.round(h * a)), h: Math.max(h, Math.round(w / a)) }
+}
+
 /** A solid color backdrop is a plain one-color photo, so cutout, export and layering all stay the photo path. */
 const SOLID_BG_NAME = 'Solid color'
 
@@ -1823,7 +1829,7 @@ export function WetInkStudio({
     const useInkTransform = sheetOverride ? sheetOverride.inkTransform : inkTransform
     const useInkHidden = sheetOverride ? sheetOverride.inkHidden : inkHidden
     const useCanvasSize = sheetOverride ? sheetOverride.style.canvasSize : canvasSize
-    const useCustomSize = sheetOverride ? sheetOverride.style.customSize : customSize
+    const useCustomSize = clampCustomSize(sheetOverride ? sheetOverride.style.customSize : customSize)
     const useSizeAspect = CANVAS_SIZES.find((sz) => sz.id === useCanvasSize)?.aspect
     const usePhotoAspect =
       useBgMode === 'photo' && useBgPhoto ? clampAspect(useBgPhoto.width / Math.max(1, useBgPhoto.height)) : null
@@ -2205,8 +2211,8 @@ export function WetInkStudio({
   }
 
   const commitCustomSize = (wStr = customDraftW, hStr = customDraftH) => {
-    const nw = Math.max(100, Math.min(8000, Math.round(Number(wStr) || customSize.w)))
-    const nh = Math.max(100, Math.min(8000, Math.round(Number(hStr) || customSize.h)))
+    const limit = (v: string, was: number) => Math.max(100, Math.min(8000, Math.round(Number(v) || was)))
+    const { w: nw, h: nh } = clampCustomSize({ w: limit(wStr, customSize.w), h: limit(hStr, customSize.h) })
     setCustomDraftW(String(nw))
     setCustomDraftH(String(nh))
     if (nw === customSize.w && nh === customSize.h && canvasSize === 'custom') return
