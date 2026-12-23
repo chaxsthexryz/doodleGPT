@@ -1,5 +1,6 @@
 import { SpeedButton, speedMultiplier, DEFAULT_SPEED, type SpeedId } from './ui/SpeedButton'
 import { StageBar, stageRoom, useStage } from './ui/StageBar'
+import { MultiSelectActions, useMultiSelect } from './ui/MultiSelect'
 import { BgPhotoLayer } from './ui/BgPhotoLayer'
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import {
@@ -58,6 +59,9 @@ import {
   type SnapBox,
   type SnapGuides,
   EMPTY_TEXT_SRC,
+  overlaySelectItems,
+  regroupCopies,
+  tiltedBox,
 } from '../utils/canvasOverlays'
 import { WetInkSignatureRenderer, type LiveWetInkSession, type WetSignatureBitmap } from '../utils/wetInkThumbRenderer'
 import { CroppedOverlayImage } from './ui/CroppedOverlayImage'
@@ -2221,11 +2225,11 @@ export function WetInkStudio({
     return xPct >= cx - hw - 5 && xPct <= cx + hw + 5 && yPct >= cy - hh - 6 && yPct <= cy + hh + 6
   }
 
-  // Same as Text to Handwriting: drag an empty spot with the left button, or anywhere with the wheel button, to move the view.
+  // Drag with the wheel button, or hold Space and drag, to move the view. A plain drag selects (useMultiSelect).
   const handleStagePointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
     if (e.pointerType !== 'mouse') return
     const mid = e.button === 1
-    if (!mid && (e.button !== 0 || freehandOn)) return
+    if (!mid && (e.button !== 0 || freehandOn || !multi.spaceDown.current)) return
     if (!mid) {
       const tgt = e.target as Element | null
       if (tgt?.closest('button, input, textarea, select, label, a, .wet-select-box, .canva-float-bar, .wet-img-wrap, .wet-img-layer, .sheet-ctx-menu')) return
@@ -3006,8 +3010,8 @@ export function WetInkStudio({
     setEditingTextId('ink')
   }
 
-  const deleteMainInk = () => {
-    pushHistory()
+  const deleteMainInk = (record = true) => {
+    if (record) pushHistory()
     controllerRef.current?.clearSheet()
     setMainWrapWidthMm(null)
     mainWrapWidthMmRef.current = null
@@ -3019,94 +3023,171 @@ export function WetInkStudio({
     setSelectedId(null)
   }
 
-  const handleDuplicateSelected = () => {
+  /** A copy of an image, a text box or the main ink ('ink'), a little lower and to the right. */
+  const copyItem = (id: string): CanvasImageItem | null => {
     const cur = canvasStateRef.current
-    if (cur.selectedId && cur.selectedId !== 'ink') {
-      const imgItem = cur.images.find((im) => im.id === cur.selectedId)
-      if (!imgItem) return
-      pushHistory()
-      const copy: CanvasImageItem = {
+    if (id !== 'ink') {
+      const imgItem = cur.images.find((im) => im.id === id)
+      if (!imgItem) return null
+      return {
         ...imgItem,
         textData: imgItem.textData ? { ...imgItem.textData } : undefined,
         id: `${imgItem.kind === 'text' ? 'txt' : 'img'}-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`,
-        xPct: Math.min(88, imgItem.xPct + 4),
-        yPct: Math.min(88, imgItem.yPct + 4),
+        xPct: imgItem.xPct + 4,
+        yPct: imgItem.yPct + 4,
         hidden: false,
       }
-      const nextImages = [...cur.images, copy]
-      canvasStateRef.current.images = nextImages
-      setImages(nextImages)
-      setSelectedId(copy.id)
-      toast(imgItem.kind === 'text' ? 'Duplicated text' : 'Duplicated image')
-      return
     }
-    if (cur.selectedId === 'ink' || (!cur.selectedId && cur.hasInk)) {
-      const snap = ensureInkFrozen()
-      if (!snap) return
-      const box = snap.boxPct
-      const t = cur.inkTransform
-      const wPct = Math.max(8, Math.min(95, box.width * t.scale))
-      const cxPct = Math.min(88, box.left + box.width / 2 + t.dxPct + 4)
-      const cyPct = Math.min(88, box.top + box.height / 2 + t.dyPct + 4)
-      pushHistory()
-      const hasTyped = Boolean(cur.text.trim())
-      const copy: CanvasImageItem = hasTyped
-        ? {
-            id: `txt-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`,
-            kind: 'text',
-            textData: {
-              text: cur.text,
-              color: cur.style.inkColor,
-              font: 'hand',
-              renderMode: 'wet-ink',
-              hand: cur.style.hand,
-              nibId: cur.style.nibId,
-              specialInkId: cur.style.specialInkId,
-              letterSize: cur.style.letterSize,
-              variation: cur.style.variation,
-              nibWidth: cur.style.nibWidth,
-              flex: cur.style.flex,
-              wrapWidthMm: cur.style.wrapWidthMm ?? undefined,
-              seed: Math.floor(Math.random() * 10000),
-              pending: false,
-            },
-            name: cur.text.trim().split('\n')[0] || 'Text',
-            src: snap.dataUrl,
-            naturalWidth: snap.canvas.width,
-            naturalHeight: snap.canvas.height,
-            xPct: cxPct,
-            yPct: cyPct,
-            widthPct: wPct,
-            rotation: t.rotation,
-            opacity: t.opacity,
-            zOrder: 'front',
-            hidden: false,
-          }
-        : {
-            id: `img-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`,
-            name: isSignature ? 'Signature copy' : 'Ink copy',
-            src: snap.canvas.toDataURL('image/png'),
-            naturalWidth: snap.canvas.width,
-            naturalHeight: snap.canvas.height,
-            xPct: cxPct,
-            yPct: cyPct,
-            widthPct: wPct,
-            rotation: t.rotation,
-            opacity: t.opacity,
-            zOrder: 'front',
-            hidden: false,
-          }
-      if (cur.freehandOn) {
-        setFreehandOn(false)
-        controllerRef.current?.setFreehand(false)
-      }
-      const nextImages = [...cur.images, copy]
-      canvasStateRef.current.images = nextImages
-      setImages(nextImages)
-      setSelectedId(copy.id)
-      toast(hasTyped ? 'Duplicated text' : isSignature ? 'Duplicated signature' : 'Duplicated ink layer')
-    }
+    const snap = ensureInkFrozen()
+    if (!snap) return null
+    const box = snap.boxPct
+    const t = cur.inkTransform
+    const wPct = Math.max(8, Math.min(95, box.width * t.scale))
+    const cxPct = box.left + box.width / 2 + t.dxPct + 4
+    const cyPct = box.top + box.height / 2 + t.dyPct + 4
+    return cur.text.trim()
+      ? {
+          id: `txt-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`,
+          kind: 'text',
+          textData: {
+            text: cur.text,
+            color: cur.style.inkColor,
+            font: 'hand',
+            renderMode: 'wet-ink',
+            hand: cur.style.hand,
+            nibId: cur.style.nibId,
+            specialInkId: cur.style.specialInkId,
+            letterSize: cur.style.letterSize,
+            variation: cur.style.variation,
+            nibWidth: cur.style.nibWidth,
+            flex: cur.style.flex,
+            wrapWidthMm: cur.style.wrapWidthMm ?? undefined,
+            seed: Math.floor(Math.random() * 10000),
+            pending: false,
+          },
+          name: cur.text.trim().split('\n')[0] || 'Text',
+          src: snap.dataUrl,
+          naturalWidth: snap.canvas.width,
+          naturalHeight: snap.canvas.height,
+          xPct: cxPct,
+          yPct: cyPct,
+          widthPct: wPct,
+          rotation: t.rotation,
+          opacity: t.opacity,
+          groupId: cur.inkTransform.groupId,
+          zOrder: 'front',
+          hidden: false,
+        }
+      : {
+          id: `img-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`,
+          name: isSignature ? 'Signature copy' : 'Ink copy',
+          src: snap.canvas.toDataURL('image/png'),
+          naturalWidth: snap.canvas.width,
+          naturalHeight: snap.canvas.height,
+          xPct: cxPct,
+          yPct: cyPct,
+          widthPct: wPct,
+          rotation: t.rotation,
+          opacity: t.opacity,
+          groupId: cur.inkTransform.groupId,
+          zOrder: 'front',
+          hidden: false,
+        }
   }
+
+  const duplicateItems = (ids: string[]): string[] => {
+    const cur = canvasStateRef.current
+    const originals = ids.map(copyItem)
+    const copies = regroupCopies(originals.filter((c): c is CanvasImageItem => c !== null))
+    if (!copies.length) return []
+    if (copies.length === 1) copies[0] = { ...copies[0], xPct: Math.min(88, copies[0].xPct), yPct: Math.min(88, copies[0].yPct) }
+    pushHistory()
+    if (cur.freehandOn) {
+      setFreehandOn(false)
+      controllerRef.current?.setFreehand(false)
+    }
+    const nextImages = [...cur.images, ...copies]
+    canvasStateRef.current.images = nextImages
+    setImages(nextImages)
+    return copies.map((c) => c.id)
+  }
+
+  const handleDuplicateSelected = () => {
+    const { selectedId: sel, hasInk: inked, text: typed, images: all } = canvasStateRef.current
+    const id = sel ?? (inked ? 'ink' : null)
+    if (!id || id === 'bg') return
+    const [copyId] = duplicateItems([id])
+    if (!copyId) return
+    setSelectedId(copyId)
+    const isText = id === 'ink' ? Boolean(typed.trim()) : all.find((im) => im.id === id)?.kind === 'text'
+    toast(isText ? 'Duplicated text' : id !== 'ink' ? 'Duplicated image' : isSignature ? 'Duplicated signature' : 'Duplicated ink layer')
+  }
+
+  const multi = useMultiSelect({
+    scrollRef: stageScrollRef,
+    pageRef: frameRef,
+    enabled: active && !freehandOn && !croppingId,
+    getItems: () => {
+      const el = frameRef.current
+      const aspect = el ? el.offsetWidth / Math.max(1, el.offsetHeight) : 1
+      const box = inkHidden || !hasInk ? null : frozenInk?.boxPct ?? textBoxPct
+      const inkItem = box && {
+        id: 'ink',
+        groupId: inkTransform.groupId,
+        ...tiltedBox(
+          box.left + box.width / 2 + inkTransform.dxPct,
+          box.top + box.height / 2 + inkTransform.dyPct,
+          box.width * inkTransform.scale,
+          box.height * inkTransform.scale,
+          inkTransform.rotation,
+          aspect
+        ),
+      }
+      return [...overlaySelectItems(images, 'behind', aspect), ...(inkItem ? [inkItem] : []), ...overlaySelectItems(images, 'front', aspect)]
+    },
+    selectedId,
+    select: setSelectedId,
+    edit: (id) => {
+      if (id === 'ink') {
+        editMainText()
+        return
+      }
+      setSelectedId(id)
+      if (images.find((im) => im.id === id)?.kind === 'text') setEditingTextId(id)
+      else setCroppingId(id)
+    },
+    startMove: (ids) => {
+      if (ids.includes('ink')) ensureInkFrozen()
+      pushHistory()
+      const { images: startImages, inkTransform: startInk } = canvasStateRef.current
+      const from = new Map(startImages.filter((im) => ids.includes(im.id)).map((im) => [im.id, im]))
+      return (dx, dy) => {
+        setImages((prev) =>
+          prev.map((im) => {
+            const s = from.get(im.id)
+            return s ? { ...im, xPct: s.xPct + dx, yPct: s.yPct + dy } : im
+          })
+        )
+        if (ids.includes('ink')) setInkTransform((t) => ({ ...t, dxPct: startInk.dxPct + dx, dyPct: startInk.dyPct + dy }))
+      }
+    },
+    setGroup: (ids, groupId) => {
+      pushHistory()
+      setImages((prev) => prev.map((im) => (ids.includes(im.id) ? { ...im, groupId } : im)))
+      if (ids.includes('ink')) setInkTransform((t) => ({ ...t, groupId }))
+    },
+    duplicate: duplicateItems,
+    remove: (ids) => {
+      ids.forEach(stopLiveForId)
+      pushHistory()
+      if (ids.includes('ink')) deleteMainInk(false)
+      const next = canvasStateRef.current.images.filter((im) => !ids.includes(im.id))
+      canvasStateRef.current.images = next
+      setImages(next)
+    },
+    dragSingles: true,
+    snap: true,
+  })
 
   const shortcutHandlersRef = useRef({
     undo: handleUndo,
@@ -5063,6 +5144,13 @@ export function WetInkStudio({
 
                     {snapGuides.x !== null && <div className="canva-snap-x" style={{ left: `${snapGuides.x}%` }} aria-hidden="true" />}
                     {snapGuides.y !== null && <div className="canva-snap-y" style={{ top: `${snapGuides.y}%` }} aria-hidden="true" />}
+
+                    {multi.overlay}
+                    {multi.count > 0 && (
+                      <StageBar dock={barDock} label={`${multi.count} items`}>
+                        <MultiSelectActions multi={multi} className="canva-float-btn" />
+                      </StageBar>
+                    )}
 
                     {!freehandOn &&
                       selectedId === 'ink' &&

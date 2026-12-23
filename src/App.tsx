@@ -63,7 +63,7 @@ import {
   type LetterStyle,
 } from './utils/letterText'
 import { findFreeSpot } from './utils/freeSpot'
-import { sanitizeDownloadName } from './utils/canvasOverlays'
+import { regroupCopies, sanitizeDownloadName } from './utils/canvasOverlays'
 import { pageAt, pageTop, paginate } from './utils/paginate'
 import { toPenText } from './utils/penText'
 import { clonePageSnapshot, rebuildFromPages, snapshotPages, type PageSnapshot } from './utils/pageOps'
@@ -240,7 +240,7 @@ function App({ preset = 'default' }: { preset?: 'default' | 'cursive' } = {}) {
   const [text, setText] = useState(() => (isCursive ? CURSIVE_SAMPLE : SAMPLE_LETTER))
   const [blocks, setBlocks] = useState<LetterBlock[]>(() => (isCursive ? CURSIVE_INITIAL_BLOCKS : INITIAL_BLOCKS))
   const [selectedBlockId, setSelectedBlockId] = useState<string | null>(null)
-  const [letterOffset, setLetterOffset] = useState<{ x: number; y: number }>({ x: 0, y: 0 })
+  const [letterOffset, setLetterOffset] = useState<EditorState['letterOffset']>({ x: 0, y: 0 })
   const [isPaused, setIsPaused] = useState(false)
   const [draftReady, setDraftReady] = useState(false)
   const [speed, setSpeed] = useState<PlaybackSpeed>(1)
@@ -1236,53 +1236,79 @@ function App({ preset = 'default' }: { preset?: 'default' | 'cursive' } = {}) {
     setBlocks((prev) => prev.filter((b) => b.id !== id))
     setSelectedBlockId((cur) => (cur === id ? null : cur))
   }
+  const handleStartMoveItems = (ids: string[]) => {
+    pushHistory()
+    if (ids.includes('draw-starter-1')) starterCupUntouchedRef.current = false
+    const from = new Map(blocksRef.current.filter((b) => ids.includes(b.id)).map((b) => [b.id, b]))
+    const letterFrom = letterOffset
+    return (dx: number, dy: number) => {
+      setBlocks((prev) =>
+        prev.map((b) => {
+          const s = from.get(b.id)
+          return s && s.kind !== 'freehand' && b.kind !== 'freehand' ? { ...b, x: Math.round(s.x + dx), y: Math.round(s.y + dy) } : b
+        })
+      )
+      if (ids.includes('__handwriting__')) {
+        setLetterOffset((o) => ({ ...o, x: Math.round(letterFrom.x + dx), y: Math.round(letterFrom.y + dy) }))
+      }
+    }
+  }
+
+  const handleGroupItems = (ids: string[], groupId: string | undefined) => {
+    pushHistory()
+    setBlocks((prev) => prev.map((b) => (ids.includes(b.id) && b.kind !== 'freehand' ? { ...b, groupId } : b)))
+    if (ids.includes('__handwriting__')) setLetterOffset((o) => ({ ...o, groupId }))
+  }
+
+  // The letter itself comes from the text field, so it is never copied or deleted from the canvas.
+  const handleDeleteItems = (ids: string[]) => {
+    const gone = blocksRef.current.filter((b) => ids.includes(b.id))
+    if (!gone.length) return
+    pushHistory()
+    if (ids.includes('draw-starter-1')) starterCupUntouchedRef.current = false
+    for (const b of gone) {
+      penEngine.cancelBlockJobs(b.id)
+      window.clearTimeout(debounceTimersRef.current[b.id])
+    }
+    setBlocks((prev) => prev.filter((b) => !ids.includes(b.id)))
+  }
   const handleDeleteBlockRef = useRef(handleDeleteBlock)
   handleDeleteBlockRef.current = handleDeleteBlock
 
-  const handleDuplicateBlock = useCallback(
-    (id: string) => {
-      const src = blocksRef.current.find((b) => b.id === id)
-      if (!src) return
-      pushHistory()
-      if (src.kind === 'drawing') {
-        const dupId = nextBlockId('draw')
-        const pageTopY = pageTop(pageAt(src.y + src.height / 2, template), template)
-        const dup: DrawingBlock = {
-          ...src,
-          id: dupId,
-          x: Math.min(template.width - src.width - 16, src.x + 24),
-          y: Math.min(pageTopY + template.height - src.height - 16, src.y + 24),
-          candidates: src.candidates.map((c) => ({ ...c })),
+  const handleDuplicateItems = useCallback(
+    (ids: string[]): string[] => {
+      const copies = blocksRef.current.flatMap((src): Array<DrawingBlock | ImageBlock | HandwritingBlock> => {
+        if (!ids.includes(src.id)) return []
+        if (src.kind === 'drawing') {
+          return [{ ...src, id: nextBlockId('draw'), x: src.x + 24, y: src.y + 24, candidates: src.candidates.map((c) => ({ ...c })) }]
         }
-        setBlocks((prev) => [...prev, dup])
-        setSelectedBlockId(dupId)
-      } else if (src.kind === 'image') {
-        const dupId = nextBlockId('img')
-        const pageTopY = pageTop(pageAt(src.y + src.height / 2, template), template)
-        const dup: ImageBlock = {
-          ...src,
-          id: dupId,
-          x: Math.min(template.width - src.width - 16, src.x + 24),
-          y: Math.min(pageTopY + template.height - src.height - 16, src.y + 24),
+        if (src.kind === 'image') return [{ ...src, id: nextBlockId('img'), x: src.x + 24, y: src.y + 24 }]
+        if (src.kind === 'handwriting' && src.floating) {
+          return [{ ...src, id: nextBlockId('note'), x: src.x + 24, y: src.y + 24, items: src.items.map((it) => ({ ...it })) }]
         }
-        setBlocks((prev) => [...prev, dup])
-        setSelectedBlockId(dupId)
-      } else if (src.kind === 'handwriting' && src.floating) {
-        const dupId = nextBlockId('note')
-        const pageTopY = pageTop(pageAt(src.y + 40, template), template)
-        const w = Math.max(120, src.width || 280)
-        const dup: HandwritingBlock = {
-          ...src,
-          id: dupId,
-          x: Math.min(template.width - w - 16, src.x + 24),
-          y: Math.min(pageTopY + template.height - 96, src.y + 24),
-          items: src.items.map((it) => ({ ...it })),
-        }
-        setBlocks((prev) => [...prev, dup])
-        setSelectedBlockId(dupId)
+        return []
+      })
+      if (!copies.length) return []
+      if (copies.length === 1) {
+        const c = copies[0]
+        const isNote = c.kind === 'handwriting'
+        const top = pageTop(pageAt(c.y - 24 + (isNote ? 40 : c.height / 2), template), template)
+        c.x = Math.min(template.width - (isNote ? Math.max(120, c.width || 280) : c.width) - 16, c.x)
+        c.y = Math.min(top + template.height - (isNote ? 96 : c.height + 16), c.y)
       }
+      pushHistory()
+      setBlocks((prev) => [...prev, ...regroupCopies(copies)])
+      return copies.map((c) => c.id)
     },
     [pushHistory, template]
+  )
+
+  const handleDuplicateBlock = useCallback(
+    (id: string) => {
+      const [copyId] = handleDuplicateItems([id])
+      if (copyId) setSelectedBlockId(copyId)
+    },
+    [handleDuplicateItems]
   )
 
   const handleReorderBlock = useCallback(
@@ -1427,7 +1453,7 @@ function App({ preset = 'default' }: { preset?: 'default' | 'cursive' } = {}) {
         if (selectedBlockId === '__handwriting__') {
           e.preventDefault()
           pushHistory(true)
-          setLetterOffset((o) => ({ x: Math.round(o.x + dx), y: Math.round(o.y + dy) }))
+          setLetterOffset((o) => ({ ...o, x: Math.round(o.x + dx), y: Math.round(o.y + dy) }))
           return
         }
         if (editableBlockId) {
@@ -2529,7 +2555,11 @@ function App({ preset = 'default' }: { preset?: 'default' | 'cursive' } = {}) {
                 onReorderBlock={handleReorderBlock}
                 onReorderLayer={handleReorderLayer}
                 onToggleBlockHidden={handleToggleBlockHidden}
-                onUpdateLetterOffset={setLetterOffset}
+                onUpdateLetterOffset={(next) => setLetterOffset((o) => ({ ...o, ...next }))}
+                onStartMoveItems={handleStartMoveItems}
+                onGroupItems={handleGroupItems}
+                onDuplicateItems={handleDuplicateItems}
+                onDeleteItems={handleDeleteItems}
                 onUpdateImageOpacity={(id, opacity) => handleUpdateImage(id, { opacity })}
                 onUpdateImage={(id, patch) => handleUpdateImage(id, patch)}
                 onFocusParagraph={handleFocusParagraph}

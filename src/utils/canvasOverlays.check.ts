@@ -1,6 +1,6 @@
 // Self-check for canvas overlay snap math. Run:
 //   npx esbuild src/utils/canvasOverlays.check.ts --bundle --platform=node --format=esm --log-level=warning --outfile=node_modules/.cache/canvasoverlays-check.mjs && node node_modules/.cache/canvasoverlays-check.mjs
-import { computeCornerResizeSnap, computeEdgeSnap, computeMoveSnap, type SnapBox } from './canvasOverlays'
+import { computeCornerResizeSnap, computeEdgeSnap, computeMoveSnap, regroupCopies, tiltedBox, withGroups, type SelectItem, type SnapBox } from './canvasOverlays'
 
 function assert(cond: unknown, msg: string): void {
   if (!cond) throw new Error(`canvasOverlays.check failed: ${msg}`)
@@ -40,5 +40,17 @@ assert(eSnap.edgeX === 94 && eSnap.guideX === 94, `expected edgeX=94, got ${eSna
 // 4. Alt-key disabled skips snapping
 const noSnap = computeMoveSnap({ cx: 50.5, cy: 50.5, widthPct: 20, heightPct: 10, peers, disabled: true })
 assert(noSnap.cx === 50.5 && noSnap.guideX === null, 'disabled snap must pass through raw coords')
+
+// 5. Groups: picking one member picks them all, and copies form their own group
+const at = { left: 0, top: 0, right: 1, bottom: 1 }
+const grouped: SelectItem[] = [{ id: 'a', groupId: 'g', ...at }, { id: 'b', ...at }, { id: 'c', groupId: 'g', ...at }]
+assert(withGroups(['a'], grouped).join() === 'a,c', 'a grouped item brings its group')
+assert(withGroups(['b'], grouped).join() === 'b', 'an ungrouped item stays alone')
+const copies = regroupCopies(grouped)
+assert(copies[0].groupId === copies[2].groupId && copies[0].groupId !== 'g' && !copies[1].groupId, 'copies get their own group')
+
+// 6. A quarter turn swaps width and height on a 2:1 page (20% wide = 40% of the height)
+const turned = tiltedBox(50, 50, 20, 10, 90, 2)
+assert(Math.abs(turned.right - turned.left - 5) < 1e-6 && Math.abs(turned.bottom - turned.top - 40) < 1e-6, 'tilted box')
 
 console.log('canvasOverlays.check ok')

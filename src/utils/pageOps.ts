@@ -1,6 +1,7 @@
 import { nextBlockId } from '../data/templates'
 import type { DrawingBlock, FreehandBlock, HandwritingBlock, ImageBlock, LetterBlock, PaperTemplate } from '../types/letter'
 import { PAGE_BREAK, syncBlocksFromText, type LetterStyle } from './letterText'
+import { regroupCopies } from './canvasOverlays'
 import { pageAt, pageTop, paginate, type Pagination } from './paginate'
 
 export interface PageSnapshot {
@@ -54,7 +55,7 @@ export function snapshotPages(blocks: LetterBlock[], pages: Pagination, template
 
 /** Deep-clones a page snapshot with fresh block IDs for duplicate / copy-paste operations. */
 export function clonePageSnapshot(snap: PageSnapshot): PageSnapshot {
-  const overlays = snap.overlays.map((b): HandwritingBlock | DrawingBlock | FreehandBlock | ImageBlock => {
+  const overlays = regroupCopies(snap.overlays as Array<PageSnapshot['overlays'][number] & { groupId?: string }>).map((b): HandwritingBlock | DrawingBlock | FreehandBlock | ImageBlock => {
     if (b.kind === 'handwriting') {
       return {
         ...b,

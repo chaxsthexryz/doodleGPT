@@ -33,8 +33,61 @@
   scrollbar-color: var(--color-border) transparent;
 }
 
-.sheet-scroll[data-pannable='true'] {
-  cursor: grab;
+/* Space held: a drag moves the view instead of selecting */
+[data-space='true'],
+[data-space='true'] * {
+  cursor: grab !important;
+}
+
+/* Several items at once (MultiSelect.tsx): the box being drawn, an outline per item, and the box that moves them all */
+.multi-marquee,
+.multi-item,
+.multi-box {
+  position: absolute;
+  box-sizing: border-box;
+  pointer-events: none;
+}
+
+.multi-marquee {
+  z-index: 12;
+  border: 1px solid var(--color-select);
+  background: color-mix(in srgb, var(--color-select) 14%, transparent);
+}
+
+.multi-item {
+  z-index: 8;
+  outline: 1.5px solid var(--color-select);
+}
+
+.multi-box {
+  z-index: 9;
+  border: 1.5px dashed var(--color-select);
+  border-radius: 3px;
+  cursor: move;
+  pointer-events: auto;
+}
+
+.multi-box[data-group] {
+  border-style: solid;
+}
+
+.multi-guide {
+  position: absolute;
+  z-index: 12;
+  background: var(--color-select);
+  pointer-events: none;
+}
+
+.multi-guide.is-x {
+  top: 0;
+  bottom: 0;
+  width: 1px;
+}
+
+.multi-guide.is-y {
+  left: 0;
+  right: 0;
+  height: 1px;
 }
 
 .sheet-scroll[data-panning='true'],

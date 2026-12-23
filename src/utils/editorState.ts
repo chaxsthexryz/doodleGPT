@@ -8,7 +8,7 @@ export interface EditorState {
   text: string
   blocks: LetterBlock[]
   minPages: number
-  letterOffset: { x: number; y: number }
+  letterOffset: { x: number; y: number; groupId?: string }
   hand: { writer: string; scale: number; temperature: number }
   penType: PenType
   inkColor: string
