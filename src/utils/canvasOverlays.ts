@@ -250,6 +250,7 @@ export interface CanvasImageItem {
   zOrder: 'behind' | 'front'
   hidden?: boolean
   crop?: ImageCrop
+  groupId?: string
 }
 
 export interface LayerRowItem {
@@ -454,6 +455,7 @@ export interface InkTransform {
   scale: number
   rotation: number
   opacity: number
+  groupId?: string
 }
 
 export interface FrozenInkLayer {
@@ -916,4 +918,56 @@ export function drawBgPhoto(
   if (filters.length) ctx.filter = filters.join(' ')
   ctx.drawImage(im, (w - dw) / 2, (h - dh) / 2, dw, dh)
   ctx.restore()
+}
+
+/** An item that drag-to-select can pick. Its box is in percent of the page, with any tilt already included. */
+export interface SelectItem {
+  id: string
+  groupId?: string
+  left: number
+  top: number
+  right: number
+  bottom: number
+}
+
+/** Box around a tilted item. Width is in percent of the page width, height in percent of the page height. */
+export function tiltedBox(cx: number, cy: number, w: number, h: number, deg: number, pageAspect: number) {
+  const rad = (deg * Math.PI) / 180
+  const c = Math.abs(Math.cos(rad))
+  const s = Math.abs(Math.sin(rad))
+  const hw = (w * c + (h / pageAspect) * s) / 2
+  const hh = (w * pageAspect * s + h * c) / 2
+  return { left: cx - hw, right: cx + hw, top: cy - hh, bottom: cy + hh }
+}
+
+/** The images and text boxes of one side of the ink, bottom to top. */
+export function overlaySelectItems(images: CanvasImageItem[], zOrder: 'behind' | 'front', pageAspect: number): SelectItem[] {
+  return images
+    .filter((im) => !im.hidden && im.zOrder === zOrder)
+    .map((im) => {
+      const ar =
+        im.kind === 'text'
+          ? im.naturalWidth / Math.max(1, im.naturalHeight)
+          : getCroppedAspect(im.naturalWidth, im.naturalHeight, im.crop)
+      const h = (im.widthPct * pageAspect) / Math.max(0.05, ar)
+      return { id: im.id, groupId: im.groupId, ...tiltedBox(im.xPct, im.yPct, im.widthPct, h, im.rotation, pageAspect) }
+    })
+}
+
+/** Adds everything that shares a group with the given ids. */
+export function withGroups(ids: string[], items: SelectItem[]): string[] {
+  const groups = new Set(items.filter((it) => it.groupId && ids.includes(it.id)).map((it) => it.groupId))
+  return items.filter((it) => ids.includes(it.id) || (it.groupId && groups.has(it.groupId))).map((it) => it.id)
+}
+
+export const newGroupId = () => `g-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 7)}`
+
+/** Copies stay grouped with each other, never with the originals. */
+export function regroupCopies<T extends { groupId?: string }>(copies: T[]): T[] {
+  const ids = new Map<string, string>()
+  return copies.map((c) => {
+    if (!c.groupId) return c
+    if (!ids.has(c.groupId)) ids.set(c.groupId, newGroupId())
+    return { ...c, groupId: ids.get(c.groupId) }
+  })
 }

@@ -182,6 +182,7 @@ function readTransform(raw: unknown): InkTransform | null {
     scale: Math.max(0.2, Math.min(5, raw.scale)),
     rotation: raw.rotation,
     opacity: Math.max(0.05, Math.min(1, raw.opacity)),
+    ...(typeof raw.groupId === 'string' ? { groupId: raw.groupId } : {}),
   }
 }
 

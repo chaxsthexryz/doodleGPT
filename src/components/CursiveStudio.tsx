@@ -1,5 +1,6 @@
 import { SpeedButton, speedMultiplier, DEFAULT_SPEED, type SpeedId } from './ui/SpeedButton'
 import { StageBar, useStage } from './ui/StageBar'
+import { MultiSelectActions, useMultiSelect } from './ui/MultiSelect'
 import { BgPhotoLayer } from './ui/BgPhotoLayer'
 import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react'
 import {
@@ -61,6 +62,9 @@ import {
   type SnapBox,
   type SnapGuides,
   EMPTY_TEXT_SRC,
+  overlaySelectItems,
+  regroupCopies,
+  tiltedBox,
 } from '../utils/canvasOverlays'
 import { LayersPopover } from './ui/LayersPopover'
 import { INK_PRESETS, previewInk } from '../data/templates'
@@ -230,8 +234,7 @@ function readDraft(raw: unknown): { pages: PageContent[]; active: number; title:
             : CURSIVE_BACKGROUNDS.some((b) => b.id === p.bgMode)) &&
           CURSIVE_HANDS.some((h) => h.id === p.writer) &&
           CURSIVE_PEN_OPTIONS.some((o) => o.value === p.penType) &&
-          Object.values(p.inkTransform).length === 5 &&
-          Object.values(p.inkTransform).every(isNum) &&
+          (Object.keys(DEFAULT_INK_TRANSFORM) as Array<keyof typeof DEFAULT_INK_TRANSFORM>).every((k) => isNum(p.inkTransform[k])) &&
           p.items.every((it) => it.kind === 'newline' || (it.kind === 'word' && it.points instanceof Float32Array)) &&
           p.images.every(
             (im) =>
@@ -1093,8 +1096,8 @@ export function CursiveStudio() {
 
   const overlayInFront = images.some((im) => im.zOrder === 'front')
 
-  const deleteMainInk = () => {
-    pushHistory()
+  const deleteMainInk = (record = true) => {
+    if (record) pushHistory()
     penEngine.cancelBlockJobs(MAIN_JOB)
     if (debounceRef.current) window.clearTimeout(debounceRef.current)
     setText('')
@@ -1106,78 +1109,87 @@ export function CursiveStudio() {
     if (editingTextId === 'ink') setEditingTextId(null)
   }
 
-  const handleDuplicateSelected = () => {
+  /** A copy of an image, a text box or the main text ('ink'), a little lower and to the right. */
+  const copyItem = (id: string): CanvasImageItem | null => {
     const cur = canvasStateRef.current
-    if (cur.selectedId && cur.selectedId !== 'ink') {
-      const imgItem = captureCanvasSnapshot().images.find((im) => im.id === cur.selectedId)
-      if (!imgItem) return
-      pushHistory()
-      const copy: CanvasImageItem = {
+    if (id !== 'ink') {
+      const imgItem = captureCanvasSnapshot().images.find((im) => im.id === id)
+      if (!imgItem) return null
+      return {
         ...imgItem,
         textData: imgItem.textData ? { ...imgItem.textData } : undefined,
         id: newId(imgItem.kind === 'text' ? 'txt' : 'img'),
-        xPct: Math.min(88, imgItem.xPct + 4),
-        yPct: Math.min(88, imgItem.yPct + 4),
+        xPct: imgItem.xPct + 4,
+        yPct: imgItem.yPct + 4,
         hidden: false,
       }
-      const nextImages = [...canvasStateRef.current.images, copy]
-      canvasStateRef.current.images = nextImages
-      setImages(nextImages)
-      if (copy.textData?.pending) synthesizeCursiveOverlay(copy.id, copy.textData)
-      setSelectedId(copy.id)
-      toast(imgItem.kind === 'text' ? 'Duplicated text' : 'Duplicated image')
-      return
     }
-    if ((cur.selectedId === 'ink' || (!cur.selectedId && cur.text.trim())) && cur.text.trim()) {
-      pushHistory()
-      const curGeo = pageGeometry(cur)
-      const baseBox = computeStrokeBounds(curGeo.alignedStrokes, 16) ?? {
-        x: SVG_W / 2 - 120,
-        y: curGeo.svgHeight / 2 - 60,
-        w: 240,
-        h: 120,
-      }
-      const cxPct = Math.min(88, ((baseBox.x + baseBox.w / 2) / SVG_W) * 100 + cur.inkTransform.dxPct + 4)
-      const cyPct = Math.min(88, ((baseBox.y + baseBox.h / 2) / curGeo.svgHeight) * 100 + cur.inkTransform.dyPct + 4)
-      const wPct = Math.max(8, Math.min(92, (baseBox.w / SVG_W) * 100 * cur.inkTransform.scale))
-      const textData: CanvasTextData = {
-        text: cur.text,
-        color: cur.inkColor,
-        font: 'hand',
-        renderMode: 'cursive',
-        hand: cur.writer,
-        penType: cur.penType,
-        strokeWidth: cur.strokeWidth,
-        fontSize: curGeo.fontSize,
-        temperature: cur.temperature,
-        wrapWidthPx: cur.wrapWidthPx ?? undefined,
-        seed: newSeed(),
-        pending: true,
-      }
-      const rendered = renderTextLayerDataUrl(textData)
-      const copy: CanvasImageItem = {
-        id: newId('txt'),
-        kind: 'text',
-        textData,
-        name: cur.text.trim().split('\n')[0] || 'Text',
-        src: rendered.src,
-        naturalWidth: baseBox.w,
-        naturalHeight: baseBox.h,
-        xPct: cxPct,
-        yPct: cyPct,
-        widthPct: wPct,
-        rotation: cur.inkTransform.rotation,
-        opacity: cur.inkTransform.opacity,
-        zOrder: 'front',
-        hidden: false,
-      }
-      const nextImages = [...canvasStateRef.current.images, copy]
-      canvasStateRef.current.images = nextImages
-      setImages(nextImages)
-      setSelectedId(copy.id)
-      synthesizeCursiveOverlay(copy.id, textData)
-      toast('Duplicated text')
+    if (!cur.text.trim()) return null
+    const curGeo = pageGeometry(cur)
+    const baseBox = computeStrokeBounds(curGeo.alignedStrokes, 16) ?? {
+      x: SVG_W / 2 - 120,
+      y: curGeo.svgHeight / 2 - 60,
+      w: 240,
+      h: 120,
     }
+    const cxPct = ((baseBox.x + baseBox.w / 2) / SVG_W) * 100 + cur.inkTransform.dxPct + 4
+    const cyPct = ((baseBox.y + baseBox.h / 2) / curGeo.svgHeight) * 100 + cur.inkTransform.dyPct + 4
+    const wPct = Math.max(8, Math.min(92, (baseBox.w / SVG_W) * 100 * cur.inkTransform.scale))
+    const textData: CanvasTextData = {
+      text: cur.text,
+      color: cur.inkColor,
+      font: 'hand',
+      renderMode: 'cursive',
+      hand: cur.writer,
+      penType: cur.penType,
+      strokeWidth: cur.strokeWidth,
+      fontSize: curGeo.fontSize,
+      temperature: cur.temperature,
+      wrapWidthPx: cur.wrapWidthPx ?? undefined,
+      seed: newSeed(),
+      pending: true,
+    }
+    const rendered = renderTextLayerDataUrl(textData)
+    return {
+      id: newId('txt'),
+      kind: 'text',
+      textData,
+      name: cur.text.trim().split('\n')[0] || 'Text',
+      src: rendered.src,
+      naturalWidth: baseBox.w,
+      naturalHeight: baseBox.h,
+      xPct: cxPct,
+      yPct: cyPct,
+      widthPct: wPct,
+      rotation: cur.inkTransform.rotation,
+      opacity: cur.inkTransform.opacity,
+      groupId: cur.inkTransform.groupId,
+      zOrder: 'front',
+      hidden: false,
+    }
+  }
+
+  const duplicateItems = (ids: string[]): string[] => {
+    const originals = ids.map(copyItem)
+    const copies = regroupCopies(originals.filter((c): c is CanvasImageItem => c !== null))
+    if (!copies.length) return []
+    if (copies.length === 1) copies[0] = { ...copies[0], xPct: Math.min(88, copies[0].xPct), yPct: Math.min(88, copies[0].yPct) }
+    pushHistory()
+    const nextImages = [...canvasStateRef.current.images, ...copies]
+    canvasStateRef.current.images = nextImages
+    setImages(nextImages)
+    for (const c of copies) if (c.textData?.pending) synthesizeCursiveOverlay(c.id, c.textData)
+    return copies.map((c) => c.id)
+  }
+
+  const handleDuplicateSelected = () => {
+    const { selectedId: sel, images: all } = canvasStateRef.current
+    const id = sel ?? 'ink'
+    if (id === 'bg') return
+    const [copyId] = duplicateItems([id])
+    if (!copyId) return
+    setSelectedId(copyId)
+    toast(id === 'ink' || all.find((im) => im.id === id)?.kind === 'text' ? 'Duplicated text' : 'Duplicated image')
   }
 
   const shortcutHandlersRef = useRef({
@@ -1503,6 +1515,63 @@ export function CursiveStudio() {
   const nib = nibAt(strokeWidth, geometry.fontSize)
 
   const svgBox = useMemo(() => computeStrokeBounds(geometry.alignedStrokes, 16), [geometry.alignedStrokes])
+
+  const multi = useMultiSelect({
+    scrollRef: stageScrollRef,
+    pageRef: cardRef,
+    enabled: !croppingId,
+    getItems: () => {
+      const aspect = SVG_W / Math.max(1, geometry.svgHeight)
+      const inkItem = !inkHidden &&
+        svgBox && {
+          id: 'ink',
+          groupId: inkTransform.groupId,
+          ...tiltedBox(
+            ((svgBox.x + svgBox.w / 2) / SVG_W) * 100 + inkTransform.dxPct,
+            ((svgBox.y + svgBox.h / 2) / geometry.svgHeight) * 100 + inkTransform.dyPct,
+            (svgBox.w / SVG_W) * 100 * inkTransform.scale,
+            (svgBox.h / geometry.svgHeight) * 100 * inkTransform.scale,
+            inkTransform.rotation,
+            aspect
+          ),
+        }
+      return [...overlaySelectItems(images, 'behind', aspect), ...(inkItem ? [inkItem] : []), ...overlaySelectItems(images, 'front', aspect)]
+    },
+    selectedId,
+    select: setSelectedId,
+    edit: (id) => {
+      setSelectedId(id)
+      if (id === 'ink' || images.find((im) => im.id === id)?.kind === 'text') setEditingTextId(id)
+      else setCroppingId(id)
+    },
+    startMove: (ids) => {
+      pushHistory()
+      const { images: startImages, inkTransform: startInk } = canvasStateRef.current
+      const from = new Map(startImages.filter((im) => ids.includes(im.id)).map((im) => [im.id, im]))
+      return (dx, dy) => {
+        setImages((prev) =>
+          prev.map((im) => {
+            const s = from.get(im.id)
+            return s ? { ...im, xPct: s.xPct + dx, yPct: s.yPct + dy } : im
+          })
+        )
+        if (ids.includes('ink')) setInkTransform((t) => ({ ...t, dxPct: startInk.dxPct + dx, dyPct: startInk.dyPct + dy }))
+      }
+    },
+    setGroup: (ids, groupId) => {
+      pushHistory()
+      setImages((prev) => prev.map((im) => (ids.includes(im.id) ? { ...im, groupId } : im)))
+      if (ids.includes('ink')) setInkTransform((t) => ({ ...t, groupId }))
+    },
+    duplicate: duplicateItems,
+    remove: (ids) => {
+      pushHistory()
+      if (ids.includes('ink')) deleteMainInk(false)
+      setImages((prev) => prev.filter((im) => !ids.includes(im.id)))
+    },
+    dragSingles: true,
+    snap: true,
+  })
 
   const handleOverlayFile = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0]
@@ -2838,6 +2907,13 @@ export function CursiveStudio() {
 
                     {snapGuides.x !== null && <div className="canva-snap-x" style={{ left: `${snapGuides.x}%` }} aria-hidden="true" />}
                     {snapGuides.y !== null && <div className="canva-snap-y" style={{ top: `${snapGuides.y}%` }} aria-hidden="true" />}
+
+                    {multi.overlay}
+                    {multi.count > 0 && (
+                      <StageBar dock={barDock} label={`${multi.count} items`}>
+                        <MultiSelectActions multi={multi} className="canva-float-btn" />
+                      </StageBar>
+                    )}
 
                     {selectedId === 'ink' &&
                       !inkHidden &&

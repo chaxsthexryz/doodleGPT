@@ -36,6 +36,7 @@ export interface HandwritingBlock {
   penType?: PenType
   hidden?: boolean
   rotation?: number
+  groupId?: string
   /** Marks a free-placed draggable text note instead of a flowing letter paragraph. */
   floating?: boolean
   /** Paragraph starts on a new page (a `---` line before it in the letter text). */
@@ -73,6 +74,7 @@ export interface DrawingBlock {
   penType?: PenType
   hidden?: boolean
   rotation?: number
+  groupId?: string
   seed: number
   points: Float32Array | null
   candidates: DrawingCandidate[]
@@ -113,6 +115,7 @@ export interface ImageBlock {
   opacity?: number
   hidden?: boolean
   rotation?: number
+  groupId?: string
   crop?: ImageCrop
 }
 

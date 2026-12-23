@@ -33,10 +33,13 @@ import {
   hasImageCrop,
   normalizeImageCrop,
   snapAngle,
+  tiltedBox,
   type ImageCrop,
   type LayerRowItem,
+  type SelectItem,
 } from '../utils/canvasOverlays'
 import { LayersPopover } from './ui/LayersPopover'
+import { MultiSelectActions, useMultiSelect } from './ui/MultiSelect'
 
 /** dataTransfer types accepted on page drop: AI doodles and free-placed handwritten notes. */
 export const DOODLE_DRAG_TYPE = 'application/x-drawgpt-doodle'
@@ -83,8 +86,13 @@ interface LetterCanvasProps {
   onToggleBlockHidden?: (id: string) => void
   onUpdateImageOpacity?: (id: string, opacity: number) => void
   onUpdateImage?: (id: string, patch: Partial<ImageBlock>) => void
-  letterOffset?: { x: number; y: number }
+  letterOffset?: { x: number; y: number; groupId?: string }
   onUpdateLetterOffset?: (offset: { x: number; y: number }) => void
+  /** Several items at once; '__handwriting__' is the letter itself. Moves get the distance from the start, in sheet units. */
+  onStartMoveItems?: (ids: string[]) => (dx: number, dy: number) => void
+  onGroupItems?: (ids: string[], groupId: string | undefined) => void
+  onDuplicateItems?: (ids: string[]) => string[]
+  onDeleteItems?: (ids: string[]) => void
   /** Click on written text: focus that paragraph in the text area. */
   onFocusParagraph?: (id: string) => void
   /** select = move doodles; pen/eraser = the Draw toggle. */
@@ -196,7 +204,7 @@ type ContextMenuState =
 
 const EMPTY: BlockLayout = { strokes: [], totalPoints: 0 }
 const EMPTY_PATHS: string[] = []
-const DEFAULT_LETTER_OFFSET = { x: 0, y: 0 }
+const DEFAULT_LETTER_OFFSET: { x: number; y: number; groupId?: string } = { x: 0, y: 0 }
 
 function measureTightStrokesRect(
   strokes: StrokePolyline[],
@@ -278,6 +286,10 @@ export const LetterCanvas = React.memo<LetterCanvasProps>(({
   onUpdateImage,
   letterOffset = DEFAULT_LETTER_OFFSET,
   onUpdateLetterOffset,
+  onStartMoveItems,
+  onGroupItems,
+  onDuplicateItems,
+  onDeleteItems,
   onFocusParagraph,
   tool = 'select',
   onAddFreehandStroke,
@@ -1081,6 +1093,62 @@ export const LetterCanvas = React.memo<LetterCanvasProps>(({
           })()
     : null
   const interactive = !readOnly && tool === 'select'
+
+  const multi = useMultiSelect({
+    scrollRef,
+    pageRef: frameRef,
+    enabled: interactive && !croppingBlockId,
+    getItems: () => {
+      const toItem = (id: string, groupId: string | undefined, x: number, y: number, w: number, h: number, rot = 0): SelectItem => ({
+        id,
+        groupId,
+        ...tiltedBox(((x + w / 2) / W) * 100, ((y + h / 2) / tallH) * 100, (w / W) * 100, (h / tallH) * 100, rot, W / tallH),
+      })
+      const out: SelectItem[] = []
+      let letterDone = false
+      for (const b of allBlocks) {
+        if (b.kind === 'handwriting' && !b.floating) {
+          const boxes = mainInkStats.pageBoxes
+          if (letterDone || !boxes.length) continue
+          letterDone = true
+          const x = Math.min(...boxes.map((p) => p.x))
+          const y = Math.min(...boxes.map((p) => p.y))
+          const right = Math.max(...boxes.map((p) => p.x + p.w))
+          const bottom = Math.max(...boxes.map((p) => p.y + p.h))
+          out.push(toItem('__handwriting__', letterOffset.groupId, x, y, right - x, bottom - y))
+        } else if (b.hidden || b.kind === 'freehand') {
+          continue
+        } else if (b.kind === 'handwriting') {
+          const nb = getNoteVisualBox(b, layouts[b.id])
+          out.push(toItem(b.id, b.groupId, b.x + nb.localX, b.y + nb.localY, nb.w, nb.h, b.rotation))
+        } else {
+          out.push(toItem(b.id, b.groupId, b.x, b.y, b.width, b.height, b.rotation))
+        }
+      }
+      return out
+    },
+    selectedId: selectedBlockId,
+    select: (id) => onSelectBlock?.(id),
+    edit: (id) => {
+      if (id === '__handwriting__') {
+        if (mainInkStats.firstId) onFocusParagraph?.(mainInkStats.firstId)
+        return
+      }
+      onSelectBlock?.(id)
+      if (allBlocks.find((b) => b.id === id)?.kind === 'image') setCroppingBlockId(id)
+      else onEditBlock?.(id)
+    },
+    startMove: (ids) => {
+      const move = onStartMoveItems?.(ids)
+      return (dx, dy) => move?.((dx / 100) * W, (dy / 100) * tallH)
+    },
+    setGroup: (ids, groupId) => onGroupItems?.(ids, groupId),
+    duplicate: (ids) => onDuplicateItems?.(ids) ?? [],
+    remove: (ids) => onDeleteItems?.(ids),
+    dragSingles: false,
+    // Snap lines are measured on one page, so a longer letter moves freely.
+    snap: pageCount === 1,
+  })
   const pageList = Array.from({ length: pageCount }, (_, k) => k)
   const isPortrait = template.orientation === 'portrait'
 
@@ -1089,7 +1157,7 @@ export const LetterCanvas = React.memo<LetterCanvasProps>(({
 
   const handleScrollPointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
     if (readOnly || e.pointerType !== 'mouse') return
-    const canLeftPan = interactive && e.button === 0
+    const canLeftPan = interactive && e.button === 0 && multi.spaceDown.current
     const canMidPan = e.button === 1
     if (!canLeftPan && !canMidPan) return
     const tgt = e.target as Element | null
@@ -1153,7 +1221,6 @@ export const LetterCanvas = React.memo<LetterCanvasProps>(({
           className="sheet-scroll"
           tabIndex={0}
           ref={scrollRef}
-          data-pannable={interactive || undefined}
           data-panning={isPanning || undefined}
           onPointerDown={handleScrollPointerDown}
           onPointerMove={handleScrollPointerMove}
@@ -1874,8 +1941,14 @@ export const LetterCanvas = React.memo<LetterCanvasProps>(({
               Page {k + 1} of {pageCount}
             </span>
           ))}
+          {multi.overlay}
           </div>
         </div>
+        {multi.count > 0 && (
+          <div className="selection-bar" role="toolbar" aria-label={`${multi.count} items`}>
+            <MultiSelectActions multi={multi} className="mini-btn" />
+          </div>
+        )}
         {selectedMainHandwriting && interactive && mainInkStats.pageBoxes.length > 0 && (() => {
           const hwIdx = allBlocks.findIndex((b) => b.kind === 'handwriting' && !b.floating)
           const isAtFront = hwIdx === allBlocks.length - 1
