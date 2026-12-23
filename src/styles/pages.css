@@ -1298,6 +1298,7 @@ body:has(#guide-static) .app-shell {
 }
 .hub-card-shot {
   width: 100%;
+  height: auto;
   margin-bottom: 14px;
   aspect-ratio: 16 / 9;
   object-fit: cover;
@@ -1369,12 +1370,15 @@ body:has(#guide-static) .app-shell {
   gap: 16px;
   flex-wrap: wrap;
 }
-/* Words beside one clip or picture. The words come first in the HTML, so phones show them on top. */
+/* Words over the wide clip, tall clip beside both. Phones stack them in HTML order. */
 .hub-media {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(0, 440px);
+  grid-template-columns: minmax(0, 1.7fr) minmax(0, 1fr);
+  grid-template-rows: auto 1fr;
   gap: 24px 44px;
-  align-items: center;
+}
+.hub-media-tall {
+  grid-area: 1 / 2 / span 2;
 }
 .hub-media > .guide-video {
   margin: 0;
@@ -1868,7 +1872,11 @@ body:has(#guide-static) .app-shell {
     grid-column: span 1;
   }
   .hub-media {
-    grid-template-columns: minmax(0, 1fr);
+    grid-template: none / minmax(0, 1fr);
+  }
+  .hub-media-tall {
+    grid-area: auto;
+    max-width: 460px;
   }
 }
 
