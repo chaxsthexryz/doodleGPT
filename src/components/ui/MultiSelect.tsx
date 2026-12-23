@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type ReactNode, type RefObject } from 'react'
 import { Copy, Group, Trash2, Ungroup } from 'lucide-react'
-import { computeMoveSnap, newGroupId, withGroups, type SelectItem, type SnapBox, type SnapGuides } from '../../utils/canvasOverlays'
+import { computeMoveSnap, isTextEntry, newGroupId, withGroups, type SelectItem, type SnapBox, type SnapGuides } from '../../utils/canvasOverlays'
 
 type Box = Pick<SelectItem, 'left' | 'top' | 'right' | 'bottom'>
 
@@ -231,9 +231,9 @@ export function useMultiSelect(options: MultiSelectOptions) {
     const onKeyDown = (e: KeyboardEvent) => {
       if (!opts.current.enabled) return
       const el = document.activeElement as HTMLElement | null
-      if (el?.isContentEditable || (el && ['INPUT', 'TEXTAREA', 'SELECT'].includes(el.tagName))) return
+      if (isTextEntry(el)) return
       if (document.querySelector('[role="dialog"][aria-modal="true"], dialog[open]')) return
-      if (e.code === 'Space' && el?.tagName !== 'BUTTON' && stage.matches(':hover')) {
+      if (e.code === 'Space' && !el?.matches('button, input') && stage.matches(':hover')) {
         e.preventDefault()
         spaceDown.current = true
         scroll.dataset.space = 'true'

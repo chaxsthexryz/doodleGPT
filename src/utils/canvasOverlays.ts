@@ -73,6 +73,13 @@ export interface ImageCrop {
   left: number
 }
 
+/** True where the keyboard belongs to the field, so canvas shortcuts stay out. Sliders and checkboxes do not count. */
+export function isTextEntry(el: (Element & { isContentEditable?: boolean; type?: string }) | null): boolean {
+  if (!el) return false
+  if (el.isContentEditable || el.tagName === 'TEXTAREA' || el.tagName === 'SELECT') return true
+  return el.tagName === 'INPUT' && !['range', 'checkbox', 'radio', 'button', 'submit', 'reset', 'color', 'file'].includes(el.type ?? '')
+}
+
 export const DEFAULT_IMAGE_CROP: ImageCrop = { top: 0, right: 0, bottom: 0, left: 0 }
 
 export function normalizeImageCrop(crop?: Partial<ImageCrop> | null): ImageCrop {
