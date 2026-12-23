@@ -934,3 +934,44 @@
     flex-shrink: 0;
   }
 }
+
+/* Side panel folded into a strip of icons. Phones switch panels with tabs instead. */
+@media (max-width: 767px) {
+  .ed-toolbar .ed-panel-toggle {
+    display: none;
+  }
+}
+@media (min-width: 768px) {
+  .ed-body[data-panel='hidden'] {
+    grid-template-columns: 52px minmax(0, 1fr);
+  }
+  .ed-body[data-panel='hidden'] .ed-text > :not(.ed-toolbar) {
+    display: none;
+  }
+  .ed-body[data-panel='hidden'] .ed-toolbar {
+    flex-direction: column;
+    height: auto;
+    padding: 7px 0;
+    border-bottom: 0;
+  }
+  .ed-body[data-panel='hidden'] .ed-toolbar-actions {
+    flex-direction: column;
+    margin: 0;
+  }
+  .ed-body[data-panel='hidden'] .tool-bar-sep {
+    display: none;
+  }
+  /* The label stays for screen readers and the hover title; only its letters go. */
+  .ed-body[data-panel='hidden'] .ed-doodle-btn {
+    justify-content: center;
+    gap: 0;
+    width: 34px;
+    height: 34px;
+    padding: 0;
+    font-size: 0;
+  }
+  .ed-body[data-panel='hidden'] .ed-doodle-btn svg {
+    width: 16px;
+    height: 16px;
+  }
+}

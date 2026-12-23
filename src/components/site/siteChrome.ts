@@ -191,6 +191,17 @@ const GOOGLE_TAG_HEAD = `<script>
         region: ['AT','BE','BG','HR','CY','CZ','DK','EE','FI','FR','DE','GR','HU','IS','IE','IT','LV','LI','LT','LU','MT','NL','NO','PL','PT','RO','SK','SI','ES','SE','GB','CH'],
         wait_for_update: 500
       });
+      try {
+        // A choice made on an earlier visit counts before Google's script runs.
+        const c = JSON.parse(localStorage.getItem('drawgpt.consent.v1'));
+        if (c && typeof c.ads === 'boolean') {
+          const s = (v) => (v ? 'granted' : 'denied');
+          const n = typeof c.analytics === 'boolean' ? c.analytics : c.ads;
+          gtag('consent', 'update', { ad_storage: s(c.ads), ad_user_data: s(c.ads), ad_personalization: s(c.ads), analytics_storage: s(n) });
+        }
+      } catch (e) {}
+      // Old ?text= links: move the text after the #, so Google Analytics never gets it.
+      if (/[?&]text=/.test(location.search)) history.replaceState(null, '', location.pathname + '#' + location.search.slice(1));
       gtag('js', new Date());
     </script>
     <script async src="https://www.googletagmanager.com/gtm.js?id=GTM-PF469NNG"></script>

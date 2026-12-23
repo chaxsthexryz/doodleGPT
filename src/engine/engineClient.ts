@@ -1,3 +1,4 @@
+import { trackError } from '../utils/analytics'
 import type { ModelState, WordItem } from '../types/letter'
 import type { WorkerInboundMessage, WorkerOutboundMessage } from './drawEngine.worker'
 
@@ -91,6 +92,7 @@ class PenEngineClient {
     }
     this.handWorker.onerror = (err) => {
       const message = err.message || 'Handwriting worker failed to start'
+      trackError('engine_worker', new Error(message))
       if (this.state.hand.status === 'loading') {
         this.state = { ...this.state, hand: { ...this.state.hand, status: 'error', error: message } }
         this.emit()
@@ -103,6 +105,7 @@ class PenEngineClient {
     }
     this.drawWorker.onerror = (err) => {
       const message = err.message || 'Drawing worker failed to start'
+      trackError('engine_worker', new Error(message))
       if (this.state.draw.status === 'loading') {
         this.state = { ...this.state, draw: { ...this.state.draw, status: 'error', error: message } }
         this.emit()
@@ -179,6 +182,7 @@ class PenEngineClient {
 
     if (msg.type === 'error') {
       if (msg.target) {
+        trackError('engine_worker', new Error(msg.message))
         const prev = this.state[msg.target]
         this.state = {
           ...this.state,

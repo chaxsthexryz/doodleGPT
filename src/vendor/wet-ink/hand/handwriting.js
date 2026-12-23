@@ -54,6 +54,12 @@ function breakIntoLines(text, maxWidth, learnedWords) {
   return lines;
 }
 
+/** Widest word and widest line of the text, in letter heights: how narrow a box can get, and what one line needs. */
+export function measureText(text, learnedWords = null) {
+  const widest = (maxWidth) => Math.max(...breakIntoLines(text, maxWidth, learnedWords).map(({ width }) => width));
+  return { word: widest(0), line: widest(Infinity) };
+}
+
 export function listWords(paths) {
   const words = new Set();
 

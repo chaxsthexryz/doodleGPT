@@ -1176,6 +1176,11 @@ def make_handler(store: PickerStore) -> type[BaseHTTPRequestHandler]:
             if path != "/api/pick":
                 self._send_json(HTTPStatus.NOT_FOUND, {"ok": False, "error": "Not found"})
                 return
+            # Another website open in the browser must not be able to post picks here.
+            host = (self.headers.get("Host") or "").rsplit(":", 1)[0]
+            if host not in ("127.0.0.1", "localhost") or self.headers.get_content_type() != "application/json":
+                self._send_json(HTTPStatus.FORBIDDEN, {"ok": False, "error": "Forbidden"})
+                return
             length = int(self.headers.get("Content-Length", "0") or 0)
             try:
                 body = json.loads(self.rfile.read(length).decode("utf-8"))

@@ -13,6 +13,7 @@ type Props = Record<string, unknown>
 interface PostHog {
   init: (key: string, config: Props) => void
   capture: (event: string, props?: Props) => void
+  captureException: (error: unknown, props?: Props) => void
   set_config: (config: Props) => void
   opt_in_capturing: (options: Props) => void
   opt_out_capturing: () => void
@@ -35,6 +36,68 @@ export function cleanProps(props: Props): Props {
           : value
   }
   return out
+}
+
+/** Error messages can quote what someone typed, a file name or a share link, so those parts are cut out. */
+function cleanText(text: string): string {
+  return text
+    .replace(/\b(?:data|blob):(?=\S).*$/s, '[url]')
+    .replace(/(https?:\/\/[^\s?#]+)[?#]\S*/g, '$1')
+    .replace(/[?#][\w.%-]+=\S*/g, '')
+    // First quote to last, or to the end if it never closes. An apostrophe inside a word does not open one.
+    .replace(/["\u201c`].*(?:["\u201d`]|$)|(?<![A-Za-z])['\u2018](?:.*['\u2019](?![A-Za-z])|.*$)/gs, '[text]')
+    .slice(0, 200)
+}
+
+function scrub(value: unknown, key: string): unknown {
+  if (typeof value === 'string') {
+    if (key !== 'filename') return cleanText(value)
+    return /^(data|blob):/.test(value) ? '[url]' : value.replace(/[?#].*$/s, '')
+  }
+  if (Array.isArray(value)) return value.map((item) => scrub(item, key))
+  if (!value || typeof value !== 'object') return value
+  return Object.fromEntries(
+    Object.entries(value)
+      .filter(([k]) => !/^(pre_context|post_context|context_line|vars|\$exception_steps)$/.test(k))
+      .map(([k, v]) => [k, scrub(v, k)]),
+  )
+}
+
+const OWN_SCRIPT = /^https:\/\/(www\.)?tackii\.com\/[^?#]*\.m?js$/
+const MAX_ERRORS = 10
+type Exception = { type?: string; value?: string; stacktrace?: { frames?: { filename?: string; lineno?: number; colno?: number }[] } }
+
+/** Cleans one error report, or returns null to drop it: not from our scripts, harmless, repeated or one too many. */
+export function cleanException(props: Props, sent: Set<string>): Props | null {
+  const out = Object.fromEntries(
+    Object.entries(props)
+      .filter(([k]) => k !== '$exception_steps')
+      .map(([k, v]) => [k, k.startsWith('$exception') ? scrub(v, k) : v]),
+  )
+  const list = (out.$exception_list ?? []) as Exception[]
+  const frames = list.flatMap((e) => e.stacktrace?.frames ?? [])
+  // error_name marks a failure we reported ourselves through trackError.
+  if (!props.error_name && !frames.some((f) => OWN_SCRIPT.test(f.filename ?? ''))) return null
+  if (list.some((e) => e.value?.includes('ResizeObserver loop'))) return null
+  const top = frames[frames.length - 1]
+  const id = [list[0]?.type, list[0]?.value, top?.filename, top?.lineno, top?.colno].join('|')
+  if (sent.has(id) || sent.size >= MAX_ERRORS) return null
+  sent.add(id)
+  return out
+}
+
+const sentErrors = new Set<string>()
+
+/** Failures from before PostHog finished loading, such as a model that fails as the page opens. */
+let waiting: [unknown, Props][] = []
+
+/** Reports a failure the app caught, so the browser never sees it. Does nothing without consent. */
+export function trackError(name: string, error: unknown) {
+  if (!wanted) return
+  const props = { error_name: name, tool: window.location.pathname }
+  const ph = client()
+  if (ph?.__loaded) ph.captureException(error, props)
+  else if (waiting.length < MAX_ERRORS) waiting.push([error, props])
 }
 
 let wanted = false
@@ -77,7 +140,8 @@ export function setAnalytics(allowed: boolean) {
       rageclick: false,
       capture_dead_clicks: false,
       capture_heatmaps: false,
-      capture_exceptions: false,
+      // Set here, so it does not wait for the project setting that advanced_disable_flags never fetches.
+      capture_exceptions: { capture_unhandled_errors: true, capture_unhandled_rejections: true, capture_console_errors: false },
       capture_performance: false,
       disable_session_recording: true,
       disable_surveys: true,
@@ -85,15 +149,25 @@ export function setAnalytics(allowed: boolean) {
       capture_pageview: true,
       capture_pageleave: true,
       disable_capture_url_hashes: true,
-      before_send: (event: { properties?: Props; $set?: Props; $set_once?: Props } | null) =>
-        event && {
+      before_send: (event: { event?: string; properties?: Props; $set?: Props; $set_once?: Props } | null) => {
+        if (!event) return null
+        let properties = event.properties && cleanProps(event.properties)
+        if (event.event === '$exception') {
+          const cleaned = cleanException(properties ?? {}, sentErrors)
+          if (!cleaned) return null
+          properties = cleaned
+        }
+        return {
           ...event,
-          ...(event.properties && { properties: cleanProps(event.properties) }),
+          ...(properties && { properties }),
           ...(event.$set && { $set: cleanProps(event.$set) }),
           ...(event.$set_once && { $set_once: cleanProps(event.$set_once) }),
-        },
+        }
+      },
     })
     apply()
+    for (const [error, props] of waiting) client()?.captureException(error, props)
+    waiting = []
     window.addEventListener('tackii:export-complete', (e) => trackExport((e as CustomEvent<string | null>).detail ?? 'file'))
     document.addEventListener('input', (e) => {
       if ((e.target as Element | null)?.matches?.('.ed-card textarea, .ed-card input[type="text"]')) trackFeature('typing')

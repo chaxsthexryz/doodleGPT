@@ -1,5 +1,6 @@
 import { SpeedButton, speedMultiplier, DEFAULT_SPEED, type SpeedId } from './ui/SpeedButton'
 import { StageBar, useStage } from './ui/StageBar'
+import { TextReflowPreview, textReflow, widthDragBox, type TextWidthDrag } from './ui/TextReflow'
 import { MultiSelectActions, useMultiSelect } from './ui/MultiSelect'
 import { BgPhotoLayer } from './ui/BgPhotoLayer'
 import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react'
@@ -34,6 +35,7 @@ import {
 } from 'lucide-react'
 import { SheetZoom } from './ui/SheetZoom'
 import { StudioPageRail } from './ui/StudioPageRail'
+import { SidePanelToggle } from './ui/SidePanelToggle'
 import { ToolButton } from './ui/ToolButton'
 import { ColorPickerBar } from './ui/ColorPickerBar'
 import { CroppedOverlayImage } from './ui/CroppedOverlayImage'
@@ -319,6 +321,13 @@ function lineExtents(layout: LayoutResult): Array<[number, number]> {
   })
   return out
 }
+
+/** Two text boxes with the same key hold exactly the same written words. */
+const floatWordsKey = (d: CanvasTextData) => JSON.stringify([d.text, d.hand ?? 'sam', d.temperature ?? 0.2, d.seed ?? 1001])
+
+/** Narrowest a box can get: its longest word. */
+const longestWordPx = (items: WordItem[], fontSize: number) =>
+  Math.max(0, ...lineExtents(layoutHandwritingBlock(items, 1, fontSize)).filter(Boolean).map(([, hi]) => hi))
 
 /** Few and short lines are sized to the paper; anything longer keeps the base size and wraps. */
 const isShortText = (text: string) => {
@@ -680,9 +689,9 @@ function useHandPreviews(phrase: string, busy: boolean): Record<string, WriterPr
 const stripSelection = ({ selectedId: _, ...p }: CursiveCanvasSnapshot): PageContent => p
 
 export function CursiveStudio() {
-  // A link (?text= or #preset-) decides the first page; otherwise the sample, until a saved draft is found.
+  // A link (#text= or #preset-) decides the first page; otherwise the sample, until a saved draft is found.
   const [first] = useState(() => {
-    const linked = new URLSearchParams(location.search).get('text')?.slice(0, 2000)
+    const linked = new URLSearchParams(location.hash.slice(1)).get('text')?.slice(0, 2000)
     const preset = presetFromHash()
     const page = { ...firstPage(), ...preset }
     return { page: linked?.trim() ? { ...page, text: linked } : page, isLink: Boolean(linked?.trim() || preset) }
@@ -691,6 +700,7 @@ export function CursiveStudio() {
   const [writer, setWriter] = useState(first.page.writer)
   const [inkColor, setInkColor] = useState(first.page.inkColor)
   const [penType, setPenType] = useState<PenType>(first.page.penType)
+  const [panelHidden, setPanelHidden] = useState(false)
   const [fontSize, setFontSize] = useState<number | null>(null)
   const [mainWrapWidthPx, setMainWrapWidthPx] = useState<number | null>(first.page.wrapWidthPx ?? null)
   const [temperature, setTemperature] = useState(first.page.temperature)
@@ -718,7 +728,7 @@ export function CursiveStudio() {
   const [images, setImages] = useState<CanvasImageItem[]>([])
   const [bgPhoto, setBgPhoto] = useState<BgPhoto | null>(null)
   const [snapGuides, setSnapGuides] = useState<SnapGuides>({ x: null, y: null })
-  const [textWidthDrag, setTextWidthDrag] = useState<{ id: string; cxPct: number; wPct: number } | null>(null)
+  const [textWidthDrag, setTextWidthDrag] = useState<TextWidthDrag | null>(null)
   const [rotatingDeg, setRotatingDeg] = useState<number | null>(null)
   const [diceSpin, setDiceSpin] = useState(0)
   const [historyVersion, setHistoryVersion] = useState(0)
@@ -900,6 +910,19 @@ export function CursiveStudio() {
     setHistoryVersion((v) => v + 1)
   }
 
+  const floatWordsRef = useRef<Record<string, { key: string; items: WordItem[] }>>({})
+  /** A text box re-wrapped to a width (never narrower than its longest word), or null until its words are written here. */
+  const reflowFloatingText = (item: CanvasImageItem, wrapPx: number) => {
+    const data = item.textData
+    const written = floatWordsRef.current[item.id]
+    if (!data || (data.renderMode ?? 'cursive') === 'font' || written?.key !== floatWordsKey(data)) return null
+    const size = data.fontSize ?? TEXT_BOX_SIZE
+    const wrap = Math.max(120, wrapPx, longestWordPx(written.items, size))
+    const { strokes } = layoutHandwritingBlock(written.items, wrap, size, data.text.replace(/\r\n/g, '\n').split('\n').map(leadingIndentSpaces))
+    const reflow = textReflow(strokes, nibAt(data.strokeWidth ?? 1.7, size), 6)
+    return reflow && { reflow, wrapPx: wrap }
+  }
+
   const synthesizeCursiveOverlay = useCallback(
     (layerId: string, data: CanvasTextData) => {
       const clean = data.text.replace(/\r\n/g, '\n')
@@ -911,9 +934,58 @@ export function CursiveStudio() {
       if (!clean.trim()) return
 
       activeFloatIdsRef.current.add(layerId)
-      const collected: WordItem[] = []
+      const key = floatWordsKey(data)
+      const written = floatWordsRef.current[layerId]
+      const collected: WordItem[] = written?.key === key ? written.items : []
       const layerPen = (data.penType as PenType | undefined) ?? 'fountain'
       const layerFontSize = data.fontSize ?? TEXT_BOX_SIZE
+
+      const layOut = () => {
+        if (floatGenRef.current[layerId] !== gen) return
+        floatWordsRef.current[layerId] = { key, items: collected }
+        const indents = clean.split('\n').map(leadingIndentSpaces)
+        const wrapW = Math.max(120, Math.min(1100, data.wrapWidthPx ?? 520))
+        const raw = layoutHandwritingBlock(collected, wrapW, layerFontSize, indents)
+        if (!raw.strokes.length) {
+          activeFloatIdsRef.current.delete(layerId)
+          return
+        }
+        const widest = Math.max(0, ...lineExtents(raw).map(([, hi]) => hi))
+        const svgW = Math.max(200, Math.ceil(Math.max(wrapW, widest + 32)))
+        const { svg, width, height } = buildCursiveSvg(
+          raw.strokes,
+          svgW,
+          Math.max(120, Math.ceil(raw.height + 48)),
+          data.color,
+          layerPen,
+          nibAt(data.strokeWidth ?? 1.7, layerFontSize),
+          { crop: true, tightCrop: true }
+        )
+        void svgToPngDataUrl(svg, width, height, 1200).then((pngUrl) => {
+          if (floatGenRef.current[layerId] !== gen || !pngUrl) return
+          activeFloatIdsRef.current.delete(layerId)
+          setImages((prev) =>
+            prev.map((im) => {
+              if (im.id !== layerId || im.kind !== 'text' || !im.textData) return im
+              if ((im.textData.renderMode ?? 'cursive') === 'font') return im
+              const nextWPct = Math.max(5, Math.min(90, im.widthPct * (width / Math.max(1, im.naturalWidth))))
+              return {
+                ...im,
+                src: pngUrl,
+                naturalWidth: width,
+                naturalHeight: height,
+                widthPct: nextWPct,
+                textData: { ...im.textData, pending: false },
+              }
+            })
+          )
+        })
+      }
+      // Same words in the same hand (only the width, size or color changed): no need to write them again.
+      if (collected.length) {
+        layOut()
+        return
+      }
 
       penEngine.enqueueWrite({
         blockId,
@@ -924,46 +996,7 @@ export function CursiveStudio() {
         onItem: (item) => {
           collected.push(item)
         },
-        onDone: () => {
-          if (floatGenRef.current[layerId] !== gen) return
-          const indents = clean.split('\n').map(leadingIndentSpaces)
-          const wrapW = Math.max(120, Math.min(1100, data.wrapWidthPx ?? 520))
-          const raw = layoutHandwritingBlock(collected, wrapW, layerFontSize, indents)
-          if (!raw.strokes.length) {
-            activeFloatIdsRef.current.delete(layerId)
-            return
-          }
-          const widest = Math.max(0, ...lineExtents(raw).map(([, hi]) => hi))
-          const svgW = Math.max(200, Math.ceil(Math.max(wrapW, widest + 32)))
-          const { svg, width, height } = buildCursiveSvg(
-            raw.strokes,
-            svgW,
-            Math.max(120, Math.ceil(raw.height + 48)),
-            data.color,
-            layerPen,
-            nibAt(data.strokeWidth ?? 1.7, layerFontSize),
-            { crop: true, tightCrop: true }
-          )
-          void svgToPngDataUrl(svg, width, height, 1200).then((pngUrl) => {
-            if (floatGenRef.current[layerId] !== gen || !pngUrl) return
-            activeFloatIdsRef.current.delete(layerId)
-            setImages((prev) =>
-              prev.map((im) => {
-                if (im.id !== layerId || im.kind !== 'text' || !im.textData) return im
-                if ((im.textData.renderMode ?? 'cursive') === 'font') return im
-                const nextWPct = Math.max(5, Math.min(90, im.widthPct * (width / Math.max(1, im.naturalWidth))))
-                return {
-                  ...im,
-                  src: pngUrl,
-                  naturalWidth: width,
-                  naturalHeight: height,
-                  widthPct: nextWPct,
-                  textData: { ...im.textData, pending: false },
-                }
-              })
-            )
-          })
-        },
+        onDone: layOut,
         onError: () => {
           activeFloatIdsRef.current.delete(layerId)
         },
@@ -1244,6 +1277,11 @@ export function CursiveStudio() {
   // Editing (a text box, or 'ink' for the main text) happens in the side panel: move the cursor there and flash it once.
   useEffect(() => {
     if (!editingTextId) return
+    // A field in the folded panel can't take focus, so open it first.
+    if (panelHidden) {
+      setPanelHidden(false)
+      return
+    }
     setEditingTextId(null)
     sampleSeenRef.current = true
     requestAnimationFrame(() => {
@@ -1255,7 +1293,7 @@ export function CursiveStudio() {
       void ta.offsetWidth
       ta.classList.add('is-flash')
     })
-  }, [editingTextId])
+  }, [editingTextId, panelHidden])
 
   useEffect(() => {
     if (editingTextId && selectedId !== editingTextId) {
@@ -2160,9 +2198,10 @@ export function CursiveStudio() {
             </div>
           </header>
 
-          <div className="ed-body">
+          <div className="ed-body" data-panel={panelHidden ? 'hidden' : undefined}>
             <section className="ed-text" aria-label="Cursive text and style picker">
               <div className="ed-toolbar">
+                <SidePanelToggle hidden={panelHidden} onChange={setPanelHidden} />
                 <ToolButton label="Undo (Ctrl+Z)" icon={<Undo2 size={15} />} disabled={!canUndo} onClick={handleUndo} />
                 <ToolButton label="Redo (Ctrl+Y)" icon={<Redo2 size={15} />} disabled={!canRedo} onClick={handleRedo} />
                 <span className="tool-bar-sep" aria-hidden="true" />
@@ -2781,7 +2820,7 @@ export function CursiveStudio() {
                           key={im.id}
                           item={im}
                           isCropping={selectedId === im.id && croppingId === im.id}
-                          isEditingText={editingTextId === im.id}
+                          isEditingText={editingTextId === im.id || (textWidthDrag?.id === im.id && Boolean(textWidthDrag.ink))}
                           onClick={(e) => {
                             e.stopPropagation()
                             setSelectedId(im.id)
@@ -2792,6 +2831,19 @@ export function CursiveStudio() {
                             if (im.kind === 'text') setEditingTextId(im.id)
                             else setCroppingId(im.id)
                           }}
+                        />
+                      ))}
+
+                    {images
+                      .filter((im) => textWidthDrag?.id === im.id)
+                      .map((im) => (
+                        <TextReflowPreview
+                          key={im.id}
+                          drag={textWidthDrag!}
+                          cyPct={im.yPct}
+                          rotation={im.rotation}
+                          color={im.textData?.color ?? inkColor}
+                          opacity={im.opacity}
                         />
                       ))}
 
@@ -2897,7 +2949,7 @@ export function CursiveStudio() {
                           key={im.id}
                           item={im}
                           isCropping={selectedId === im.id && croppingId === im.id}
-                          isEditingText={editingTextId === im.id}
+                          isEditingText={editingTextId === im.id || (textWidthDrag?.id === im.id && Boolean(textWidthDrag.ink))}
                           onClick={(e) => {
                             e.stopPropagation()
                             setSelectedId(im.id)
@@ -2983,8 +3035,12 @@ export function CursiveStudio() {
                           const peers = collectPeerBoxes('ink')
                           const anchorLeft = curCxPct - curWPct / 2
                           const anchorRight = curCxPct + curWPct / 2
-                          const prevWrapPx = mainWrapWidthPx ?? INNER_W
-                          let latestWrapPx = prevWrapPx
+                          // Writing made smaller with a corner is really smaller letters: count it as Size, so a line can
+                          // use the whole page again when the box is widened.
+                          const shownSize = geometry.fontSize * startT.scale
+                          const widthSize = Math.max(MIN_SIZE, Math.round(startT.scale < 1 ? shownSize : geometry.fontSize))
+                          const widthScale = shownSize / widthSize
+                          const minWrapPx = mode === 'width-e' || mode === 'width-w' ? longestWordPx(ink.items, widthSize) : 0
 
                           const cornerAnchorX =
                             mode === 'nw' || mode === 'sw' ? curCxPct + curWPct / 2 : curCxPct - curWPct / 2
@@ -3041,31 +3097,36 @@ export function CursiveStudio() {
                               }))
                             } else if (mode === 'width-e' || mode === 'width-w') {
                               const dxPct = ((m.clientX - startClientX) / Math.max(1, rect.width)) * 100
-                              if (mode === 'width-e') {
-                                const rawEdge = Math.max(anchorLeft + 14, Math.min(97, anchorRight + dxPct))
-                                const sEdge = computeEdgeSnap({ edgeX: rawEdge, peers, disabled: m.altKey })
-                                const nextEdge = Math.max(anchorLeft + 14, Math.min(97, sEdge.edgeX))
-                                const nw = nextEdge - anchorLeft
-                                setSnapGuides({ x: sEdge.guideX, y: null })
-                                setTextWidthDrag({ id: 'ink', cxPct: anchorLeft + nw / 2, wPct: nw })
-                                const directPx = (nw / (100 * Math.max(0.35, startT.scale))) * SVG_W
-                                latestWrapPx =
-                                  nw > curWPct
-                                    ? Math.max(directPx, Math.min(SVG_W - 24, prevWrapPx * (nw / Math.max(6, curWPct))))
-                                    : directPx
-                              } else {
-                                const rawEdge = Math.max(3, Math.min(anchorRight - 14, anchorLeft + dxPct))
-                                const sEdge = computeEdgeSnap({ edgeX: rawEdge, peers, disabled: m.altKey })
-                                const nextEdge = Math.max(3, Math.min(anchorRight - 14, sEdge.edgeX))
-                                const nw = anchorRight - nextEdge
-                                setSnapGuides({ x: sEdge.guideX, y: null })
-                                setTextWidthDrag({ id: 'ink', cxPct: anchorRight - nw / 2, wPct: nw })
-                                const directPx = (nw / (100 * Math.max(0.35, startT.scale))) * SVG_W
-                                latestWrapPx =
-                                  nw > curWPct
-                                    ? Math.max(directPx, Math.min(SVG_W - 24, prevWrapPx * (nw / Math.max(6, curWPct))))
-                                    : directPx
-                              }
+                              const side = mode === 'width-e' ? 'e' : 'w'
+                              const fixedEdge = side === 'e' ? anchorLeft : anchorRight
+                              const clampEdge = (x: number) =>
+                                side === 'e' ? Math.max(anchorLeft + 6, Math.min(97, x)) : Math.max(3, Math.min(anchorRight - 6, x))
+                              const sEdge = computeEdgeSnap({
+                                edgeX: clampEdge((side === 'e' ? anchorRight : anchorLeft) + dxPct),
+                                peers,
+                                disabled: m.altKey,
+                              })
+                              const nw = Math.abs(clampEdge(sEdge.edgeX) - fixedEdge)
+                              setSnapGuides({ x: sEdge.guideX, y: null })
+                              // The words re-wrap under the mouse; the other side and the middle height stay put.
+                              const wrapWidthPx = Math.ceil(
+                                Math.max(120, minWrapPx, Math.min(SVG_W - 24, ((nw / 100) * SVG_W) / widthScale))
+                              )
+                              const g = pageGeometry({ items: ink.items, text: ink.text, fontSize: widthSize, wrapWidthPx, align, bgMode, bgPhoto })
+                              const b = computeStrokeBounds(g.alignedStrokes, 16)
+                              if (!b) return
+                              const inkW = (b.w / SVG_W) * 100 * widthScale
+                              const boxW = Math.max(nw, inkW)
+                              const sign = side === 'e' ? 1 : -1
+                              setTextWidthDrag({ id: 'ink', cxPct: fixedEdge + (sign * boxW) / 2, wPct: boxW })
+                              setFontSize(widthSize)
+                              setMainWrapWidthPx(wrapWidthPx)
+                              setInkTransform((prev) => ({
+                                ...prev,
+                                scale: widthScale,
+                                dxPct: fixedEdge + (sign * inkW) / 2 - ((b.x + b.w / 2) / SVG_W) * 100,
+                                dyPct: curCyPct - ((b.y + b.h / 2) / g.svgHeight) * 100,
+                              }))
                             } else {
                               const rawDeg = (Math.atan2(m.clientY - centerPxY, m.clientX - centerPxX) * 180) / Math.PI - 90
                               const angle = snapAngle(rawDeg)
@@ -3081,11 +3142,6 @@ export function CursiveStudio() {
                             setTextWidthDrag(null)
                             if (moved) {
                               pushHistory(startSnap)
-                              if (mode === 'width-e' || mode === 'width-w') {
-                                const nextWrap = Math.round(Math.max(120, Math.min(SVG_W - 24, latestWrapPx)))
-                                if (fontSize === null) setFontSize(Math.round(geometry.fontSize))
-                                setMainWrapWidthPx(nextWrap)
-                              }
                             }
                           }
                           window.addEventListener('pointermove', onMove)
@@ -3269,7 +3325,7 @@ export function CursiveStudio() {
                             : getCroppedAspect(imgItem.naturalWidth, imgItem.naturalHeight, imgItem.crop)
                         const boxWPct = textWidthDrag?.id === imgItem.id ? textWidthDrag.wPct : imgItem.widthPct
                         const boxCxPct = textWidthDrag?.id === imgItem.id ? textWidthDrag.cxPct : imgItem.xPct
-                        const boxHPct = (imgItem.widthPct * stageAspect) / Math.max(0.05, croppedAR)
+                        const boxHPct = (textWidthDrag?.id === imgItem.id && textWidthDrag.hPct) || (imgItem.widthPct * stageAspect) / Math.max(0.05, croppedAR)
 
                         const collectPeers = (): SnapBox[] => {
                           const peers: SnapBox[] = []
@@ -3316,7 +3372,12 @@ export function CursiveStudio() {
                           const peers = collectPeers()
                           const anchorLeft = startItem.xPct - startItem.widthPct / 2
                           const anchorRight = startItem.xPct + startItem.widthPct / 2
-                          let latestNewWPct = startItem.widthPct
+                          // How big a unit of this box's own layout is on the sheet right now.
+                          const wrapNow =
+                            mode === 'width-e' || mode === 'width-w' ? reflowFloatingText(imgItem, imgItem.textData?.wrapWidthPx ?? 520) : null
+                          const pctPerPx = wrapNow ? startItem.widthPct / wrapNow.reflow.w : 1
+                          let latestWrapPx = 0
+                          let latestCxPct = startItem.xPct
 
                           const cornerAnchorX =
                             mode === 'nw' || mode === 'sw'
@@ -3372,23 +3433,22 @@ export function CursiveStudio() {
                               )
                             } else if (mode === 'width-e' || mode === 'width-w') {
                               const dxPct = ((m.clientX - startClientX) / Math.max(1, rect.width)) * 100
-                              if (mode === 'width-e') {
-                                const rawEdge = Math.max(anchorLeft + 10, Math.min(97, anchorRight + dxPct))
-                                const sEdge = computeEdgeSnap({ edgeX: rawEdge, peers, disabled: m.altKey })
-                                const nextEdge = Math.max(anchorLeft + 10, Math.min(97, sEdge.edgeX))
-                                const nw = nextEdge - anchorLeft
-                                setSnapGuides({ x: sEdge.guideX, y: null })
-                                setTextWidthDrag({ id: imgItem.id, cxPct: anchorLeft + nw / 2, wPct: nw })
-                                latestNewWPct = nw
-                              } else {
-                                const rawEdge = Math.max(3, Math.min(anchorRight - 10, anchorLeft + dxPct))
-                                const sEdge = computeEdgeSnap({ edgeX: rawEdge, peers, disabled: m.altKey })
-                                const nextEdge = Math.max(3, Math.min(anchorRight - 10, sEdge.edgeX))
-                                const nw = anchorRight - nextEdge
-                                setSnapGuides({ x: sEdge.guideX, y: null })
-                                setTextWidthDrag({ id: imgItem.id, cxPct: anchorRight - nw / 2, wPct: nw })
-                                latestNewWPct = nw
-                              }
+                              const side = mode === 'width-e' ? 'e' : 'w'
+                              const fixedEdge = side === 'e' ? anchorLeft : anchorRight
+                              const clampEdge = (x: number) =>
+                                side === 'e' ? Math.max(anchorLeft + 4, Math.min(97, x)) : Math.max(3, Math.min(anchorRight - 4, x))
+                              const sEdge = computeEdgeSnap({
+                                edgeX: clampEdge((side === 'e' ? anchorRight : anchorLeft) + dxPct),
+                                peers,
+                                disabled: m.altKey,
+                              })
+                              const nw = Math.abs(clampEdge(sEdge.edgeX) - fixedEdge)
+                              setSnapGuides({ x: sEdge.guideX, y: null })
+                              const fit = wrapNow ? reflowFloatingText(imgItem, Math.min(1100, nw / pctPerPx)) : null
+                              latestWrapPx = fit?.wrapPx ?? Math.max(140, (nw / Math.max(4, startItem.widthPct)) * (imgItem.textData?.wrapWidthPx ?? 520))
+                              const drag = widthDragBox(imgItem.id, side, fixedEdge, nw, fit?.reflow ?? null, pctPerPx, pctPerPx * stageAspect)
+                              latestCxPct = drag.ink?.cxPct ?? drag.cxPct
+                              setTextWidthDrag(drag)
                             } else if (mode === 'rotate') {
                               const rawDeg = (Math.atan2(m.clientY - centerPxY, m.clientX - centerPxX) * 180) / Math.PI - 90
                               const angle = snapAngle(rawDeg)
@@ -3419,11 +3479,14 @@ export function CursiveStudio() {
                             if (moved) {
                               pushHistory(startSnap)
                               if ((mode === 'width-e' || mode === 'width-w') && imgItem.kind === 'text' && imgItem.textData) {
-                                const prevWrap = Math.max(120, imgItem.textData.wrapWidthPx ?? 520)
-                                const nextWrap = Math.round(
-                                  Math.max(140, Math.min(1080, (latestNewWPct / Math.max(4, startItem.widthPct)) * prevWrap))
+                                canvasStateRef.current.images = canvasStateRef.current.images.map((x) =>
+                                  x.id === imgItem.id ? { ...x, xPct: latestCxPct } : x
                                 )
-                                updateTextLayer(imgItem.id, { wrapWidthPx: nextWrap, renderMode: 'cursive', font: 'hand' }, false)
+                                updateTextLayer(
+                                  imgItem.id,
+                                  { wrapWidthPx: Math.min(1100, Math.ceil(latestWrapPx)), renderMode: 'cursive', font: 'hand' },
+                                  false
+                                )
                               }
                             }
                           }

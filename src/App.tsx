@@ -30,6 +30,7 @@ import { SiteHeader } from './components/site/SiteHeader'
 import { ChipTrack } from './components/ui/Chip'
 import { Popover } from './components/ui/Popover'
 import { ToastStack, toast } from './components/ui/Toast'
+import { SidePanelToggle } from './components/ui/SidePanelToggle'
 import { ToolButton } from './components/ui/ToolButton'
 import { DRAWING_IDEAS, FEATURED_WRITERS, INK_PRESETS, PAPER_TEMPLATES, SAMPLE_LETTER, createDoodleBlock, nextBlockId, previewInk } from './data/templates'
 import { DOODLE_SHOWCASE_PATHS } from './data/demoShowcase'
@@ -71,6 +72,7 @@ import {
   decodeLetterFromHash,
   encodeLetterToHash,
   hydrateSharedBlocks,
+  isSafeNumber,
   serializeLetterPayload,
   type SharedLetterPayload,
 } from './utils/shareLink'
@@ -92,6 +94,8 @@ type PanelId = 'size' | 'neat' | 'hand' | 'ink' | 'pen' | 'paper' | 'doodle' | '
 const TEXT_SYNC_MS = 800
 const HISTORY_LIMIT = 40
 const DOODLE = 200
+/** More than any real letter has. */
+const MAX_SHARED_PAGES = 200
 const newSeed = () => Math.floor(Math.random() * 10000)
 const isPhone = () => window.matchMedia('(max-width: 767px)').matches
 const DEFAULT_SEO_TITLE = 'Text to Handwriting Converter | Free Online | tackii'
@@ -259,6 +263,7 @@ function App({ preset = 'default' }: { preset?: 'default' | 'cursive' } = {}) {
   const [currentPage, setCurrentPage] = useState(0)
   const [scrollRequest, setScrollRequest] = useState<{ page: number; nonce: number }>()
   // Phones show one pane at a time: open on the writing, not on a text box.
+  const [panelHidden, setPanelHidden] = useState(false)
   const [tab, setTab] = useState<'text' | 'preview'>(() =>
     isPhone() && new URLSearchParams(window.location.search).get('mode') !== 'doodle' ? 'preview' : 'text'
   )
@@ -562,6 +567,8 @@ function App({ preset = 'default' }: { preset?: 'default' | 'cursive' } = {}) {
           const shared = await decodeLetterFromHash(hash)
           if (!cancelled && shared && typeof shared.t === 'string' && Object.hasOwn(PAPER_TEMPLATES, shared.t)) {
             const hydrated = hydrateSharedBlocks(shared)
+            // A made-up link could ask for so many pages that the tab freezes.
+            if (paginate(hydrated, PAPER_TEMPLATES[shared.t]).pageCount > MAX_SHARED_PAGES) throw new Error('Too many pages')
             const hw = hydrated.filter((b): b is HandwritingBlock => b.kind === 'handwriting' && !b.floating)
             if (!shared.pg) hw.sort((a, b) => a.y - b.y || a.x - b.x)
             const first = hw[0] ?? hydrated.find((b): b is HandwritingBlock => b.kind === 'handwriting')
@@ -571,13 +578,13 @@ function App({ preset = 'default' }: { preset?: 'default' | 'cursive' } = {}) {
               setActivePenType(first.penType ?? (first.nibStyle === 'monoline' ? 'gel' : 'fountain'))
               setStrokeWidth(first.strokeWidth)
             }
-            const sharedText = textFromBlocks(hw)
+            const sharedText = textFromBlocks(hw).slice(0, MAX_LETTER_CHARS)
             const { blocks: synced } = syncBlocksFromText(
               sharedText,
               shared.pg ? hydrated : [...hw, ...hydrated.filter((b) => !isFlowing(b))],
               letterStyleRef.current
             )
-            const num = (v: unknown) => (typeof v === 'number' && Number.isFinite(v) ? v : 0)
+            const num = (v: unknown) => (isSafeNumber(v) ? v : 0)
             setLetterOffset({ x: num(shared.ox), y: num(shared.oy) })
             setMinPages(Math.max(1, Math.min(50, Math.floor(num(shared.mp)))))
             setTemplateId(shared.t)
@@ -749,6 +756,7 @@ function App({ preset = 'default' }: { preset?: 'default' | 'cursive' } = {}) {
     const n = blocksRef.current.filter((b) => b.kind === 'handwriting' && !b.floating).findIndex((b) => b.id === id)
     const range = n >= 0 ? paragraphRange(textRef.current, n) : null
     if (!range) return
+    setPanelHidden(false)
     setTab('text')
     requestAnimationFrame(() => {
       const ta = textAreaRef.current
@@ -992,6 +1000,7 @@ function App({ preset = 'default' }: { preset?: 'default' | 'cursive' } = {}) {
 
   const handleDropDoodle = (x: number, y: number) => {
     addDoodle(DRAWING_IDEAS[Math.floor(Math.random() * DRAWING_IDEAS.length)], { x, y })
+    setPanelHidden(false)
     if (isPhone()) setTab('text')
   }
 
@@ -1106,6 +1115,7 @@ function App({ preset = 'default' }: { preset?: 'default' | 'cursive' } = {}) {
 
   const handleDropTextNote = (x: number, y: number) => {
     addTextNote("P.S. Don't forget!", { x, y })
+    setPanelHidden(false)
     if (isPhone()) setTab('text')
   }
 
@@ -1593,6 +1603,7 @@ function App({ preset = 'default' }: { preset?: 'default' | 'cursive' } = {}) {
     setMinPages(1)
     setLetterOffset({ x: 0, y: 0 })
     setLeftMode('write')
+    setPanelHidden(false)
     loadLetter('', [])
     textAreaRef.current?.focus()
   }
@@ -1657,9 +1668,9 @@ function App({ preset = 'default' }: { preset?: 'default' | 'cursive' } = {}) {
   const scope = (opts?: DownloadOptions) => (opts?.pages === 'current' ? [page] : allPages)
 
   useEffect(() => {
-    const seoTitle = isCursive ? CURSIVE_SEO_TITLE : DEFAULT_SEO_TITLE
-    document.title = customTitle === null || !docTitle ? seoTitle : `${docTitle} | tackii`
-  }, [customTitle, docTitle, isCursive])
+    // Never the letter's own title: Google Analytics sends the tab title with its events.
+    document.title = isCursive ? CURSIVE_SEO_TITLE : DEFAULT_SEO_TITLE
+  }, [isCursive])
 
   const handleExportPng = (opts?: DownloadOptions) => {
     const list = scope(opts)
@@ -1941,9 +1952,10 @@ function App({ preset = 'default' }: { preset?: 'default' | 'cursive' } = {}) {
             onChange={setTab}
           />
 
-          <div className="ed-body" data-tab={tab}>
+          <div className="ed-body" data-tab={tab} data-panel={panelHidden ? 'hidden' : undefined}>
             <section className="ed-text" aria-label="Letter text">
               <div className="ed-toolbar">
+                <SidePanelToggle hidden={panelHidden} onChange={setPanelHidden} />
                 <ToolButton
                   label="Undo (Ctrl+Z)"
                   icon={<Undo2 size={17} strokeWidth={1.8} />}
@@ -2019,7 +2031,8 @@ function App({ preset = 'default' }: { preset?: 'default' | 'cursive' } = {}) {
                     aria-pressed={leftMode === 'doodle'}
                     title="Open Doodle Pad, or drag onto a page"
                     onClick={() => {
-                      if (leftMode === 'doodle' && !selectedDoodle) {
+                      setPanelHidden(false)
+                      if (leftMode === 'doodle' && !selectedDoodle && !panelHidden) {
                         setLeftMode('write')
                       } else {
                         if (selectedFloatingNote || selectedImage) setSelectedBlockId(null)
@@ -2545,6 +2558,7 @@ function App({ preset = 'default' }: { preset?: 'default' | 'cursive' } = {}) {
                   const target = blocksRef.current.find((b) => b.id === id)
                   setSelectedBlockId(id)
                   setLeftMode(target?.kind === 'drawing' ? 'doodle' : 'write')
+                  setPanelHidden(false)
                   setTab('text')
                   if (target?.kind === 'handwriting') {
                     requestAnimationFrame(() => textAreaRef.current?.focus())
@@ -2607,6 +2621,7 @@ function App({ preset = 'default' }: { preset?: 'default' | 'cursive' } = {}) {
                   className="ed-doodle-btn"
                   onClick={() => {
                     addTextNote('New text note')
+                    setPanelHidden(false)
                     setTab('text')
                   }}
                 >

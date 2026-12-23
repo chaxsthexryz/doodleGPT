@@ -1405,6 +1405,14 @@
   z-index: 4;
 }
 
+/* The re-wrapped words while a side handle is dragged */
+.text-reflow {
+  position: absolute;
+  z-index: 5;
+  overflow: visible;
+  pointer-events: none;
+}
+
 .wet-img-layer {
   object-fit: contain;
   cursor: move;

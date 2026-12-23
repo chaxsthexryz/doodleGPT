@@ -72,6 +72,18 @@ const run = async () => {
   const bad = hydrateSharedBlocks({ v: 1, t: 'clean-white', wx: false, st: false, b: [{ k: 'd', x: 1, y: 1, w: 50, h: 50, p: 'a', pp: [1, 2, 'x'] }] } as never)[0]
   assert(bad.kind === 'drawing' && bad.points === null && bad.status === 'idle', 'bad strokes fall back to drawing it again')
 
+  // Made-up links: numbers that would freeze the tab, and colors that would call another server.
+  const h = { k: 'h', x: 1, y: 1, w: 50, tx: 'a' }
+  const hydrate = (b: unknown[]) => hydrateSharedBlocks({ v: 1, t: 'clean-white', wx: false, st: false, b } as never)
+  for (const evil of [{ sc: 1e300 }, { sc: 100_000 }, { sc: 1 }, { sc: -5 }, { y: 1e300 }, { y: NaN }, { w: -1e9 }]) {
+    assert(hydrate([{ ...h, ...evil }]).length === 0, `refused ${Object.entries(evil)}`)
+  }
+  assert(hydrate([{ k: 'f', s: [[1, 1e300]] }]).length === 0, 'huge pen stroke refused')
+  assert(hydrate([{ ...h, sc: 20 }, { ...h, sc: 100 }, h]).length === 3, 'real sizes kept')
+  const evilInk = 'url(https://example.com/x.png)'
+  const inked = hydrate([{ ...h, c: evilInk }, { k: 'c', x: 1, y: 1, w: 9, h: 9, id: 'a', c: evilInk }, { k: 'd', x: 1, y: 1, w: 9, h: 9, p: 'a', c: evilInk }, { k: 'f', s: [[1, 1]], c: evilInk }])
+  assert(inked.length === 4 && inked.every((b) => 'inkColor' in b && b.inkColor === '#1B2B65'), 'only plain colors pass')
+
   // Decompression bomb: tiny hash, >5 MB of JSON once inflated.
   const bomb = await encodeLetterToHash({ v: 1, t: 'clean-white', wx: false, st: false, b: [], to: 'a'.repeat(6_000_000) })
   assert(bomb.length < MAX_HASH_BODY, `bomb hash is small (${bomb.length})`)

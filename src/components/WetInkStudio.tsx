@@ -1,5 +1,6 @@
 import { SpeedButton, speedMultiplier, DEFAULT_SPEED, type SpeedId } from './ui/SpeedButton'
 import { StageBar, stageRoom, useStage } from './ui/StageBar'
+import { TextReflowPreview, textReflow, widthDragBox, type TextReflow, type TextWidthDrag } from './ui/TextReflow'
 import { MultiSelectActions, useMultiSelect } from './ui/MultiSelect'
 import { BgPhotoLayer } from './ui/BgPhotoLayer'
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
@@ -68,6 +69,7 @@ import { WetInkSignatureRenderer, type LiveWetInkSession, type WetSignatureBitma
 import { CroppedOverlayImage } from './ui/CroppedOverlayImage'
 import { LayersPopover } from './ui/LayersPopover'
 import { StudioPageRail } from './ui/StudioPageRail'
+import { SidePanelToggle } from './ui/SidePanelToggle'
 import { ToolButton } from './ui/ToolButton'
 import { DEFAULT_PARAMETERS } from '../vendor/wet-ink/presets/default-parameters.js'
 import { PAPER_PRESETS, PAPER_PRESET_KEYS } from '../vendor/wet-ink/presets/paper-presets.js'
@@ -81,7 +83,7 @@ import { describeInkPhysics } from '../vendor/wet-ink/simulation/ink-properties.
 import { InkSimulation } from '../vendor/wet-ink/simulation/ink-simulation.js'
 import { findFootprint, putPenDown } from '../vendor/wet-ink/simulation/pen-contact.js'
 import { PENS } from '../vendor/wet-ink/simulation/pens.js'
-import { layOutHandwriting } from '../vendor/wet-ink/hand/handwriting.js'
+import { HANDWRITING_MARGIN_MM, layOutHandwriting, measureText } from '../vendor/wet-ink/hand/handwriting.js'
 import { LearnedHandwriting } from '../vendor/wet-ink/hand/learned-hands.js'
 import { SAMPLES_PER_SECOND, bearDown, createTremor, performPaths, pressWith } from '../vendor/wet-ink/hand/pen-motion.js'
 import { layOutExample } from '../vendor/wet-ink/hand/examples.js'
@@ -186,6 +188,10 @@ interface WetController {
     wrapWidthMm?: number
     seed: number
   }) => { src: string; width: number; height: number; waitingForLearned: boolean } | null
+  /** The main text re-wrapped to a width (never narrower than its longest word), or null while the pen model is busy. */
+  reflowText: (wrapMm: number, letterSize: number, nibWidth: number) => { reflow: TextReflow; wrapMm: number } | null
+  /** Same for a text box; without a width it is laid out as it is now. */
+  reflowFloatingText: (data: CanvasTextData, wrapMm: number) => { reflow: TextReflow; wrapMm: number } | null
   startFloatingWetInk: (opts: {
     text: string
     hand: string
@@ -258,6 +264,18 @@ const hasInkTransform = (t: InkTransform) =>
   Math.abs(t.dyPct) > 0.01 ||
   Math.abs(t.scale - 1) > 0.005 ||
   Math.abs(t.rotation) > 0.1
+
+/** Smallest letter height the Size slider offers. */
+const MIN_LETTER_MM = 3
+
+/** Every third sample of a pen path (0.3 mm apart is plenty for a preview), always with its last one. */
+function penPoints(path: { xs: Float32Array; ys: Float32Array }): Array<[number, number]> {
+  const out: Array<[number, number]> = []
+  for (let i = 0; i < path.xs.length - 1; i += 3) out.push([path.xs[i], path.ys[i]])
+  const last = path.xs.length - 1
+  out.push([path.xs[last], path.ys[last]])
+  return out
+}
 
 /** How many words at the start of the text stayed the same (spacing and line breaks may differ). */
 function sameLeadingWords(prev: string, next: string): number {
@@ -453,6 +471,7 @@ export function WetInkStudio({
   const [draftReady, setDraftReady] = useState(false)
 
   const [tab, setTab] = useState<'text' | 'preview'>('preview')
+  const [panelHidden, setPanelHidden] = useState(false)
   const [openPop, setOpenPop] = useState<PopId | null>(null)
   const [moreOpen, setMoreOpen] = useState(false)
   const [backend, setBackend] = useState<'webgl' | 'svg'>('webgl')
@@ -486,7 +505,7 @@ export function WetInkStudio({
   const [inkHidden, setInkHidden] = useState(false)
   const [images, setImages] = useState<CanvasImageItem[]>([])
   const [snapGuides, setSnapGuides] = useState<SnapGuides>({ x: null, y: null })
-  const [textWidthDrag, setTextWidthDrag] = useState<{ id: string; cxPct: number; wPct: number } | null>(null)
+  const [textWidthDrag, setTextWidthDrag] = useState<TextWidthDrag | null>(null)
   const [mainWrapWidthMm, setMainWrapWidthMm] = useState<number | null>(null)
   const [rotatingDeg, setRotatingDeg] = useState<number | null>(null)
   const [textBoxPct, setTextBoxPct] = useState<TextBoxPct | null>(null)
@@ -912,6 +931,21 @@ export function WetInkStudio({
       onLearnedReadyRef.current?.()
     })
 
+    // A signature sent over from the Signature Generator opens on one line, as it looked there.
+    let fitOneLine = Boolean(initialHandoff) && !initialTextVal.trim().includes('\n')
+    const fitHandoff = (learnedWords: any) => {
+      if (!fitOneLine) return
+      fitOneLine = false
+      if (settings.text !== initialTextVal) return
+      const room = (page.width - HANDWRITING_MARGIN_MM * 2) / measureText(settings.text, learnedWords).line
+      const size = Math.max(MIN_LETTER_MM, Math.floor(room * 10) / 10)
+      if (size >= settings.letterSize) return
+      settings.nibWidth = Math.max(0.25, Math.round(((settings.nibWidth * size) / settings.letterSize) * 100) / 100)
+      settings.letterSize = size
+      setNibWidth(settings.nibWidth)
+      setLetterSize(size)
+    }
+
     const planPerformance = () => {
       plannedText = activeExample || blank ? '' : String(settings.text || '')
       let paths: any[] = []
@@ -919,9 +953,11 @@ export function WetInkStudio({
         paths = layOutExample(activeExample, seed)
       } else if (!blank && String(settings.text || '').trim()) {
         if (settings.letters === 'own') {
+          fitHandoff(null)
           paths = layOutHandwriting(settings.text, settings, page, seed)
         } else {
           const learnedWords = learnedHandwriting.find(settings.text, settings.letters)
+          if (learnedWords) fitHandoff(learnedWords)
           paths = learnedWords ? layOutHandwriting(settings.text, settings, page, seed, learnedWords) : []
         }
       }
@@ -1477,15 +1513,18 @@ export function WetInkStudio({
 
       let paths: any[] = []
       let waitingForLearned = false
+      let minWrapMm = 0
       if (opts.hand === 'own') {
+        minWrapMm = measureText(clean).word * boxSettings.letterSize * 1.01
         paths = layOutHandwriting(clean, boxSettings, boxPage, opts.seed)
       } else {
         const learnedWords = learnedHandwriting.find(clean, opts.hand)
         if (!learnedWords) {
           waitingForLearned = true
-          if (!floatRenderer.available) return { plan: null, boxSettings, waitingForLearned: true }
+          if (!floatRenderer.available) return { plan: null, paths: null, minWrapMm, boxSettings, waitingForLearned: true }
           paths = layOutHandwriting(clean, boxSettings, boxPage, opts.seed)
         } else {
+          minWrapMm = measureText(clean, learnedWords).word * boxSettings.letterSize * 1.01
           paths = layOutHandwriting(clean, boxSettings, boxPage, opts.seed, learnedWords)
           if (!paths?.length) {
             paths = layOutHandwriting(clean, boxSettings, boxPage, opts.seed)
@@ -1493,12 +1532,12 @@ export function WetInkStudio({
         }
       }
       if (!floatRenderer.available || !paths?.length) {
-        return waitingForLearned ? { plan: null, boxSettings, waitingForLearned: true } : null
+        return waitingForLearned ? { plan: null, paths: null, minWrapMm, boxSettings, waitingForLearned: true } : null
       }
       const plan = performPaths(paths, boxSettings, boxPage, opts.seed, {
         calligraphic: boxSettings.calligraphy,
       })
-      return { plan, boxSettings, waitingForLearned }
+      return { plan, paths, minWrapMm, boxSettings, waitingForLearned }
     }
 
     controllerRef.current = {
@@ -1678,6 +1717,38 @@ export function WetInkStudio({
         } else {
           restart(false, false)
         }
+      },
+      reflowText(wrapMm, letterSize, nibWidth) {
+        const own = settings.letters === 'own'
+        const learnedWords = own ? null : learnedHandwriting.find(settings.text, settings.letters)
+        if (!String(settings.text || '').trim() || (!own && !learnedWords)) return null
+        const wrap = Math.max(wrapMm, Math.min(page.width - 4, measureText(settings.text, learnedWords).word * letterSize * 1.01))
+        const paths = layOutHandwriting(settings.text, { ...settings, wrapWidthMm: wrap, letterSize }, page, seed, learnedWords)
+        const reflow = textReflow(paths.map(penPoints), nibWidth * 0.7 + 0.2, nibWidth / 2 + 1, true)
+        return reflow && { reflow, wrapMm: wrap }
+      },
+      reflowFloatingText(data, wrapMm) {
+        const at = (wrapWidthMm: number) =>
+          buildFloatingWetPlan({
+            text: data.text,
+            hand: data.hand ?? String(settings.letters),
+            nibId: data.nibId ?? 'fountain-stub',
+            specialInkId: data.specialInkId ?? null,
+            inkColor: data.color,
+            letterSize: data.letterSize,
+            nibWidth: data.nibWidth,
+            flex: data.flex,
+            variation: data.variation,
+            wrapWidthMm,
+            seed: data.seed ?? 42,
+          })
+        let built = at(wrapMm)
+        const wrap = Math.max(wrapMm, built?.minWrapMm ?? 0)
+        if (wrap > wrapMm) built = at(wrap)
+        if (!built?.paths || built.waitingForLearned) return null
+        const nib = Number(built.boxSettings.nibWidth) || 1
+        const reflow = textReflow(built.paths.map(penPoints), nib * 0.7 + 0.2, nib / 2 + 0.6, true)
+        return reflow && { reflow, wrapMm: wrap }
       },
       renderFloatingWetInk(opts) {
         const built = buildFloatingWetPlan(opts)
@@ -2461,8 +2532,9 @@ export function WetInkStudio({
   // Editing a text box happens in the side panel: move the cursor there and flash it once so it's easy to find.
   useEffect(() => {
     if (!editingTextId) return
-    // On phones the field is hidden until its tab is open, and a hidden field can't take focus.
-    if (tab !== 'text') {
+    // The field is hidden until its tab (phones) or the folded panel is open, and a hidden field can't take focus.
+    if (tab !== 'text' || panelHidden) {
+      setPanelHidden(false)
       setTab('text')
       return
     }
@@ -2476,7 +2548,7 @@ export function WetInkStudio({
       void ta.offsetWidth
       ta.classList.add('is-flash')
     })
-  }, [editingTextId, tab])
+  }, [editingTextId, tab, panelHidden])
 
   useEffect(() => {
     if (editingTextId && selectedId !== editingTextId) {
@@ -2881,7 +2953,8 @@ export function WetInkStudio({
     id: string,
     patch: Partial<CanvasTextData>,
     recordHistory = false,
-    debounceSynthesis = false
+    debounceSynthesis = false,
+    settle = false
   ) => {
     if (recordHistory) pushHistory()
     if (floatTextTimerRef.current !== null) {
@@ -2893,7 +2966,7 @@ export function WetInkStudio({
       ? { ...existing.textData, ...patch }
       : null
     const nextModeSync = nextDataSync?.renderMode ?? 'wet-ink'
-    const willAnimateLive = !dryNowOnRef.current && nextModeSync !== 'font' && Boolean(nextDataSync?.text.trim())
+    const willAnimateLive = !settle && !dryNowOnRef.current && nextModeSync !== 'font' && Boolean(nextDataSync?.text.trim())
     if (nextDataSync) {
       lastUsedTextStyleRef.current = {
         hand: nextDataSync.hand ?? lastUsedTextStyleRef.current.hand,
@@ -4003,9 +4076,10 @@ export function WetInkStudio({
             onChange={setTab}
           />
 
-          <div className="ed-body" data-tab={tab}>
+          <div className="ed-body" data-tab={tab} data-panel={panelHidden ? 'hidden' : undefined}>
             <section className="ed-text" aria-label={isSignature ? 'Signature input' : 'Calligraphy input'}>
               <div className="ed-toolbar">
+                <SidePanelToggle hidden={panelHidden} onChange={setPanelHidden} />
                 <ToolButton
                   label="Undo (Ctrl+Z)"
                   icon={<Undo2 size={17} strokeWidth={1.8} />}
@@ -4199,7 +4273,7 @@ export function WetInkStudio({
                 <PopSlider
                   label="Letter height"
                   valueText={`${effectiveLetterSize.toFixed(1)} mm`}
-                  min={4.5}
+                  min={MIN_LETTER_MM}
                   max={16}
                   step={0.5}
                   value={effectiveLetterSize}
@@ -4883,6 +4957,7 @@ export function WetInkStudio({
                       e.stopPropagation()
                       if (!freehandOn) {
                         setTab('text')
+                        setPanelHidden(false)
                         requestAnimationFrame(() => textareaRef.current?.focus())
                       }
                     }}
@@ -5010,7 +5085,7 @@ export function WetInkStudio({
                           key={im.id}
                           item={im}
                           isCropping={!freehandOn && selectedId === im.id && croppingId === im.id}
-                          isEditingText={editingTextId === im.id}
+                          isEditingText={editingTextId === im.id || (textWidthDrag?.id === im.id && Boolean(textWidthDrag.ink))}
                           isLive={liveTextIds.includes(im.id)}
                           liveCanvasRef={(el) => {
                             if (el) liveCanvasMapRef.current.set(im.id, el)
@@ -5031,6 +5106,29 @@ export function WetInkStudio({
                         />
                       ))}
 
+                    {images
+                      .filter((im) => textWidthDrag?.id === im.id)
+                      .map((im) => (
+                        <TextReflowPreview
+                          key={im.id}
+                          drag={textWidthDrag!}
+                          cyPct={im.yPct}
+                          rotation={im.rotation}
+                          color={im.textData?.color ?? inkColor}
+                          opacity={im.opacity}
+                        />
+                      ))}
+
+                    {textWidthDrag?.id === 'ink' && (frozenInk ?? textBoxPct) && (
+                      <TextReflowPreview
+                        drag={textWidthDrag}
+                        cyPct={(frozenInk?.boxPct ?? textBoxPct)!.top + (frozenInk?.boxPct ?? textBoxPct)!.height / 2 + inkTransform.dyPct}
+                        rotation={inkTransform.rotation}
+                        color={inkColor}
+                        opacity={inkTransform.opacity}
+                      />
+                    )}
+
                     {frozenInk && !inkHidden && (
                       <img
                         className="wet-ink-layer"
@@ -5044,7 +5142,7 @@ export function WetInkStudio({
                           height: `${frozenInk.boxPct.height * inkTransform.scale}%`,
                           transform: `translate(-50%, -50%) rotate(${inkTransform.rotation}deg)`,
                           transformOrigin: 'center center',
-                          opacity: inkTransform.opacity,
+                          opacity: textWidthDrag?.id === 'ink' && textWidthDrag.ink ? 0 : inkTransform.opacity,
                           cursor: freehandOn ? undefined : 'grab',
                           pointerEvents: freehandOn ? 'none' : 'auto',
                         }}
@@ -5123,7 +5221,7 @@ export function WetInkStudio({
                           key={im.id}
                           item={im}
                           isCropping={!freehandOn && selectedId === im.id && croppingId === im.id}
-                          isEditingText={editingTextId === im.id}
+                          isEditingText={editingTextId === im.id || (textWidthDrag?.id === im.id && Boolean(textWidthDrag.ink))}
                           isLive={liveTextIds.includes(im.id)}
                           liveCanvasRef={(el) => {
                             if (el) liveCanvasMapRef.current.set(im.id, el)
@@ -5170,7 +5268,7 @@ export function WetInkStudio({
                         const cxPct = textWidthDrag?.id === 'ink' ? textWidthDrag.cxPct : baseBox.left + baseBox.width / 2 + inkTransform.dxPct
                         const cyPct = baseBox.top + baseBox.height / 2 + inkTransform.dyPct
                         const wPct = textWidthDrag?.id === 'ink' ? textWidthDrag.wPct : baseBox.width * inkTransform.scale
-                        const hPct = baseBox.height * inkTransform.scale
+                        const hPct = (textWidthDrag?.id === 'ink' && textWidthDrag.hPct) || baseBox.height * inkTransform.scale
                         const isDirty =
                           Math.abs(inkTransform.dxPct) > 0.05 ||
                           Math.abs(inkTransform.dyPct) > 0.05 ||
@@ -5202,8 +5300,12 @@ export function WetInkStudio({
                           const curHPct = liveBox.height * startT.scale
                           const anchorLeft = curCxPct - curWPct / 2
                           const anchorRight = curCxPct + curWPct / 2
-                          const prevWrapMm = mainWrapWidthMmRef.current ?? Math.max(24, pageRef.current.width - 24)
-                          let latestWrapMm = prevWrapMm
+                          // Writing made smaller with a corner is really smaller letters: count it as Size, so a line can
+                          // use the whole page again when the box is widened.
+                          const widthSize = startT.scale < 1 ? Math.max(MIN_LETTER_MM, letterSize * startT.scale) : letterSize
+                          const widthNib = Math.max(0.25, (nibWidth * widthSize) / letterSize)
+                          const widthScale = (startT.scale * letterSize) / widthSize
+                          let latestWrapMm = 0
 
                           const peers: SnapBox[] = []
                           for (const im of canvasStateRef.current.images) {
@@ -5277,32 +5379,24 @@ export function WetInkStudio({
                                 dyPct: snapped.cy - liveBaseCy,
                               }))
                             } else if (mode === 'width-e' || mode === 'width-w') {
+                              const side = mode === 'width-e' ? 'e' : 'w'
                               const dxPct = ((m.clientX - startClientX) / Math.max(1, rect.width)) * 100
-                              if (mode === 'width-e') {
-                                const rawEdge = Math.max(anchorLeft + 14, Math.min(97, anchorRight + dxPct))
-                                const sEdge = computeEdgeSnap({ edgeX: rawEdge, peers, disabled: m.altKey })
-                                const nextEdge = Math.max(anchorLeft + 14, Math.min(97, sEdge.edgeX))
-                                const nw = nextEdge - anchorLeft
-                                setSnapGuides({ x: sEdge.guideX, y: null })
-                                setTextWidthDrag({ id: 'ink', cxPct: anchorLeft + nw / 2, wPct: nw })
-                                const directMm = (nw / (100 * Math.max(0.35, startT.scale))) * pageRef.current.width
-                                latestWrapMm =
-                                  nw > curWPct
-                                    ? Math.max(directMm, Math.min(pageRef.current.width - 4, prevWrapMm * (nw / Math.max(6, curWPct))))
-                                    : Math.max(24, Math.min(pageRef.current.width - 4, directMm))
-                              } else {
-                                const rawEdge = Math.max(3, Math.min(anchorRight - 14, anchorLeft + dxPct))
-                                const sEdge = computeEdgeSnap({ edgeX: rawEdge, peers, disabled: m.altKey })
-                                const nextEdge = Math.max(3, Math.min(anchorRight - 14, sEdge.edgeX))
-                                const nw = anchorRight - nextEdge
-                                setSnapGuides({ x: sEdge.guideX, y: null })
-                                setTextWidthDrag({ id: 'ink', cxPct: anchorRight - nw / 2, wPct: nw })
-                                const directMm = (nw / (100 * Math.max(0.35, startT.scale))) * pageRef.current.width
-                                latestWrapMm =
-                                  nw > curWPct
-                                    ? Math.max(directMm, Math.min(pageRef.current.width - 4, prevWrapMm * (nw / Math.max(6, curWPct))))
-                                    : Math.max(24, Math.min(pageRef.current.width - 4, directMm))
-                              }
+                              const fixedEdge = side === 'e' ? anchorLeft : anchorRight
+                              const clampEdge = (x: number) =>
+                                side === 'e' ? Math.max(anchorLeft + 6, Math.min(97, x)) : Math.max(3, Math.min(anchorRight - 6, x))
+                              const sEdge = computeEdgeSnap({
+                                edgeX: clampEdge((side === 'e' ? anchorRight : anchorLeft) + dxPct),
+                                peers,
+                                disabled: m.altKey,
+                              })
+                              const nw = Math.abs(clampEdge(sEdge.edgeX) - fixedEdge)
+                              setSnapGuides({ x: sEdge.guideX, y: null })
+                              const pctPerMm = (100 * widthScale) / pageRef.current.width
+                              const fit = controllerRef.current?.reflowText(nw / pctPerMm, widthSize, widthNib) ?? null
+                              latestWrapMm = fit?.wrapMm ?? Math.max(24, nw / pctPerMm)
+                              setTextWidthDrag(
+                                widthDragBox('ink', side, fixedEdge, nw, fit?.reflow ?? null, pctPerMm, (100 * widthScale) / pageRef.current.height)
+                              )
                             } else {
                               const rawDeg = (Math.atan2(m.clientY - centerPxY, m.clientX - centerPxX) * 180) / Math.PI - 90
                               const angle = snapAngle(rawDeg)
@@ -5319,14 +5413,19 @@ export function WetInkStudio({
                             if (moved) {
                               pushHistory(startSnap)
                               if (mode === 'width-e' || mode === 'width-w') {
-                                const roundedWrap = Math.round(latestWrapMm * 10) / 10
+                                const roundedWrap = Math.ceil(latestWrapMm * 10) / 10
                                 setMainWrapWidthMm(roundedWrap)
                                 mainWrapWidthMmRef.current = roundedWrap
+                                setLetterSize(widthSize)
+                                setNibWidth(widthNib)
+                                inkTransformRef.current = { ...inkTransformRef.current, scale: widthScale }
+                                setInkTransform((prev) => ({ ...prev, scale: widthScale }))
+                                // The words were already moving under the mouse, so they settle at once instead of being rewritten.
                                 refreshInkInPlace(
-                                  (instant) => {
+                                  () => {
                                     controllerRef.current?.setParams(
-                                      { wrapWidthMm: roundedWrap },
-                                      { restart: true, immediate: true, instant }
+                                      { wrapWidthMm: roundedWrap, letterSize: widthSize, nibWidth: widthNib },
+                                      { restart: true, immediate: true, instant: true }
                                     )
                                   },
                                   mode === 'width-e'
@@ -5534,7 +5633,7 @@ export function WetInkStudio({
                             : pageRef.current.width / Math.max(1, pageRef.current.height)
                         const boxWPct = textWidthDrag?.id === imgItem.id ? textWidthDrag.wPct : imgItem.widthPct
                         const boxCxPct = textWidthDrag?.id === imgItem.id ? textWidthDrag.cxPct : imgItem.xPct
-                        const boxHPct = (imgItem.widthPct * curStageAspect) / Math.max(0.05, croppedAR)
+                        const boxHPct = (textWidthDrag?.id === imgItem.id && textWidthDrag.hPct) || (imgItem.widthPct * curStageAspect) / Math.max(0.05, croppedAR)
 
                         const startImgDrag = (
                           ev: React.PointerEvent,
@@ -5553,7 +5652,14 @@ export function WetInkStudio({
                           const startH = (startItem.widthPct * stageAspect) / Math.max(0.05, croppedAR)
                           const anchorLeft = startItem.xPct - startItem.widthPct / 2
                           const anchorRight = startItem.xPct + startItem.widthPct / 2
-                          let latestNewWPct = startItem.widthPct
+                          // How big a millimetre of this box's own layout is on the sheet right now.
+                          const wrapNow =
+                            (mode === 'width-e' || mode === 'width-w') && imgItem.textData && (imgItem.textData.renderMode ?? 'wet-ink') !== 'font'
+                              ? controllerRef.current?.reflowFloatingText(imgItem.textData, imgItem.textData.wrapWidthMm ?? 152)
+                              : null
+                          const pctPerMm = wrapNow ? startItem.widthPct / wrapNow.reflow.w : 1
+                          let latestWrapMm = 0
+                          let latestCxPct = startItem.xPct
 
                           const peers: SnapBox[] = []
                           const mainBox = frozenInkRef.current?.boxPct ?? textBoxPctRef.current
@@ -5637,23 +5743,22 @@ export function WetInkStudio({
                               )
                             } else if (mode === 'width-e' || mode === 'width-w') {
                               const dxPct = ((m.clientX - startClientX) / Math.max(1, rect.width)) * 100
-                              if (mode === 'width-e') {
-                                const rawEdge = Math.max(anchorLeft + 10, Math.min(97, anchorRight + dxPct))
-                                const sEdge = computeEdgeSnap({ edgeX: rawEdge, peers, disabled: m.altKey })
-                                const nextEdge = Math.max(anchorLeft + 10, Math.min(97, sEdge.edgeX))
-                                const nw = nextEdge - anchorLeft
-                                setSnapGuides({ x: sEdge.guideX, y: null })
-                                setTextWidthDrag({ id: imgItem.id, cxPct: anchorLeft + nw / 2, wPct: nw })
-                                latestNewWPct = nw
-                              } else {
-                                const rawEdge = Math.max(3, Math.min(anchorRight - 10, anchorLeft + dxPct))
-                                const sEdge = computeEdgeSnap({ edgeX: rawEdge, peers, disabled: m.altKey })
-                                const nextEdge = Math.max(3, Math.min(anchorRight - 10, sEdge.edgeX))
-                                const nw = anchorRight - nextEdge
-                                setSnapGuides({ x: sEdge.guideX, y: null })
-                                setTextWidthDrag({ id: imgItem.id, cxPct: anchorRight - nw / 2, wPct: nw })
-                                latestNewWPct = nw
-                              }
+                              const side = mode === 'width-e' ? 'e' : 'w'
+                              const fixedEdge = side === 'e' ? anchorLeft : anchorRight
+                              const clampEdge = (x: number) =>
+                                side === 'e' ? Math.max(anchorLeft + 4, Math.min(97, x)) : Math.max(3, Math.min(anchorRight - 4, x))
+                              const sEdge = computeEdgeSnap({
+                                edgeX: clampEdge((side === 'e' ? anchorRight : anchorLeft) + dxPct),
+                                peers,
+                                disabled: m.altKey,
+                              })
+                              const nw = Math.abs(clampEdge(sEdge.edgeX) - fixedEdge)
+                              setSnapGuides({ x: sEdge.guideX, y: null })
+                              const fit = wrapNow ? controllerRef.current?.reflowFloatingText(imgItem.textData!, Math.min(260, nw / pctPerMm)) ?? null : null
+                              latestWrapMm = fit?.wrapMm ?? Math.max(24, (nw / Math.max(4, startItem.widthPct)) * (imgItem.textData?.wrapWidthMm ?? 152))
+                              const drag = widthDragBox(imgItem.id, side, fixedEdge, nw, fit?.reflow ?? null, pctPerMm, pctPerMm * stageAspect)
+                              latestCxPct = drag.ink?.cxPct ?? drag.cxPct
+                              setTextWidthDrag(drag)
                             } else if (mode === 'rotate') {
                               const rawDeg = (Math.atan2(m.clientY - centerPxY, m.clientX - centerPxX) * 180) / Math.PI - 90
                               const angle = snapAngle(rawDeg)
@@ -5684,22 +5789,18 @@ export function WetInkStudio({
                             if (moved) {
                               pushHistory(startSnap)
                               if ((mode === 'width-e' || mode === 'width-w') && imgItem.kind === 'text' && imgItem.textData) {
-                                const prevWrap = Math.max(24, imgItem.textData.wrapWidthMm ?? 152)
-                                const nextWrap = Math.round(
-                                  Math.max(28, Math.min(260, (latestNewWPct / Math.max(4, startItem.widthPct)) * prevWrap))
-                                )
-                                const dragCx =
-                                  mode === 'width-e'
-                                    ? anchorLeft + latestNewWPct / 2
-                                    : anchorRight - latestNewWPct / 2
-                                const clampedCx = Math.max(12, Math.min(88, dragCx))
                                 setImages((prev) =>
-                                  prev.map((x) => (x.id === imgItem.id ? { ...x, xPct: clampedCx } : x))
+                                  prev.map((x) => (x.id === imgItem.id ? { ...x, xPct: latestCxPct } : x))
+                                )
+                                canvasStateRef.current.images = canvasStateRef.current.images.map((x) =>
+                                  x.id === imgItem.id ? { ...x, xPct: latestCxPct } : x
                                 )
                                 updateTextLayer(
                                   imgItem.id,
-                                  { wrapWidthMm: nextWrap, renderMode: 'wet-ink' },
-                                  false
+                                  { wrapWidthMm: Math.min(260, Math.ceil(latestWrapMm * 10) / 10), renderMode: 'wet-ink' },
+                                  false,
+                                  false,
+                                  true
                                 )
                               }
                             }

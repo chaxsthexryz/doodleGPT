@@ -17,6 +17,7 @@ const ROLES: HandwritingRole[] = ['date', 'greeting', 'paragraph', 'signature']
 /** Hash bodies longer than this are rejected before decoding; inflated JSON is capped at MAX_INFLATED. */
 export const MAX_HASH_BODY = 200_000
 const MAX_INFLATED = 5_000_000
+const MAX_ITEMS = 5_000
 
 // Untrusted input: required fields must be present, and any field present must have the right type.
 const STR_FIELDS = ['tx', 'p', 'id', 'c', 'wr', 'r', 'sr', 'nb', 'pt']
@@ -27,6 +28,10 @@ const REQUIRED: Record<string, string[]> = {
   d: ['x', 'y', 'w', 'h', 'p'],
   f: ['s'],
 }
+/** Far past any real page position; bigger numbers could freeze or blank the reader's tab. */
+export const isSafeNumber = (v: unknown): v is number => typeof v === 'number' && Math.abs(v) <= 100_000
+/** A color could otherwise be `url(...)`, which would make the reader's browser contact that server. */
+const asInk = (v: unknown) => (typeof v === 'string' && /^#[0-9a-f]{6}$/i.test(v) ? v : '#1B2B65')
 function isValidItem(item: unknown): item is CompactBlock {
   if (!item || typeof item !== 'object') return false
   const o = item as Record<string, unknown>
@@ -34,14 +39,16 @@ function isValidItem(item: unknown): item is CompactBlock {
   if (!req || !req.every((f) => o[f] != null)) return false
   return (
     STR_FIELDS.every((f) => o[f] == null || typeof o[f] === 'string') &&
-    NUM_FIELDS.every((f) => o[f] == null || Number.isFinite(o[f]))
+    NUM_FIELDS.every((f) => o[f] == null || isSafeNumber(o[f])) &&
+    // The size sliders stay within 20 to 100.
+    (o.k !== 'h' || !o.sc || ((o.sc as number) >= 10 && (o.sc as number) <= 200))
   )
 }
 
 /** Doodle strokes as whole numbers (x and y × 1000, then pen down), so the link shows the very same doodle. */
 const packPoints = (pts: Float32Array | null) => (pts?.length ? Array.from(pts, (v, i) => (i % 3 === 2 ? v : Math.round(v * 1000))) : undefined)
 function unpackPoints(v: unknown): Float32Array | null {
-  if (!Array.isArray(v) || !v.length || v.length % 3 || v.length > 60_000 || !v.every(Number.isFinite)) return null
+  if (!Array.isArray(v) || !v.length || v.length % 3 || v.length > 60_000 || !v.every(isSafeNumber)) return null
   return Float32Array.from(v, (n, i) => (i % 3 === 2 ? n : n / 1000))
 }
 
@@ -286,7 +293,7 @@ export async function decodeLetterFromHash(hash: string): Promise<SharedLetterPa
       return null
     }
     const parsed = JSON.parse(new TextDecoder().decode(jsonBytes)) as SharedLetterPayload
-    if (!parsed || parsed.v !== 1 || !Array.isArray(parsed.b)) return null
+    if (!parsed || parsed.v !== 1 || !Array.isArray(parsed.b) || parsed.b.length > MAX_ITEMS) return null
     return parsed
   } catch {
     return null
@@ -309,7 +316,7 @@ export function hydrateSharedBlocks(payload: SharedLetterPayload): LetterBlock[]
           writer: item.wr || 'sam',
           temperature: item.tm ?? 0.15,
           scale: item.sc || 62,
-          inkColor: item.c || '#1B2B65',
+          inkColor: asInk(item.c),
           strokeWidth: item.sw ?? 1.55,
           nibStyle: item.nb ?? 'fountain',
           penType: asPenType(item.pt),
@@ -339,7 +346,7 @@ export function hydrateSharedBlocks(payload: SharedLetterPayload): LetterBlock[]
           guidance: 2.5,
           inkDensity: 0,
           strokeHint: 12,
-          inkColor: item.c || '#1B2B65',
+          inkColor: asInk(item.c),
           strokeWidth: item.sw ?? 1.9,
           nibStyle: item.nb ?? 'fountain',
           seed: 1,
@@ -363,7 +370,7 @@ export function hydrateSharedBlocks(payload: SharedLetterPayload): LetterBlock[]
           source: item.sr ?? 'icons',
           guidance: item.g ?? 2.5,
           inkDensity: item.in ?? 0,
-          inkColor: item.c || '#1B2B65',
+          inkColor: asInk(item.c),
           strokeWidth: item.sw ?? 2.0,
           nibStyle: item.nb ?? 'fountain',
           penType: asPenType(item.pt),
@@ -381,7 +388,7 @@ export function hydrateSharedBlocks(payload: SharedLetterPayload): LetterBlock[]
       if (item.k === 'f') {
         // Untrusted input: keep only arrays of finite numbers with at least one x,y pair.
         const strokes = (Array.isArray(item.s) ? item.s : [])
-          .filter((st): st is number[] => Array.isArray(st) && st.every(Number.isFinite))
+          .filter((st): st is number[] => Array.isArray(st) && st.every(isSafeNumber))
           .map((st) => st.slice(0, st.length - (st.length % 2)))
           .filter((st) => st.length >= 2)
         if (!strokes.length) return null
@@ -389,7 +396,7 @@ export function hydrateSharedBlocks(payload: SharedLetterPayload): LetterBlock[]
           id: nextBlockId('pen'),
           kind: 'freehand',
           strokes,
-          inkColor: item.c || '#1B2B65',
+          inkColor: asInk(item.c),
           penType: asPenType(item.pt) ?? 'gel',
           strokeWidth: item.sw ?? 2,
           hidden: item.hd === 1 || undefined,
