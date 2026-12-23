@@ -3,7 +3,6 @@
  */
 import { createRoot } from 'react-dom/client'
 import { CookieBanner, initConsent } from '../components/CookieBanner'
-import { HeroMacShowcase } from '../components/HeroMacShowcase'
 import { enableMotion, observeReveal, playClipsInView, splitWords } from '../components/site/motion'
 import '../styles/tokens.css'
 import '../styles/ui.css'
@@ -19,11 +18,6 @@ if (enableMotion()) {
 }
 
 playClipsInView()
-
-const macHost = document.getElementById('hero-mac-window')
-if (macHost) {
-  createRoot(macHost).render(<HeroMacShowcase />)
-}
 
 const cookieHost = document.createElement('div')
 document.body.append(cookieHost)

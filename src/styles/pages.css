@@ -1372,29 +1372,57 @@ body:has(#guide-static) .app-shell {
   min-width: 0;
   min-height: 358px;
 }
+/* Headline on top, one big demo window across the hero's bottom edge, its top showing on the first screen. */
+.hub-hero-demo {
+  --hub-window-drop: 200px;
+  padding: 0 24px;
+}
+.hub-hero-demo + .pg-section {
+  padding-top: calc(var(--hub-window-drop) + 80px);
+}
+.hub-hero-demo .hub-hero-split {
+  max-width: 1120px;
+  min-height: clamp(430px, 58svh, 620px);
+  padding: 40px 0 96px;
+  grid-template-columns: minmax(0, 1fr) auto;
+}
+.hub-hero-demo .pg-title {
+  margin-top: 0;
+  font-size: clamp(36px, 5vw, 64px);
+  line-height: 1.08;
+}
+.hub-hero-demo .pg-lede {
+  max-width: 560px;
+}
+/* The drawing runs down behind the window. */
+.hub-hero-art {
+  align-self: end;
+  width: 300px;
+  height: auto;
+  margin-bottom: -150px;
+}
+.hub-window {
+  position: relative;
+  max-width: 1120px;
+  margin: 0 auto calc(-1 * var(--hub-window-drop));
+  padding: 14px;
+  border: 1px solid var(--color-border);
+  border-radius: 22px;
+  background: var(--color-bg);
+  box-shadow: 0 30px 70px -24px rgba(28, 25, 23, 0.28);
+}
+.hub-window video {
+  display: block;
+  width: 100%;
+  height: auto;
+  border-radius: var(--radius-lg);
+}
 .hub-section-head {
   display: flex;
   justify-content: space-between;
   align-items: flex-end;
   gap: 16px;
   flex-wrap: wrap;
-}
-/* Words over the wide clip, tall clip beside both. Phones stack them in HTML order. */
-.hub-media {
-  display: grid;
-  grid-template-columns: minmax(0, 1.7fr) minmax(0, 1fr);
-  grid-template-rows: auto 1fr;
-  gap: 24px 44px;
-}
-.hub-media-tall {
-  grid-area: 1 / 2 / span 2;
-}
-.hub-media > .guide-video {
-  margin: 0;
-}
-.hub-media .hub-section-more {
-  display: inline-block;
-  margin-top: 16px;
 }
 .hub-section-more {
   font-size: var(--text-sm);
@@ -1871,6 +1899,13 @@ body:has(#guide-static) .app-shell {
   .hub-hero-stage {
     width: 100%;
   }
+  .hub-hero-demo .hub-hero-split {
+    grid-template-columns: minmax(0, 1fr) auto;
+  }
+  .hub-hero-art {
+    width: 220px;
+    margin-bottom: -120px;
+  }
 }
 
 @media (max-width: 960px) {
@@ -1879,13 +1914,6 @@ body:has(#guide-static) .app-shell {
   }
   .hub-card-featured {
     grid-column: span 1;
-  }
-  .hub-media {
-    grid-template: none / minmax(0, 1fr);
-  }
-  .hub-media-tall {
-    grid-area: auto;
-    max-width: 460px;
   }
 }
 
@@ -1956,6 +1984,25 @@ body:has(#guide-static) .app-shell {
   .pg-section,
   .guide-block {
     padding: 56px 16px 0;
+  }
+  .hub-hero-demo {
+    --hub-window-drop: 90px;
+    padding: 0 16px;
+  }
+  .hub-hero-demo + .pg-section {
+    padding-top: calc(var(--hub-window-drop) + 56px);
+  }
+  .hub-hero.hub-hero-demo .hub-hero-split {
+    grid-template-columns: minmax(0, 1fr);
+    min-height: 0;
+    padding: 36px 0 32px;
+  }
+  .hub-hero-art {
+    display: none;
+  }
+  .hub-window {
+    padding: 8px;
+    border-radius: 16px;
   }
   .about-promise {
     flex-direction: column;

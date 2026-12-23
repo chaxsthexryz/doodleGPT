@@ -85,7 +85,7 @@
   <body class="pg">
     <!--site-header:home-->
     <main id="main">
-      <section class="pg-hero hub-hero">
+      <section class="pg-hero hub-hero hub-hero-demo">
         <div class="pg-hero-in hub-hero-split">
           <div class="hub-hero-copy">
             <h1 class="pg-title">Creative <span class="pg-mark">pen &amp; paper</span> tools in your browser.</h1>
@@ -99,28 +99,13 @@
               <a class="ui-btn" data-tone="ghost" data-size="md" href="/wet-ink/">Calligraphy &amp; Wet Ink</a>
             </div>
           </div>
-          <div id="hero-mac-window" class="hub-hero-stage"></div>
+          <img class="hub-hero-art" src="/art/tool-handwriting.webp" width="329" height="380" alt="" aria-hidden="true" />
         </div>
-      </section>
-
-      <section id="watch" class="pg-section hub-media" aria-labelledby="watch-title">
-        <div>
-          <h2 id="watch-title" class="pg-section-title">Watch the pen write</h2>
-          <p class="pg-section-lede">
-            Here's "hello world" in lots of different handwriting, drawn one pen line at a time.
-          </p>
-          <a class="hub-section-more" href="/how-it-works/">See how it works →</a>
-        </div>
-        <figure class="guide-video hub-media-tall">
-          <video muted loop playsinline controls preload="none" width="864" height="1080" poster="/demo/guide/hello-world.webp" aria-label="The words hello world written large in blue ink, then again in many smaller handwriting styles and colors">
-            <source src="/demo/guide/hello-world.mp4" type="video/mp4" />
-          </video>
-        </figure>
-        <figure class="guide-video">
-          <video controls muted playsinline preload="none" width="1280" height="720" poster="/demo/type-it-get-it.webp" aria-label="Screen recording: type a note, try another handwriting style, change the ink, and download it">
+        <!-- Demo video: to swap it, change the file, its poster and the aria-label here. -->
+        <figure class="hub-window">
+          <video muted loop playsinline controls preload="none" data-play-at="0.65" width="1280" height="720" poster="/demo/type-it-get-it.webp" aria-label="Screen recording: type a note, try another handwriting style, change the ink, and download it">
             <source src="/demo/type-it-get-it.mp4" type="video/mp4" />
           </video>
-          <figcaption>Type a note, try another style, change the ink, download it. 17 seconds.</figcaption>
         </figure>
       </section>
 

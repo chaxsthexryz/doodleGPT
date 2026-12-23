@@ -124,6 +124,8 @@ function measureLayout(): LayoutState {
     }
     return findPerch(rect.top, rect.left + 280, rect.right - (rect.width > 1200 ? 202 : 92)) ?? HIDDEN_LAYOUT
   }
+  const demo = document.querySelector<HTMLElement>('.hub-window')?.getBoundingClientRect()
+  if (demo) return findPerch(demo.top, demo.left + 280, demo.right - 120) ?? HIDDEN_LAYOUT
   const hero = document.querySelector<HTMLElement>('.pg-hero')
   if (!hero) return HIDDEN_LAYOUT
   const inner = (hero.firstElementChild ?? hero).getBoundingClientRect()
