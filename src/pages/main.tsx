@@ -4,7 +4,7 @@
  */
 import { createRoot } from 'react-dom/client'
 import { CookieBanner, initConsent } from '../components/CookieBanner'
-import { enableMotion, observeReveal, splitWords } from '../components/site/motion'
+import { enableMotion, observeReveal, playClipsInView, splitWords } from '../components/site/motion'
 import '../styles/tokens.css'
 import '../styles/ui.css'
 import '../styles/pages.css'
@@ -18,20 +18,7 @@ if (enableMotion()) {
   observeReveal(document)
 }
 
-// Looping clips play only while on screen. With reduced motion they wait for the play button.
-if (!window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
-  const clips = new IntersectionObserver(
-    (entries) => {
-      for (const e of entries) {
-        const video = e.target as HTMLVideoElement
-        if (e.isIntersecting) video.play().catch(() => {})
-        else video.pause()
-      }
-    },
-    { threshold: 0.4 }
-  )
-  document.querySelectorAll('video[loop]').forEach((v) => clips.observe(v))
-}
+playClipsInView()
 
 // "On this page": mark the section whose heading last crossed the top band of the viewport.
 const tocLinks = [...document.querySelectorAll<HTMLAnchorElement>('.legal-toc a[href^="#"]')]

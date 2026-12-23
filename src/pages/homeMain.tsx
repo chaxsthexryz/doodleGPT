@@ -4,7 +4,7 @@
 import { createRoot } from 'react-dom/client'
 import { CookieBanner, initConsent } from '../components/CookieBanner'
 import { HeroMacShowcase } from '../components/HeroMacShowcase'
-import { enableMotion, observeReveal, splitWords } from '../components/site/motion'
+import { enableMotion, observeReveal, playClipsInView, splitWords } from '../components/site/motion'
 import '../styles/tokens.css'
 import '../styles/ui.css'
 import '../styles/pages.css'
@@ -17,6 +17,8 @@ if (enableMotion()) {
   document.querySelectorAll<HTMLElement>('.pg-hero :is(.pg-lede, .pg-updated)').forEach((el) => (el.dataset.reveal = 'line'))
   observeReveal(document)
 }
+
+playClipsInView()
 
 const macHost = document.getElementById('hero-mac-window')
 if (macHost) {

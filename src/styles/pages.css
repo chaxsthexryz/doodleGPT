@@ -1369,6 +1369,20 @@ body:has(#guide-static) .app-shell {
   gap: 16px;
   flex-wrap: wrap;
 }
+/* Words beside one clip or picture. The words come first in the HTML, so phones show them on top. */
+.hub-media {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 440px);
+  gap: 24px 44px;
+  align-items: center;
+}
+.hub-media > .guide-video {
+  margin: 0;
+}
+.hub-media .hub-section-more {
+  display: inline-block;
+  margin-top: 16px;
+}
 .hub-section-more {
   font-size: var(--text-sm);
   font-weight: 600;
@@ -1852,6 +1866,9 @@ body:has(#guide-static) .app-shell {
   }
   .hub-card-featured {
     grid-column: span 1;
+  }
+  .hub-media {
+    grid-template-columns: minmax(0, 1fr);
   }
 }
 

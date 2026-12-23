@@ -62,3 +62,19 @@ export function observeReveal(root: ParentNode): () => void {
   root.querySelectorAll('[data-reveal]').forEach((el) => io.observe(el))
   return () => io.disconnect()
 }
+
+/** Looping clips play only while on screen. With reduced motion they wait for the play button. */
+export function playClipsInView() {
+  if (matchMedia(REDUCED).matches) return
+  const clips = new IntersectionObserver(
+    (entries) => {
+      for (const e of entries) {
+        const video = e.target as HTMLVideoElement
+        if (e.isIntersecting) video.play().catch(() => {})
+        else video.pause()
+      }
+    },
+    { threshold: 0.4 }
+  )
+  document.querySelectorAll('video[loop]').forEach((v) => clips.observe(v))
+}
