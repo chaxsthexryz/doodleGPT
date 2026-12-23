@@ -4,6 +4,7 @@
  */
 import { createRoot } from 'react-dom/client'
 import { CookieBanner, initConsent } from '../components/CookieBanner'
+import { HeroDoodleRain } from '../components/HeroDoodleRain'
 import { enableMotion, observeReveal, splitWords } from '../components/site/motion'
 import '../styles/tokens.css'
 import '../styles/ui.css'
@@ -80,6 +81,9 @@ for (const btn of document.querySelectorAll<HTMLButtonElement>('[data-copy]')) {
     setTimeout(() => (btn.textContent = label), 2000)
   })
 }
+
+const rainEl = document.getElementById('hero-doodle-rain')
+if (rainEl) createRoot(rainEl).render(<HeroDoodleRain />)
 
 const host = document.createElement('div')
 document.body.append(host)

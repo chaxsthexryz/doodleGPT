@@ -782,10 +782,10 @@ export function PeekingBird({ initialOpenFeedback = false }: { initialOpenFeedba
           onMouseLeave={() => setHovering(false)}
         />
       ) : (
-        <>
+        <div className="bird-perch-clip">
           <PerchWing side="left" />
           <PerchWing side="right" />
-        </>
+        </div>
       )}
       </>
       )}

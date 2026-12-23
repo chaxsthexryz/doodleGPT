@@ -3,6 +3,7 @@
  */
 import { createRoot } from 'react-dom/client'
 import { CookieBanner, initConsent } from '../components/CookieBanner'
+import { HeroDoodleRain } from '../components/HeroDoodleRain'
 import { HeroMacShowcase } from '../components/HeroMacShowcase'
 import { enableMotion, observeReveal, splitWords } from '../components/site/motion'
 import '../styles/tokens.css'
@@ -16,6 +17,11 @@ if (enableMotion()) {
   document.querySelectorAll<HTMLElement>('.pg-hero .pg-title').forEach(splitWords)
   document.querySelectorAll<HTMLElement>('.pg-hero :is(.pg-lede, .pg-updated)').forEach((el) => (el.dataset.reveal = 'line'))
   observeReveal(document)
+}
+
+const rainHost = document.getElementById('hero-doodle-rain')
+if (rainHost) {
+  createRoot(rainHost).render(<HeroDoodleRain />)
 }
 
 const macHost = document.getElementById('hero-mac-window')

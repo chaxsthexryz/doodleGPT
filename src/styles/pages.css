@@ -1343,10 +1343,156 @@ body:has(#guide-static) .app-shell {
 }
 
 /* ---------- Tools Hub (/) ---------- */
+.pg-hero.has-hero-rain {
+  position: relative;
+  overflow: hidden;
+}
+.pg-hero.has-hero-rain > :not(.hub-hero-rain) {
+  position: relative;
+  z-index: 2;
+}
+.hub-hero {
+  position: relative;
+  overflow: hidden;
+}
 .hub-hero .pg-hero-in {
+  position: relative;
+  z-index: 2;
   max-width: var(--container-page);
   margin: 0 auto;
   padding: 48px 24px 44px;
+}
+.hub-hero-rain {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  pointer-events: none;
+  overflow: hidden;
+}
+.hub-hero-rain-inner {
+  position: relative;
+  width: 100%;
+  height: 100%;
+}
+.hero-rain-drop {
+  position: absolute;
+  top: 0;
+  will-change: transform;
+  animation: hero-rain-fall var(--fall-dur, 22s) linear var(--fall-delay, 0s) infinite;
+}
+.hero-rain-sway {
+  width: 100%;
+  height: 100%;
+  animation: hero-rain-sway var(--sway-dur, 5s) ease-in-out var(--sway-delay, 0s) infinite alternate;
+}
+.hero-rain-svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+  animation: hero-boil-tilt var(--boil-dur, 580ms) steps(1, end) infinite;
+}
+.hero-boil-frame path {
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 3.1;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.hero-boil-f0 {
+  animation: hero-boil-0 var(--boil-dur, 580ms) steps(1, end) infinite;
+}
+.hero-boil-f1 {
+  animation: hero-boil-1 var(--boil-dur, 580ms) steps(1, end) infinite;
+}
+.hero-boil-f2 {
+  animation: hero-boil-2 var(--boil-dur, 580ms) steps(1, end) infinite;
+}
+
+@keyframes hero-rain-fall {
+  0% {
+    transform: translate3d(0, -90px, 0);
+  }
+  100% {
+    transform: translate3d(0, calc(var(--hero-fall-h, 520px) + 90px), 0);
+  }
+}
+
+@keyframes hero-rain-sway {
+  0% {
+    transform: translateX(calc(var(--sway-x, 14px) * -0.5)) rotate(calc(var(--tilt-deg, 8deg) - 4deg));
+  }
+  100% {
+    transform: translateX(calc(var(--sway-x, 14px) * 0.5)) rotate(calc(var(--tilt-deg, 8deg) + 4deg));
+  }
+}
+
+@keyframes hero-boil-0 {
+  0%, 33.3% {
+    opacity: 1;
+  }
+  33.4%, 100% {
+    opacity: 0;
+  }
+}
+
+@keyframes hero-boil-1 {
+  0%, 33.3% {
+    opacity: 0;
+  }
+  33.4%, 66.6% {
+    opacity: 1;
+  }
+  66.7%, 100% {
+    opacity: 0;
+  }
+}
+
+@keyframes hero-boil-2 {
+  0%, 66.6% {
+    opacity: 0;
+  }
+  66.7%, 100% {
+    opacity: 1;
+  }
+}
+
+@keyframes hero-boil-tilt {
+  0%, 33.3% {
+    transform: rotate(-1.6deg) scale(1);
+  }
+  33.4%, 66.6% {
+    transform: rotate(1.8deg) scale(1.02);
+  }
+  66.7%, 100% {
+    transform: rotate(-0.6deg) scale(0.99);
+  }
+}
+
+@media (max-width: 768px) {
+  .hero-rain-drop.is-desktop-only {
+    display: none;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .hero-rain-drop {
+    top: var(--rest-top, 20%);
+    animation: none;
+    transform: none;
+  }
+  .hero-rain-sway,
+  .hero-rain-svg {
+    animation: none;
+  }
+  .hero-boil-f0 {
+    animation: none;
+    opacity: 1;
+  }
+  .hero-boil-f1,
+  .hero-boil-f2 {
+    display: none;
+  }
 }
 .hub-hero .hub-hero-split {
   padding: 44px 24px;
@@ -1436,15 +1582,71 @@ body:has(#guide-static) .app-shell {
 .hub-card:hover .hub-card-icon {
   transform: scale(1.06) rotate(-2deg);
 }
+.hub-sketch-icon {
+  display: block;
+  width: 22px;
+  height: 22px;
+  overflow: visible;
+}
+.hub-icon-f0 {
+  opacity: 1;
+}
+.hub-icon-f1,
+.hub-icon-f2 {
+  opacity: 0;
+}
+.hub-card:hover .hub-sketch-icon,
+.hub-card:focus-visible .hub-sketch-icon {
+  animation: hero-boil-tilt 460ms steps(1, end) infinite;
+}
+.hub-card:hover .hub-icon-f0,
+.hub-card:focus-visible .hub-icon-f0 {
+  animation: hero-boil-0 460ms steps(1, end) infinite;
+}
+.hub-card:hover .hub-icon-f1,
+.hub-card:focus-visible .hub-icon-f1 {
+  animation: hero-boil-1 460ms steps(1, end) infinite;
+}
+.hub-card:hover .hub-icon-f2,
+.hub-card:focus-visible .hub-icon-f2 {
+  animation: hero-boil-2 460ms steps(1, end) infinite;
+}
+@media (prefers-reduced-motion: reduce) {
+  .hub-card:hover .hub-sketch-icon,
+  .hub-card:focus-visible .hub-sketch-icon,
+  .hub-card:hover .hub-icon-f0,
+  .hub-card:focus-visible .hub-icon-f0,
+  .hub-card:hover .hub-icon-f1,
+  .hub-card:focus-visible .hub-icon-f1,
+  .hub-card:hover .hub-icon-f2,
+  .hub-card:focus-visible .hub-icon-f2,
+  .hub-card:hover .hub-card-art,
+  .hub-card:focus-visible .hub-card-art,
+  .guide-about-card:hover .hub-about-art,
+  .guide-about-card:focus-visible .hub-about-art {
+    animation: none;
+  }
+  .hub-icon-f0 {
+    opacity: 1;
+  }
+  .hub-icon-f1,
+  .hub-icon-f2 {
+    opacity: 0;
+  }
+}
 .hub-card-art {
   position: absolute;
+  display: block;
   right: -122px;
   top: 54%;
   width: 220px;
   height: 220px;
   max-height: none;
-  object-fit: contain;
-  opacity: 0.18;
+  background-image: var(--art-url);
+  background-repeat: no-repeat;
+  background-size: 300% 100%;
+  background-position: 0% 0%;
+  opacity: 0.24;
   pointer-events: none;
   user-select: none;
   z-index: 0;
@@ -1452,6 +1654,17 @@ body:has(#guide-static) .app-shell {
   -webkit-mask-image: linear-gradient(to left, #000 60%, transparent 100%);
   mask-image: linear-gradient(to left, #000 60%, transparent 100%);
   transition: opacity 180ms ease-out, transform 200ms ease-out;
+}
+@keyframes hub-art-boil {
+  0%, 33.3% {
+    background-position: 0% 0%;
+  }
+  33.4%, 66.6% {
+    background-position: 50% 0%;
+  }
+  66.7%, 100% {
+    background-position: 100% 0%;
+  }
 }
 .hub-card-featured .hub-card-art {
   width: 268px;
@@ -1466,8 +1679,12 @@ body:has(#guide-static) .app-shell {
 .hub-card-featured p {
   max-width: min(500px, calc(100% - 175px));
 }
-.hub-card:hover .hub-card-art {
-  opacity: 0.30;
+.hub-card:hover .hub-card-art,
+.hub-card:focus-visible .hub-card-art,
+.guide-about-card:hover .hub-about-art,
+.guide-about-card:focus-visible .hub-about-art {
+  opacity: 0.36;
+  animation: hub-art-boil 480ms steps(1, end) infinite;
   transform: translateY(-50%) translate(-4px, -2px) scale(1.03);
 }
 .hub-card-featured:hover .hub-card-art {
@@ -1478,7 +1695,7 @@ body:has(#guide-static) .app-shell {
   height: 190px;
   right: -92px;
   top: 54%;
-  opacity: 0.16;
+  opacity: 0.20;
   transform: translateY(-50%);
 }
 .hub-card[data-tone='sky'] {
@@ -1807,6 +2024,10 @@ body:has(#guide-static) .app-shell {
   .use-card,
   .step-card {
     transition: none;
+  }
+  .hub-card-art {
+    animation: none;
+    background-position: 0% 0%;
   }
   .hub-card:hover,
   .hub-card:hover .hub-card-icon,

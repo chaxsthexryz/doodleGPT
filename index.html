@@ -88,6 +88,7 @@
     <!--site-header:home-->
     <main id="main">
       <section class="pg-hero hub-hero">
+        <div id="hero-doodle-rain" class="hub-hero-rain" aria-hidden="true"></div>
         <div class="pg-hero-in hub-hero-split">
           <div class="hub-hero-copy">
             <h1 class="pg-title">Creative <span class="pg-mark">pen &amp; paper</span> tools in your browser.</h1>
@@ -111,10 +112,26 @@
 
         <div class="hub-grid hub-grid-3">
           <a class="hub-card hub-card-featured" data-tone="sky" href="/text-to-handwriting/">
-            <img class="hub-card-art" src="/art/tool-handwriting.webp" alt="" aria-hidden="true" loading="lazy" decoding="async" />
+            <span class="hub-card-art" style="--art-url: url('/art/tool-handwriting-boil.webp'); --art-delay: 0s;" aria-hidden="true"></span>
             <div class="hub-card-top">
               <span class="hub-card-icon" data-tone="sky" aria-hidden="true">
-                <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20h9" /><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z" /></svg>
+                <svg class="hub-sketch-icon" viewBox="0 0 28 28" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round">
+                  <g class="hub-icon-f0">
+                    <path d="M5 23.2Q13.5 22.1 22.8 23" />
+                    <path d="M7.2 19.6 8.3 15.1 18.6 4.8C19.6 3.9 21 4 21.8 4.9 22.7 5.8 22.8 7.2 21.8 8.2L11.6 18.4 7.2 19.6Z" />
+                    <path d="M16.9 6.6 20 9.7" />
+                  </g>
+                  <g class="hub-icon-f1">
+                    <path d="M5.2 22.8Q14 23.3 22.6 22.5" />
+                    <path d="M7.5 19.3 8.1 14.9 18.9 5C19.9 4.1 21.2 4.2 22.1 5.1 22.9 6 22.6 7.5 21.6 8.5L11.4 18.7 7.5 19.3Z" />
+                    <path d="M17.2 6.8 19.8 9.9" />
+                  </g>
+                  <g class="hub-icon-f2">
+                    <path d="M4.8 23.4Q14.2 22.4 23.1 23.2" />
+                    <path d="M7 19.8 8.5 15.3 18.4 4.6C19.4 3.7 20.9 3.9 21.7 4.7 22.5 5.6 22.9 7 21.9 8L11.9 18.2 7 19.8Z" />
+                    <path d="M16.7 6.4 20.2 9.5" />
+                  </g>
+                </svg>
               </span>
             </div>
             <h3>Text to Handwriting</h3>
@@ -126,10 +143,20 @@
           </a>
 
           <a class="hub-card" data-tone="indigo" href="/cursive-generator/">
-            <img class="hub-card-art" src="/art/tool-cursive.webp" alt="" aria-hidden="true" loading="lazy" decoding="async" />
+            <span class="hub-card-art" style="--art-url: url('/art/tool-cursive-boil.webp'); --art-delay: -0.22s;" aria-hidden="true"></span>
             <div class="hub-card-top">
               <span class="hub-card-icon" data-tone="indigo" aria-hidden="true">
-                <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 17c3.5-5 6.5-10 9.5-10 2.5 0 1.5 9 4 9 2 0 3.5-3.5 4.5-6" /></svg>
+                <svg class="hub-sketch-icon" viewBox="0 0 28 28" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round">
+                  <g class="hub-icon-f0">
+                    <path d="M4 19.2C6.8 14.5 9.2 7.8 12.2 8.2 14.8 8.6 11.4 18.5 14.5 19.1 17.8 19.6 20.8 9.2 24 12.5" />
+                  </g>
+                  <g class="hub-icon-f1">
+                    <path d="M4.2 18.8C7.1 14.1 9 8.1 12 8.5 14.6 8.9 11.7 18.2 14.8 18.8 18 19.3 20.5 9.6 23.8 12.8" />
+                  </g>
+                  <g class="hub-icon-f2">
+                    <path d="M3.8 19.5C6.5 14.9 9.5 7.5 12.5 8 15 8.4 11.2 18.8 14.3 19.4 17.6 19.8 21 8.9 24.1 12.2" />
+                  </g>
+                </svg>
               </span>
             </div>
             <h3>Cursive Generator</h3>
@@ -141,10 +168,23 @@
           </a>
 
           <a class="hub-card" data-tone="emerald" href="/signature-generator/">
-            <img class="hub-card-art" src="/art/tool-signature.webp" alt="" aria-hidden="true" loading="lazy" decoding="async" />
+            <span class="hub-card-art" style="--art-url: url('/art/tool-signature-boil.webp'); --art-delay: -0.44s;" aria-hidden="true"></span>
             <div class="hub-card-top">
               <span class="hub-card-icon" data-tone="emerald" aria-hidden="true">
-                <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M20 20H7" /><path d="M4 17c2.5-3 4.5-8 6.5-8 1.5 0 1 6 3 6s3-4 4.5-4c1 0 1.5 2 2 2" /></svg>
+                <svg class="hub-sketch-icon" viewBox="0 0 28 28" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round">
+                  <g class="hub-icon-f0">
+                    <path d="M5.2 18.2C7.4 11.8 10.6 6.8 12.6 8.2 14.2 9.4 10.8 16.8 13.4 17.2 15.8 17.5 18 11.6 19.6 12.2 21.1 12.8 20.8 16.4 23.2 15.6" />
+                    <path d="M5 22.6Q14.5 21.2 23.5 22.1" />
+                  </g>
+                  <g class="hub-icon-f1">
+                    <path d="M5.4 17.9C7.6 11.5 10.3 7.1 12.4 8.5 14 9.7 11.1 16.5 13.6 16.9 16 17.2 17.8 11.9 19.4 12.5 20.9 13.1 21 16.1 23.4 15.3" />
+                    <path d="M5.2 22.3Q14.2 21.7 23.3 22.4" />
+                  </g>
+                  <g class="hub-icon-f2">
+                    <path d="M5 18.5C7.1 12.1 10.9 6.6 12.8 8 14.4 9.1 10.6 17.1 13.2 17.5 15.5 17.8 18.3 11.3 19.8 12 21.3 12.6 20.6 16.7 23 15.9" />
+                    <path d="M4.8 22.8Q14.8 20.9 23.7 21.9" />
+                  </g>
+                </svg>
               </span>
             </div>
             <h3>Handwritten Signature Generator</h3>
@@ -156,10 +196,29 @@
           </a>
 
           <a class="hub-card" data-tone="violet" href="/wet-ink/">
-            <img class="hub-card-art" src="/art/tool-wet-ink.webp" alt="" aria-hidden="true" loading="lazy" decoding="async" />
+            <span class="hub-card-art" style="--art-url: url('/art/tool-wet-ink-boil.webp'); --art-delay: -0.12s;" aria-hidden="true"></span>
             <div class="hub-card-top">
               <span class="hub-card-icon" data-tone="violet" aria-hidden="true">
-                <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 19 19 12 22 15 15 22z" /><path d="m18 13-1.5-7.5L2 2l3.5 14.5L13 18z" /><path d="m2 2 7.586 7.586" /><circle cx="11" cy="11" r="2" /></svg>
+                <svg class="hub-sketch-icon" viewBox="0 0 28 28" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round">
+                  <g class="hub-icon-f0">
+                    <path d="M14 4.4 19.6 13.6 17.1 21.8H10.9L8.4 13.6Z" />
+                    <path d="M14 4.4V12.5" />
+                    <circle cx="14" cy="14.2" r="1.4" />
+                    <path d="M9.6 24.4H18.4" />
+                  </g>
+                  <g class="hub-icon-f1">
+                    <path d="M14.2 4.6 19.4 13.8 16.9 21.6H11.1L8.6 13.5Z" />
+                    <path d="M14.1 4.6 14 12.6" />
+                    <circle cx="14" cy="14.3" r="1.45" />
+                    <path d="M9.8 24.2Q14 24.8 18.2 24.2" />
+                  </g>
+                  <g class="hub-icon-f2">
+                    <path d="M13.8 4.2 19.8 13.4 17.3 22H10.7L8.2 13.8Z" />
+                    <path d="M13.9 4.2 14 12.4" />
+                    <circle cx="14" cy="14" r="1.35" />
+                    <path d="M9.4 24.6Q14 24.1 18.6 24.5" />
+                  </g>
+                </svg>
               </span>
             </div>
             <h3>Calligraphy &amp; Wet Ink Studio</h3>
@@ -171,10 +230,23 @@
           </a>
 
           <a class="hub-card" data-tone="amber" href="/doodle-generator/">
-            <img class="hub-card-art" src="/art/tool-doodle.webp" alt="" aria-hidden="true" loading="lazy" decoding="async" />
+            <span class="hub-card-art" style="--art-url: url('/art/tool-doodle-boil.webp'); --art-delay: -0.34s;" aria-hidden="true"></span>
             <div class="hub-card-top">
               <span class="hub-card-icon" data-tone="amber" aria-hidden="true">
-                <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l1.8 4.7L18.5 9.5l-4.7 1.8L12 16l-1.8-4.7L5.5 9.5l4.7-1.8Z" /><path d="M19 15l.8 2.2L22 18l-2.2.8L19 21l-.8-2.2L16 18l2.2-.8Z" /></svg>
+                <svg class="hub-sketch-icon" viewBox="0 0 28 28" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round">
+                  <g class="hub-icon-f0">
+                    <path d="M12.5 4.5Q13.6 10.6 19.5 11.8Q13.8 12.9 12.6 19Q11.4 12.8 5.5 11.7Q11.2 10.5 12.5 4.5Z" />
+                    <path d="M21 17.5V22.5M18.5 20H23.5" />
+                  </g>
+                  <g class="hub-icon-f1">
+                    <path d="M12.7 4.8Q13.4 10.8 19.2 11.6Q13.6 13.1 12.4 18.8Q11.6 12.6 5.8 11.9Q11.4 10.3 12.7 4.8Z" />
+                    <path d="M21.2 17.3 20.8 22.6M18.6 19.8 23.6 20.2" />
+                  </g>
+                  <g class="hub-icon-f2">
+                    <path d="M12.3 4.3Q13.8 10.4 19.7 12Q14 12.7 12.8 19.2Q11.2 13 5.3 11.5Q11 10.7 12.3 4.3Z" />
+                    <path d="M20.8 17.7 21.2 22.4M18.4 20.2 23.4 19.8" />
+                  </g>
+                </svg>
               </span>
             </div>
             <h3>Doodle &amp; Single-Line SVG Generator</h3>
@@ -200,19 +272,19 @@
         </div>
         <div class="hub-grid hub-grid-3">
           <a class="hub-card" href="/guides/text-to-handwriting-guide/">
-            <img class="hub-card-art" src="/art/guide-book.webp" alt="" aria-hidden="true" loading="lazy" decoding="async" />
+            <span class="hub-card-art" style="--art-url: url('/art/guide-book-boil.webp'); --art-delay: -0.18s;" aria-hidden="true"></span>
             <h3>Formatting &amp; Styling Realistic Handwritten Notes</h3>
             <p>Pick a handwriting style, adjust spacing and neatness, choose a pen, and export clean pages.</p>
             <span class="hub-card-cta">Read guide →</span>
           </a>
           <a class="hub-card" href="/guides/custom-lined-paper-pdf/">
-            <img class="hub-card-art" src="/art/guide-clipboard.webp" alt="" aria-hidden="true" loading="lazy" decoding="async" />
+            <span class="hub-card-art" style="--art-url: url('/art/guide-clipboard-boil.webp'); --art-delay: -0.40s;" aria-hidden="true"></span>
             <h3>How to Write on Uploaded Lined Paper &amp; PDF Worksheets</h3>
             <p>Upload any notebook scan or PDF form, match the line spacing, and line up your notes.</p>
             <span class="hub-card-cta">Read guide →</span>
           </a>
           <a class="hub-card" href="/guides/single-line-svg-cricut-plotter/">
-            <img class="hub-card-art" src="/art/guide-plotter.webp" alt="" aria-hidden="true" loading="lazy" decoding="async" />
+            <span class="hub-card-art" style="--art-url: url('/art/guide-plotter-boil.webp'); --art-delay: -0.08s;" aria-hidden="true"></span>
             <h3>Exporting Single-Line SVG Handwriting for Cricut &amp; Plotters</h3>
             <p>Export single-line SVG paths so Cricut pens and plotters draw each letter once instead of twice.</p>
             <span class="hub-card-cta">Read guide →</span>
@@ -240,7 +312,7 @@
             </p>
           </div>
           <div class="guide-about-card">
-            <img class="hub-card-art hub-about-art" src="/art/about-plane.webp" alt="" aria-hidden="true" loading="lazy" decoding="async" />
+            <span class="hub-card-art hub-about-art" style="--art-url: url('/art/about-plane-boil.webp'); --art-delay: -0.28s;" aria-hidden="true"></span>
             <ul class="guide-about-list">
               <li>
                 <strong>Real pen strokes</strong>
