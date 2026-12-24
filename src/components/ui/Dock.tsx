@@ -282,7 +282,8 @@ export function Dock<T extends string>({ open, onOpen, items, children }: DockPr
 
   useLayoutEffect(() => {
     if (phone) place()
-  }, [phone, isOpen, last, place])
+    // hasTools: an item added while its sheet is open is brought into view.
+  }, [phone, isOpen, last, hasTools, place])
 
   useEffect(() => {
     if (!body) return

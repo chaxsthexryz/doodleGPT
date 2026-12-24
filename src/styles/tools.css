@@ -2282,6 +2282,15 @@
   transition: background-color 140ms ease-out, border-color 140ms ease-out, color 140ms ease-out;
 }
 
+/* Four buttons only fit beside Undo and Redo without their icons. */
+.ed-toolbar-actions:has(> :nth-child(4)) svg {
+  display: none;
+}
+
+.wet-doodle-panel {
+  padding: 4px 0;
+}
+
 .ed-toolbar .wet-draw-btn:hover {
   border-color: var(--color-ink-subtle);
 }

@@ -96,6 +96,21 @@ assert(
   'readWetDraft preserves optional bgPhoto opacity, brightness & blur'
 )
 
+const doodleData = { prompt: 'a cat', strokes: [[[0, 1], [2, 3]]] as Array<Array<[number, number]>>, color: '#00aabf', specialInkId: null, lineWidth: 2.2, seed: 7 }
+const doodleDraft: WetDraft = {
+  ...validDraft,
+  pages: [
+    {
+      ...validDraft.pages[0],
+      images: [
+        { id: 'dood-1', kind: 'doodle', doodleData, name: 'a cat', src: 'data:image/png;base64,AA==', naturalWidth: 10, naturalHeight: 10, xPct: 50, yPct: 50, widthPct: 20, rotation: 0, opacity: 1, zOrder: 'front' },
+      ],
+    },
+  ],
+}
+const readDoodle = readWetDraft(JSON.parse(JSON.stringify(doodleDraft)))?.pages[0].images[0]
+assert(readDoodle?.kind === 'doodle' && JSON.stringify(readDoodle.doodleData) === JSON.stringify(doodleData), 'a doodle in a saved draft can still be recolored')
+
 const mixed = toWetText('Zoë 李')
 assert(mixed.unsupported.length === 1 && mixed.unsupported[0] === '李', 'toWetText flags CJK char')
 assert(mixed.text.startsWith('Zo') && !mixed.text.includes('李'), 'toWetText keeps supported letters')

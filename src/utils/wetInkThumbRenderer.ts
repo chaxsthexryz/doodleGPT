@@ -210,7 +210,8 @@ export class WetInkSignatureRenderer {
 
   /** Waits in the background until the GPU is ready. Drawing works without it, but then freezes the page meanwhile. */
   ready(): Promise<void> {
-    return (this.warming ??= this.warmUp())
+    // Once something was drawn the programs are ready, and warming up now would mark that drawing.
+    return (this.warming ??= this.activeLiveId ? Promise.resolve() : this.warmUp())
   }
 
   private async warmUp(): Promise<void> {

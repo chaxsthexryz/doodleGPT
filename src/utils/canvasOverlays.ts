@@ -241,10 +241,39 @@ export function computeCroppedItemDrag(opts: {
   }
 }
 
+/** What a doodle on the page was drawn from, so its ink and thickness can change later. Always replaced, never changed in place. */
+export interface CanvasDoodleData {
+  prompt: string
+  /** Lines in a square of DOODLE_BOX units. */
+  strokes: Array<Array<[number, number]>>
+  color: string
+  specialInkId: string | null
+  /** Pen width in millimetres on a drawing about 11 cm wide. */
+  lineWidth: number
+  seed: number
+}
+
+export const DOODLE_BOX = 520
+
+/** Makes a take fill the box, in the middle, so the same thickness looks the same on small and large drawings. */
+export function fitDoodleStrokes(strokes: CanvasDoodleData['strokes']): CanvasDoodleData['strokes'] {
+  const xs = strokes.flatMap((s) => s.map((p) => p[0]))
+  const ys = strokes.flatMap((s) => s.map((p) => p[1]))
+  const x0 = Math.min(...xs)
+  const x1 = Math.max(...xs)
+  const y0 = Math.min(...ys)
+  const y1 = Math.max(...ys)
+  const k = DOODLE_BOX / Math.max(1, x1 - x0, y1 - y0)
+  const at = (v: number, mid: number) => Math.round(((v - mid) * k + DOODLE_BOX / 2) * 10) / 10
+  return strokes.map((s) => s.map(([x, y]) => [at(x, (x0 + x1) / 2), at(y, (y0 + y1) / 2)]))
+}
+
 export interface CanvasImageItem {
   id: string
-  kind?: 'image' | 'text'
+  /** A doodle behaves like an image everywhere, except that it is redrawn instead of cropped. */
+  kind?: 'image' | 'text' | 'doodle'
   textData?: CanvasTextData
+  doodleData?: CanvasDoodleData
   name: string
   src: string
   naturalWidth: number
@@ -299,7 +328,7 @@ export function buildImageInkLayers(opts: {
     rows.push({
       id: im.id,
       label,
-      kind: isText ? 'note' : 'image',
+      kind: isText ? 'note' : im.kind === 'doodle' ? 'doodle' : 'image',
       thumbSrc: isText ? undefined : im.src,
       selected: selectedId === im.id,
       hidden: Boolean(im.hidden),
@@ -338,7 +367,7 @@ export function buildImageInkLayers(opts: {
     rows.push({
       id: im.id,
       label,
-      kind: isText ? 'note' : 'image',
+      kind: isText ? 'note' : im.kind === 'doodle' ? 'doodle' : 'image',
       thumbSrc: isText ? undefined : im.src,
       selected: selectedId === im.id,
       hidden: Boolean(im.hidden),

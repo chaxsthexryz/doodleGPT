@@ -3,7 +3,7 @@ import { StageBar, stageRoom, useStage } from './ui/StageBar'
 import { TextReflowPreview, textReflow, widthDragBox, type TextReflow, type TextWidthDrag } from './ui/TextReflow'
 import { MultiSelectActions, useMultiSelect } from './ui/MultiSelect'
 import { BgPhotoLayer } from './ui/BgPhotoLayer'
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import { Suspense, lazy, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import {
   ArrowDownToLine,
   ArrowUpToLine,
@@ -25,6 +25,7 @@ import {
   RotateCw,
   Signature,
   SlidersHorizontal,
+  Sparkles,
   StickyNote,
   TextCursorInput,
   Trash2,
@@ -42,6 +43,7 @@ import {
 import {
   DEFAULT_IMAGE_CROP,
   DEFAULT_INK_TRANSFORM,
+  DOODLE_BOX,
   TEXT_DRAG_MIME,
   buildImageInkLayers,
   computeCornerResizeSnap,
@@ -62,6 +64,7 @@ import {
   reorderImageInkLayers,
   sanitizeDownloadName,
   snapAngle,
+  type CanvasDoodleData,
   type CanvasImageItem,
   type CanvasTextData,
   type FrozenInkLayer,
@@ -74,6 +77,9 @@ import {
   tiltedBox,
 } from '../utils/canvasOverlays'
 import { WetInkSignatureRenderer, startInk, warmUpInk, type InkEngine, type LiveWetInkSession, type WetSignatureBitmap } from '../utils/wetInkThumbRenderer'
+import { buildDoodlePaths, plainDoodlePicture } from '../utils/doodlePaths'
+import { findFreeSpot } from '../utils/freeSpot'
+import type { DrawingBlock } from '../types/letter'
 import { CroppedOverlayImage } from './ui/CroppedOverlayImage'
 import { LayersPopover } from './ui/LayersPopover'
 import { StudioPageRail } from './ui/StudioPageRail'
@@ -83,7 +89,7 @@ import { SidePanelToggle } from './ui/SidePanelToggle'
 import { ToolButton } from './ui/ToolButton'
 import { DEFAULT_PARAMETERS } from '../vendor/wet-ink/presets/default-parameters.js'
 import { PAPER_PRESETS, PAPER_PRESET_KEYS } from '../vendor/wet-ink/presets/paper-presets.js'
-import { previewInk } from '../data/templates'
+import { createDoodleBlock, previewInk } from '../data/templates'
 import { WRITER_PREVIEWS } from '../data/writerPreviews'
 import { QUALITY_LEVELS } from '../vendor/wet-ink/presets/quality-levels.js'
 import { describeScene } from '../vendor/wet-ink/renderer/scene-description.js'
@@ -147,7 +153,21 @@ function pageThumbSize(paper: HTMLElement | null) {
   return { w: Math.round(paper.clientWidth * k), h: Math.round(paper.clientHeight * k) }
 }
 
-type PopId = 'size' | 'neat' | 'hand' | 'pen' | 'ink' | 'paper' | 'download' | 'text' | 'add' | 'pages'
+type PopId = 'size' | 'neat' | 'hand' | 'pen' | 'ink' | 'paper' | 'download' | 'text' | 'add' | 'doodle' | 'pages'
+
+/** Loaded when Doodle opens: it brings the drawing engine, its workers and then the 60 MB model. */
+const WetDoodlePad = lazy(() =>
+  import('./WetDoodlePad').catch(() => ({
+    default: () => (
+      <p className="ri-error" role="alert">
+        Could not open Doodle. Check your connection and reload the page.
+      </p>
+    ),
+  }))
+)
+
+const DOODLE_PAGE = { width: 136, height: 136 }
+const DOODLE_LINE = { min: 0.8, max: 5, start: 2.2 }
 
 const HANDS: Array<{ id: string; label: string; short: string }> = [
   { id: 'own', label: 'Geometric Cursive', short: 'Geometric' },
@@ -221,6 +241,9 @@ interface WetController {
     wrapWidthMm?: number
     seed: number
   }) => { session: LiveWetInkSession | null; waitingForLearned: boolean } | null
+  /** Gets the drawing for text boxes and doodles ready in the background, so the first one does not freeze the page. */
+  warmFloating: () => Promise<void>
+  renderDoodle: (data: CanvasDoodleData, targetLongEdge?: number) => WetSignatureBitmap | null
   exportFreehandStrokes: () => SerializedStroke[]
   loadSheet: (sheet: { text: string; freehandStrokes: SerializedStroke[]; style: WetSheetStyle }, instant?: boolean) => void
   clearFreehandStrokes: () => void
@@ -641,6 +664,15 @@ export function WetInkStudio({
   const liveRafRef = useRef<number>(0)
   const liveLastTsRef = useRef<number>(0)
   const flushLiveTextRef = useRef<() => CanvasImageItem[]>(() => canvasStateRef.current.images)
+  /** The doodle idea being worked on, with its four takes. */
+  const [doodle, setDoodle] = useState<DrawingBlock | null>(null)
+  /** Doodle was asked for. On desktop its panel then takes the place of the text field; phones show it in the 'doodle' sheet. */
+  const [doodleOpen, setDoodleOpen] = useState(false)
+  /** The doodle on the page these takes belong to: while it is selected, picking another take replaces it. */
+  const doodleTargetRef = useRef<string | null>(null)
+  /** A change to a doodle that is not drawn yet (a slider being dragged), so the controls follow at once. */
+  const [doodleEdit, setDoodleEdit] = useState<{ id: string; data: CanvasDoodleData } | null>(null)
+  const doodleEditRef = useRef<{ id: string; data: CanvasDoodleData } | null>(null)
 
   const unfreezeForRedraw = (clearSel = false, resetTransform = false) => {
     setFrozenInk(null)
@@ -1520,6 +1552,14 @@ export function WetInkStudio({
       drawFrame()
     }
 
+    const getFloatRenderer = () =>
+      (floatRenderer ??= new WetInkSignatureRenderer({
+        page: { width: 280, height: 140 },
+        canvasW: 3054,
+        canvasH: 1527,
+        simDetail: 1280,
+      }))
+
     const buildFloatingWetPlan = (opts: {
       text: string
       hand: string
@@ -1535,14 +1575,7 @@ export function WetInkStudio({
     }) => {
       const clean = String(opts.text || '').trim()
       if (!clean) return null
-      if (!floatRenderer) {
-        floatRenderer = new WetInkSignatureRenderer({
-          page: { width: 280, height: 140 },
-          canvasW: 3054,
-          canvasH: 1527,
-          simDetail: 1280,
-        })
-      }
+      const renderer = getFloatRenderer()
       const wrapMm = typeof opts.wrapWidthMm === 'number' && opts.wrapWidthMm > 0
         ? Math.max(24, Math.min(260, opts.wrapWidthMm))
         : 152
@@ -1572,7 +1605,7 @@ export function WetInkStudio({
         const learnedWords = learnedHandwriting.find(clean, opts.hand)
         if (!learnedWords) {
           waitingForLearned = true
-          if (!floatRenderer.available) return { plan: null, paths: null, minWrapMm, boxSettings, waitingForLearned: true }
+          if (!renderer.available) return { plan: null, paths: null, minWrapMm, boxSettings, waitingForLearned: true }
           paths = layOutHandwriting(clean, boxSettings, boxPage, opts.seed)
         } else {
           minWrapMm = measureText(clean, learnedWords).word * boxSettings.letterSize * 1.01
@@ -1582,7 +1615,7 @@ export function WetInkStudio({
           }
         }
       }
-      if (!floatRenderer.available || !paths?.length) {
+      if (!renderer.available || !paths?.length) {
         return waitingForLearned ? { plan: null, paths: null, minWrapMm, boxSettings, waitingForLearned: true } : null
       }
       const plan = performPaths(paths, boxSettings, boxPage, opts.seed, {
@@ -1836,6 +1869,20 @@ export function WetInkStudio({
           waitingForLearned: built.waitingForLearned,
         }
       },
+      warmFloating() {
+        return getFloatRenderer().ready()
+      },
+      renderDoodle(data, targetLongEdge) {
+        const renderer = getFloatRenderer()
+        if (!renderer.available) return null
+        const penSettings: Record<string, any> = { ...DEFAULT_PARAMETERS, ruling: 'none' }
+        applyWetNibToSettings(penSettings, 'fountain-medium', data.specialInkId)
+        applyWetInkToSettings(penSettings, data.color, data.specialInkId)
+        Object.assign(penSettings, { nibWidth: data.lineWidth, pace: 1.45, drawingLooseness: 0.12 })
+        const paths = buildDoodlePaths(data.strokes, DOODLE_BOX, DOODLE_PAGE)
+        const plan = performPaths(paths, penSettings, DOODLE_PAGE, data.seed, { calligraphic: false })
+        return renderer.render(plan, penSettings, data.seed, targetLongEdge)
+      },
       clearSheet() {
         clearTimeout(replanTimer)
         changePending = false
@@ -2021,16 +2068,26 @@ export function WetInkStudio({
     }
 
     const drawOverlay = async (imItem: CanvasImageItem) => {
-      const im = await loadImg(imItem.src)
+      // A doodle made bigger than its picture is drawn again at the download size, so its lines stay sharp.
+      const grown = ((imItem.widthPct / 100) * expW) / Math.max(1, imItem.naturalWidth)
+      const sharp =
+        imItem.doodleData && grown > 1.1
+          ? controllerRef.current?.renderDoodle(
+              imItem.doodleData,
+              Math.min(3840, Math.round(Math.max(imItem.naturalWidth, imItem.naturalHeight) * grown))
+            )
+          : null
+      const im = sharp?.canvas ?? (await loadImg(imItem.src))
+      const { width: imW, height: imH } = im
       const c = imItem.kind === 'text' ? DEFAULT_IMAGE_CROP : normalizeImageCrop(imItem.crop)
       const visW = Math.max(0.15, 1 - c.left - c.right)
       const visH = Math.max(0.15, 1 - c.top - c.bottom)
       const wPx = (imItem.widthPct / 100) * expW
       const hPx = wPx * ((imItem.naturalHeight * visH) / Math.max(1, imItem.naturalWidth * visW))
-      const sx = c.left * im.naturalWidth
-      const sy = c.top * im.naturalHeight
-      const sw = Math.max(1, visW * im.naturalWidth)
-      const sh = Math.max(1, visH * im.naturalHeight)
+      const sx = c.left * imW
+      const sy = c.top * imH
+      const sw = Math.max(1, visW * imW)
+      const sh = Math.max(1, visH * imH)
       const cx = (imItem.xPct / 100) * expW
       const cy = (imItem.yPct / 100) * expH
       ctx.save()
@@ -2540,8 +2597,14 @@ export function WetInkStudio({
     }
   }, [])
 
+  const dropDoodleEdit = () => {
+    doodleEditRef.current = null
+    setDoodleEdit(null)
+  }
+
   const restoreSnapshot = useCallback((snap: WetCanvasSnapshot) => {
     cancelAllLiveText()
+    dropDoodleEdit()
     editedRef.current = true
     lastTextHistoryAtRef.current = 0
     pendingAnchorRef.current = null
@@ -3007,6 +3070,119 @@ export function WetInkStudio({
     }
   }
 
+  /** Draws a doodle and puts it on the page: in place of `target`, or as a new item on a free spot. */
+  const putDoodle = (data: CanvasDoodleData, target?: CanvasImageItem) => {
+    // The same offscreen ink writes text boxes live; one still being written is finished first.
+    const images = flushLiveTextRef.current()
+    const pic = controllerRef.current?.renderDoodle(data) ?? plainDoodlePicture(data.strokes, data.color, data.lineWidth * 4)
+    const longPx = Math.max(pic.width, pic.height)
+    const look = {
+      kind: 'doodle' as const,
+      doodleData: data,
+      name: data.prompt,
+      src: pic.dataUrl,
+      naturalWidth: pic.width,
+      naturalHeight: pic.height,
+    }
+    let next: CanvasImageItem[]
+    if (target) {
+      pushHistory(captureCanvasSnapshot(), true)
+      const longPct = (target.widthPct * Math.max(target.naturalWidth, target.naturalHeight)) / target.naturalWidth
+      next = images.map((im) => (im.id === target.id ? { ...im, ...look, widthPct: (longPct * pic.width) / longPx } : im))
+    } else {
+      trackFeature('doodle')
+      freezeInkSoon()
+      pushHistory()
+      const W = frameRef.current?.offsetWidth || 1
+      const H = frameRef.current?.offsetHeight || 1
+      const w = (0.42 * Math.min(W, H) * pic.width) / longPx
+      const h = (w * pic.height) / pic.width
+      const pad = 0.04 * Math.min(W, H)
+      const taken = selectItems().map((b) => ({
+        x: (b.left / 100) * W,
+        y: (b.top / 100) * H,
+        w: ((b.right - b.left) / 100) * W,
+        h: ((b.bottom - b.top) / 100) * H,
+      }))
+      const spot = findFreeSpot(w, h, { x: pad, y: pad, w: W - pad * 2, h: H - pad * 2 }, taken)
+      const id = `dood-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`
+      next = [
+        ...images,
+        {
+          ...look,
+          id,
+          xPct: ((spot.x + w / 2) / W) * 100,
+          yPct: ((spot.y + h / 2) / H) * 100,
+          widthPct: (w / W) * 100,
+          rotation: 0,
+          opacity: 1,
+          zOrder: 'front',
+        },
+      ]
+      doodleTargetRef.current = id
+      if (freehandOn) {
+        setFreehandOn(false)
+        controllerRef.current?.setFreehand(false)
+      }
+      setCroppingId(null)
+      setSelectedId(id)
+    }
+    canvasStateRef.current.images = next
+    setImages(next)
+  }
+
+  /** Runs `change` with a doodle's newest settings once the ink is ready; of several quick calls only the last one draws. */
+  const editDoodle = async (edit: { id: string; data: CanvasDoodleData }, waitMs = 0) => {
+    doodleEditRef.current = edit
+    setDoodleEdit(edit)
+    if (waitMs) await new Promise((done) => window.setTimeout(done, waitMs))
+    await controllerRef.current?.warmFloating()
+    if (doodleEditRef.current !== edit) return
+    dropDoodleEdit()
+    const target = canvasStateRef.current.images.find((im) => im.id === edit.id)
+    if (target || !edit.id) putDoodle(edit.data, target)
+  }
+
+  const updateDoodle = (item: CanvasImageItem, patch: Partial<CanvasDoodleData>) => {
+    const pending = doodleEditRef.current
+    const data = pending?.id === item.id ? pending.data : item.doodleData!
+    void editDoodle({ id: item.id, data: { ...data, ...patch } }, 90)
+  }
+
+  const pickDoodleTake = (take: Pick<CanvasDoodleData, 'prompt' | 'strokes' | 'seed'>) => {
+    const { images: all, selectedId: sel } = canvasStateRef.current
+    const target = all.find((im) => im.id === sel && im.id === doodleTargetRef.current)
+    const look = target?.doodleData ?? { color: inkColor, specialInkId, lineWidth: DOODLE_LINE.start }
+    void editDoodle({ id: target?.id ?? '', data: { ...look, ...take } })
+  }
+
+  const openDoodle = () => {
+    // Takes that already gave a doodle are done with, so Doodle starts with a new idea.
+    if (doodleTargetRef.current) setDoodle(null)
+    doodleTargetRef.current = null
+    setSelectedId(null)
+    showDoodlePanel()
+  }
+
+  const redrawDoodle = (item: CanvasImageItem) => {
+    doodleTargetRef.current = item.id
+    setDoodle(createDoodleBlock(0, 0, item.doodleData!.prompt, item.doodleData!.color))
+    showDoodlePanel()
+  }
+
+  const showDoodlePanel = () => {
+    void controllerRef.current?.warmFloating()
+    setDoodleOpen(true)
+    if (phone) setOpenPop('doodle')
+    else setPanelHidden(false)
+  }
+
+  // Going to the text again brings its field back.
+  useEffect(() => {
+    if (selectedId === 'ink' || images.some((im) => im.id === selectedId && im.kind === 'text')) setDoodleOpen(false)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [selectedId])
+
   const updateTextLayer = (
     id: string,
     patch: Partial<CanvasTextData>,
@@ -3170,7 +3346,7 @@ export function WetInkStudio({
       return {
         ...imgItem,
         textData: imgItem.textData ? { ...imgItem.textData } : undefined,
-        id: `${imgItem.kind === 'text' ? 'txt' : 'img'}-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`,
+        id: `${imgItem.kind === 'text' ? 'txt' : imgItem.kind === 'doodle' ? 'dood' : 'img'}-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`,
         xPct: imgItem.xPct + 4,
         yPct: imgItem.yPct + 4,
         hidden: false,
@@ -3257,32 +3433,40 @@ export function WetInkStudio({
     const [copyId] = duplicateItems([id])
     if (!copyId) return
     setSelectedId(copyId)
-    const isText = id === 'ink' ? Boolean(typed.trim()) : all.find((im) => im.id === id)?.kind === 'text'
-    toast(isText ? 'Duplicated text' : id !== 'ink' ? 'Duplicated image' : isSignature ? 'Duplicated signature' : 'Duplicated ink layer')
+    const kind = id === 'ink' ? (typed.trim() ? 'text' : null) : all.find((im) => im.id === id)?.kind ?? 'image'
+    toast(kind ? `Duplicated ${kind}` : isSignature ? 'Duplicated signature' : 'Duplicated ink layer')
+  }
+
+  const selectItems = () => {
+    const el = frameRef.current
+    const aspect = el ? el.offsetWidth / Math.max(1, el.offsetHeight) : 1
+    const box = inkHidden || !hasInk ? null : frozenInk?.boxPct ?? textBoxPct
+    const inkItem = box && {
+      id: 'ink',
+      groupId: inkTransform.groupId,
+      ...tiltedBox(
+        box.left + box.width / 2 + inkTransform.dxPct,
+        box.top + box.height / 2 + inkTransform.dyPct,
+        box.width * inkTransform.scale,
+        box.height * inkTransform.scale,
+        inkTransform.rotation,
+        aspect
+      ),
+    }
+    return [...overlaySelectItems(images, 'behind', aspect), ...(inkItem ? [inkItem] : []), ...overlaySelectItems(images, 'front', aspect)]
+  }
+
+  /** What double-click does: text is edited in the side panel, an image is cropped, a doodle has neither. */
+  const editItem = (im: CanvasImageItem) => {
+    if (im.kind === 'text') setEditingTextId(im.id)
+    else if (im.kind !== 'doodle') setCroppingId(im.id)
   }
 
   const multi = useMultiSelect({
     scrollRef: stageScrollRef,
     pageRef: frameRef,
     enabled: active && !freehandOn && !croppingId,
-    getItems: () => {
-      const el = frameRef.current
-      const aspect = el ? el.offsetWidth / Math.max(1, el.offsetHeight) : 1
-      const box = inkHidden || !hasInk ? null : frozenInk?.boxPct ?? textBoxPct
-      const inkItem = box && {
-        id: 'ink',
-        groupId: inkTransform.groupId,
-        ...tiltedBox(
-          box.left + box.width / 2 + inkTransform.dxPct,
-          box.top + box.height / 2 + inkTransform.dyPct,
-          box.width * inkTransform.scale,
-          box.height * inkTransform.scale,
-          inkTransform.rotation,
-          aspect
-        ),
-      }
-      return [...overlaySelectItems(images, 'behind', aspect), ...(inkItem ? [inkItem] : []), ...overlaySelectItems(images, 'front', aspect)]
-    },
+    getItems: selectItems,
     selectedId,
     select: setSelectedId,
     edit: (id) => {
@@ -3291,8 +3475,8 @@ export function WetInkStudio({
         return
       }
       setSelectedId(id)
-      if (images.find((im) => im.id === id)?.kind === 'text') setEditingTextId(id)
-      else setCroppingId(id)
+      const im = images.find((x) => x.id === id)
+      if (im) editItem(im)
     },
     startMove: (ids) => {
       if (ids.includes('ink')) ensureInkFrozen()
@@ -3445,6 +3629,15 @@ export function WetInkStudio({
     selectedId && selectedId !== 'ink'
       ? images.find((im) => im.id === selectedId && im.kind === 'text' && im.textData) ?? null
       : null
+  const selectedDoodle = images.find((im) => im.id === selectedId && im.doodleData) ?? null
+  /** A doodle's settings as last chosen, also while the new picture is still being drawn. */
+  const selectedDoodleData = selectedDoodle && (doodleEdit?.id === selectedDoodle.id ? doodleEdit.data : selectedDoodle.doodleData!)
+  /** Ink picked while a text box or a doodle is selected goes to that item. */
+  const inkSelectedItem = (patch: { color?: string; specialInkId: string | null }) => {
+    if (selectedTextItem) updateTextLayer(selectedTextItem.id, patch.color ? patch : { ...patch, renderMode: 'wet-ink' }, true)
+    else if (selectedDoodle) updateDoodle(selectedDoodle, patch)
+    return Boolean(selectedTextItem || selectedDoodle)
+  }
   useEffect(() => {
     if (!selectedTextItem?.textData) return
     const td = selectedTextItem.textData
@@ -3470,8 +3663,10 @@ export function WetInkStudio({
 
   const effectiveHandId = selectedTextItem?.textData?.hand ?? hand
   const effectiveNibId = selectedTextItem?.textData?.nibId ?? nibId
-  const effectiveInkColor = selectedTextItem?.textData?.color ?? inkColor
-  const effectiveSpecialInkId = selectedTextItem ? (selectedTextItem.textData?.specialInkId ?? null) : specialInkId
+  /** Ink of the writing itself, for the Hand and Pen previews. */
+  const writingInkColor = selectedTextItem?.textData?.color ?? inkColor
+  const effectiveInkColor = selectedTextItem?.textData?.color ?? selectedDoodleData?.color ?? inkColor
+  const effectiveSpecialInkId = selectedTextItem ? (selectedTextItem.textData?.specialInkId ?? null) : selectedDoodleData ? selectedDoodleData.specialInkId : specialInkId
 
   const effectiveHandObj = HANDS.find((h) => h.id === effectiveHandId) ?? HANDS[0]
   const effectiveHandPreview = WRITER_PREVIEWS[effectiveHandObj.id]
@@ -3635,6 +3830,7 @@ export function WetInkStudio({
 
   const loadSnapshotIntoWorkspace = useCallback((pg: WetStudioPage, clearHistory = true) => {
     cancelAllLiveText()
+    dropDoodleEdit()
     // An edit still under way on the page being left must not move this page's text.
     pendingAnchorRef.current = null
     freezeWhenDoneRef.current = false
@@ -3971,7 +4167,7 @@ export function WetInkStudio({
     { label: 'Write', icon: TextCursorInput, panels: [{ value: 'text', label: 'Text' }] },
     {
       label: 'Style',
-      shared: true,
+      shared: !selectedDoodle,
       icon: Signature,
       panels: [
         { value: 'hand', label: 'Hand' },
@@ -3984,6 +4180,23 @@ export function WetInkStudio({
     { label: 'Paper', icon: StickyNote, panels: [{ value: 'paper', label: 'Paper' }] },
     { label: 'Add', icon: CirclePlus, panels: [{ value: 'add', label: 'Add' }] },
   ]
+  const doodlePad = (
+    <Suspense
+      fallback={
+        <p className="ri-muted" role="status">
+          Preparing doodles…
+        </p>
+      }
+    >
+      <WetDoodlePad
+        doodle={doodle}
+        setDoodle={setDoodle}
+        inkColor={selectedDoodleData?.color ?? inkColor}
+        pageLabel={`page ${activePageIdx + 1}`}
+        onPick={pickDoodleTake}
+      />
+    </Suspense>
+  )
   const doc = (
     <div className="ed-doc">
       <div className="ed-doc-title-wrap">
@@ -4228,6 +4441,18 @@ export function WetInkStudio({
                     <ImagePlus size={14} aria-hidden="true" />
                     Image
                   </button>
+                  {!isSignature && (
+                    <button
+                      type="button"
+                      className="ed-doodle-btn"
+                      aria-expanded={doodleOpen}
+                      title="Type an idea and pick one of four doodles for the sheet"
+                      onClick={openDoodle}
+                    >
+                      <Sparkles size={14} aria-hidden="true" />
+                      Doodle
+                    </button>
+                  )}
                   <button
                     type="button"
                     className="ed-doodle-btn wet-draw-btn"
@@ -4241,6 +4466,22 @@ export function WetInkStudio({
                 </div>
               </div>
 
+              {doodleOpen && !phone && (
+                <>
+                  <div className="ed-elem-bar">
+                    <span className="ed-elem-badge">
+                      <Sparkles size={13} aria-hidden="true" />
+                      <span>Doodle</span>
+                    </span>
+                    <div className="ed-elem-actions">
+                      <button type="button" className="ed-elem-action" onClick={() => setDoodleOpen(false)}>
+                        Done
+                      </button>
+                    </div>
+                  </div>
+                  <div className="ed-elem-panel wet-doodle-panel">{doodlePad}</div>
+                </>
+              )}
               {selectedTextItem && (
                 <div className="ed-elem-bar">
                   <span className="ed-elem-badge">
@@ -4273,6 +4514,7 @@ export function WetInkStudio({
               <textarea
                 ref={textareaRef}
                 className="ed-textarea"
+                hidden={doodleOpen && !phone}
                 aria-label={
                   selectedTextItem
                     ? 'Edit selected text box'
@@ -4424,7 +4666,7 @@ export function WetInkStudio({
                     'Hand',
                     effectiveHandPreview ? (
                       <>
-                        <svg className="ed-pill-hand-svg" viewBox={effectiveHandPreview.viewBox} style={{ color: previewInk(effectiveInkColor) }} aria-hidden="true">
+                        <svg className="ed-pill-hand-svg" viewBox={effectiveHandPreview.viewBox} style={{ color: previewInk(writingInkColor) }} aria-hidden="true">
                           <g fill="none" stroke="currentColor" strokeWidth={2.0} strokeLinecap="round" strokeLinejoin="round">
                             {effectiveHandPreview.paths.map((d, idx) => (
                               <path key={idx} d={d} />
@@ -4474,7 +4716,7 @@ export function WetInkStudio({
                             }}
                           >
                             {hp && (
-                              <svg className="wet-hand-svg" viewBox={hp.viewBox} style={{ color: previewInk(effectiveInkColor) }} aria-hidden="true">
+                              <svg className="wet-hand-svg" viewBox={hp.viewBox} style={{ color: previewInk(writingInkColor) }} aria-hidden="true">
                                 <g fill="none" stroke="currentColor" strokeWidth={2.0} strokeLinecap="round" strokeLinejoin="round">
                                   {hp.paths.map((d, idx) => (
                                     <path key={idx} d={d} />
@@ -4530,7 +4772,7 @@ export function WetInkStudio({
                             })
                           }}
                         >
-                          <WetNibPreview nibId={n.id} color={effectiveInkColor} />
+                          <WetNibPreview nibId={n.id} color={writingInkColor} />
                           <span>{n.label}</span>
                         </button>
                       ))}
@@ -4598,7 +4840,7 @@ export function WetInkStudio({
                   className="ed-popover"
                   {...pillProps('ink')}
                 >
-                  <Panel.Section title={selectedTextItem ? 'Selected text ink' : isSignature ? 'Signature ink' : 'Ink & finishes'}>
+                  <Panel.Section title={selectedTextItem ? 'Selected text ink' : selectedDoodle ? 'Doodle ink' : isSignature ? 'Signature ink' : 'Ink & finishes'}>
                     {!isSignature && <div className="tool-ink-section-label">Standard inks</div>}
                     <div className="ri-swatches">
                       {visibleInks.map((c) => (
@@ -4608,10 +4850,7 @@ export function WetInkStudio({
                           color={c.color}
                           selected={effectiveSpecialInkId === null && effectiveInkColor.toLowerCase() === c.color.toLowerCase()}
                           onClick={() => {
-                            if (selectedTextItem) {
-                              updateTextLayer(selectedTextItem.id, { color: c.color, specialInkId: null }, true)
-                              return
-                            }
+                            if (inkSelectedItem({ color: c.color, specialInkId: null })) return
                             pushHistory()
                             lastUsedTextStyleRef.current = {
                               ...lastUsedTextStyleRef.current,
@@ -4635,10 +4874,7 @@ export function WetInkStudio({
                         aria-hidden="true"
                         value={effectiveInkColor}
                         onChange={(e) => {
-                          if (selectedTextItem) {
-                            updateTextLayer(selectedTextItem.id, { color: e.target.value, specialInkId: null }, true)
-                            return
-                          }
+                          if (inkSelectedItem({ color: e.target.value, specialInkId: null })) return
                           pushHistory(captureCanvasSnapshot(), true)
                           lastUsedTextStyleRef.current = {
                             ...lastUsedTextStyleRef.current,
@@ -4657,10 +4893,7 @@ export function WetInkStudio({
                       color={effectiveInkColor}
                       onPickStart={() => setOpenPop(null)}
                       onChange={(hex) => {
-                        if (selectedTextItem) {
-                          updateTextLayer(selectedTextItem.id, { color: hex, specialInkId: null }, true)
-                          return
-                        }
+                        if (inkSelectedItem({ color: hex, specialInkId: null })) return
                         pushHistory(captureCanvasSnapshot(), true)
                         lastUsedTextStyleRef.current = {
                           ...lastUsedTextStyleRef.current,
@@ -4688,14 +4921,7 @@ export function WetInkStudio({
                                 aria-pressed={active}
                                 onClick={() => {
                                   const nextSpecial = active ? null : sp.id
-                                  if (selectedTextItem) {
-                                    updateTextLayer(
-                                      selectedTextItem.id,
-                                      { specialInkId: nextSpecial, renderMode: 'wet-ink' },
-                                      true
-                                    )
-                                    return
-                                  }
+                                  if (inkSelectedItem({ specialInkId: nextSpecial })) return
                                   pushHistory()
                                   lastUsedTextStyleRef.current = { ...lastUsedTextStyleRef.current, specialInkId: nextSpecial }
                                   setSpecialInkId(nextSpecial)
@@ -5187,8 +5413,7 @@ export function WetInkStudio({
                             e.stopPropagation()
                             if (freehandOn) return
                             setSelectedId(im.id)
-                            if (im.kind === 'text') setEditingTextId(im.id)
-                            else setCroppingId(im.id)
+                            editItem(im)
                           }}
                         />
                       ))}
@@ -5323,8 +5548,7 @@ export function WetInkStudio({
                             e.stopPropagation()
                             if (freehandOn) return
                             setSelectedId(im.id)
-                            if (im.kind === 'text') setEditingTextId(im.id)
-                            else setCroppingId(im.id)
+                            editItem(im)
                           }}
                         />
                       ))}
@@ -5924,8 +6148,7 @@ export function WetInkStudio({
                               onClick={(e) => e.stopPropagation()}
                               onDoubleClick={(e) => {
                                 e.stopPropagation()
-                                if (imgItem.kind === 'text') setEditingTextId(imgItem.id)
-                                else setCroppingId(imgItem.id)
+                                editItem(imgItem)
                               }}
                               onContextMenu={(e) => {
                                 e.preventDefault()
@@ -5957,7 +6180,7 @@ export function WetInkStudio({
                                   onPointerDown={(e) => startImgDrag(e, corner)}
                                 />
                               ))}
-                              {imgItem.kind !== 'text' ? (
+                              {imgItem.kind === 'doodle' ? null : imgItem.kind !== 'text' ? (
                                 (['n', 's', 'e', 'w'] as const).map((edge) => (
                                   <button
                                     key={edge}
@@ -5985,7 +6208,7 @@ export function WetInkStudio({
                               <button
                                 type="button"
                                 className="canva-rotate-handle"
-                                aria-label="Rotate image"
+                                aria-label="Rotate"
                                 title="Drag to tilt"
                                 onPointerDown={(e) => startImgDrag(e, 'rotate')}
                               >
@@ -6030,6 +6253,24 @@ export function WetInkStudio({
                                       : imgItem.textData.font === 'serif'
                                         ? 'Serif'
                                         : 'Clean'}
+                                  </button>
+                                </>
+                              ) : selectedDoodleData ? (
+                                <>
+                                  {!phone && (
+                                    <button type="button" className="canva-float-btn" onClick={() => setOpenPop('ink')}>
+                                      <span
+                                        className="ed-pill-dot"
+                                        style={{ background: effectiveSpecialInkObj?.swatch ?? effectiveInkColor }}
+                                        aria-hidden="true"
+                                      />
+                                      Ink
+                                    </button>
+                                  )}
+                                  <ItemStyle />
+                                  <button type="button" className="canva-float-btn" onClick={() => redrawDoodle(imgItem)}>
+                                    <BarIcon icon={RotateCw} />
+                                    Redraw
                                   </button>
                                 </>
                               ) : croppingImg ? (
@@ -6113,7 +6354,28 @@ export function WetInkStudio({
                                 {imgItem.zOrder === 'front' ? 'Send behind ink' : 'Bring in front'}
                               </button>
                               <span className="selection-sep" aria-hidden="true" />
-                              <label className="canva-float-btn" title="Image opacity">
+                              {selectedDoodleData && (
+                                <label className="canva-float-btn" title="Line thickness">
+                                  <span className="canva-float-label">Thickness</span>
+                                  <input
+                                    type="range"
+                                    min={DOODLE_LINE.min}
+                                    max={DOODLE_LINE.max}
+                                    step={0.1}
+                                    value={selectedDoodleData.lineWidth}
+                                    aria-label="Line thickness"
+                                    className="float-range"
+                                    style={
+                                      {
+                                        '--fill': `${((selectedDoodleData.lineWidth - DOODLE_LINE.min) / (DOODLE_LINE.max - DOODLE_LINE.min)) * 100}%`,
+                                      } as React.CSSProperties
+                                    }
+                                    onChange={(e) => updateDoodle(imgItem, { lineWidth: Number(e.target.value) })}
+                                  />
+                                  <span className="canva-float-value">{selectedDoodleData.lineWidth.toFixed(1)}</span>
+                                </label>
+                              )}
+                              <label className="canva-float-btn" title="Opacity">
                                 <span className="canva-float-label">Opacity</span>
                                 <input
                                   type="range"
@@ -6121,7 +6383,7 @@ export function WetInkStudio({
                                   max={1}
                                   step={0.05}
                                   value={imgItem.opacity}
-                                  aria-label="Image opacity"
+                                  aria-label="Opacity"
                                   className="float-range"
                                   style={{ '--fill': `${((imgItem.opacity - 0.15) / 0.85) * 100}%` } as React.CSSProperties}
                                   onPointerDown={() => {
@@ -6154,7 +6416,7 @@ export function WetInkStudio({
                                   type="button"
                                   className="canva-float-btn is-danger"
                                   title="Delete"
-                                  aria-label="Delete image"
+                                  aria-label={`Delete ${imgItem.kind ?? 'image'}`}
                                   onClick={() => deleteOverlayById(imgItem.id)}
                                 >
                                   <Trash2 size={13} />
@@ -6412,11 +6674,12 @@ export function WetInkStudio({
                               onClick={() => {
                                 setCtxMenu(null)
                                 setSelectedId(targetItem.id)
-                                setCroppingId(targetItem.id)
+                                if (targetItem.doodleData) redrawDoodle(targetItem)
+                                else setCroppingId(targetItem.id)
                               }}
                             >
-                              <Crop size={14} aria-hidden="true" />
-                              <span>Crop image</span>
+                              {targetItem.doodleData ? <RotateCw size={14} aria-hidden="true" /> : <Crop size={14} aria-hidden="true" />}
+                              <span>{targetItem.doodleData ? 'Redraw' : 'Crop image'}</span>
                             </button>
                           ) : null}
                           <button
@@ -6670,6 +6933,12 @@ export function WetInkStudio({
                       <ImagePlus aria-hidden="true" />
                       Image
                     </button>
+                    {!isSignature && (
+                      <button type="button" className="ed-doodle-btn" onClick={openDoodle}>
+                        <Sparkles aria-hidden="true" />
+                        Doodle
+                      </button>
+                    )}
                     <button
                       type="button"
                       className="ed-doodle-btn"
@@ -6683,6 +6952,12 @@ export function WetInkStudio({
                       Draw
                     </button>
                   </div>
+                </SheetPanel>
+              )}
+              {phone && !isSignature && (
+                <SheetPanel open={openPop === 'doodle'} label="Doodle" onClose={() => closePop('doodle')}>
+                  {/* Sheets stay mounted while closed, and this one must not load before it is asked for. */}
+                  {doodleOpen && <div className="dock-doodle">{doodlePad}</div>}
                 </SheetPanel>
               )}
             </section>
