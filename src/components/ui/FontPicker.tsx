@@ -1,7 +1,7 @@
-import { useEffect, useRef, useState, type Dispatch, type SetStateAction } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState, type Dispatch, type SetStateAction } from 'react'
 import { Type } from 'lucide-react'
 import { renderTextLayerDataUrl, type CanvasTextData, type CanvasTextFont } from '../../utils/canvasOverlays'
-import { loadTextFont, textFont, textFontReady, TEXT_FONTS } from '../../utils/textFonts'
+import { fitLetters, loadTextFont, textFont, textFontReady, TEXT_FONTS } from '../../utils/textFonts'
 import { BarIcon } from './Dock'
 import { Popover } from './Popover'
 import { toast } from './Toast'
@@ -98,6 +98,23 @@ interface FontItem {
 
 /** True when a font box must wait for its font before it can be drawn. It stays `pending` until then. */
 export const awaitsFont = (data: CanvasTextData) => !textFontReady(data.font, data.text)
+
+/** Sizes a box that changed between handwriting and a font once its new picture is in, however long that took. */
+export function useKeptLetters<T extends FontItem>(images: T[], setImages: Dispatch<SetStateAction<T[]>>, letter: (data: CanvasTextData) => number) {
+  useLayoutEffect(() => {
+    const drawn = ({ textData: d, naturalWidth }: T) =>
+      d?.keptLetters?.fromWidth !== undefined && !d.pending && (d.renderMode === 'font' || naturalWidth !== d.keptLetters.fromWidth)
+    if (!images.some(drawn)) return
+    setImages((prev) =>
+      prev.map((im) => {
+        const d = im.textData
+        if (!d?.keptLetters || !drawn(im)) return im
+        const { widthPct, keptLetters } = fitLetters(d.keptLetters, im.naturalWidth, letter(d))
+        return { ...im, widthPct, textData: { ...d, keptLetters } }
+      })
+    )
+  }, [images])
+}
 
 /** Draws the font boxes that are waiting, also after undo, redo, a reload or a page switch. */
 export function useFontRedraw<T extends FontItem>(images: T[], setImages: Dispatch<SetStateAction<T[]>>) {

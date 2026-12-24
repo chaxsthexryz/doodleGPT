@@ -1,4 +1,4 @@
-import { fontBitmapScale, fontCss, textFont, type CanvasTextFont } from './textFonts'
+import { fontBitmapScale, fontCss, textFont, type CanvasTextFont, type KeptLetters } from './textFonts'
 
 export type { CanvasTextFont }
 export type CanvasTextRenderMode = 'wet-ink' | 'cursive' | 'font'
@@ -29,6 +29,7 @@ export interface CanvasTextData {
   temperature?: number
   seed?: number
   pending?: boolean
+  keptLetters?: KeptLetters
 }
 
 /** `width` and `height` are layout units. A font box's picture holds more pixels than that, to stay sharp. */

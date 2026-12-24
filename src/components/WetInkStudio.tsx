@@ -78,6 +78,7 @@ import {
   regroupCopies,
   tiltedBox,
 } from '../utils/canvasOverlays'
+import { FONT_LETTER, keepLetters } from '../utils/textFonts'
 import { WetInkSignatureRenderer, startInk, warmUpInk, type InkEngine, type LiveWetInkSession, type WetSignatureBitmap } from '../utils/wetInkThumbRenderer'
 import { buildDoodlePaths, plainDoodlePicture } from '../utils/doodlePaths'
 import { findFreeSpot } from '../utils/freeSpot'
@@ -86,7 +87,7 @@ import type { WetVideoPage } from '../utils/wetInkVideo'
 import type { DrawingBlock } from '../types/letter'
 import { CroppedOverlayImage } from './ui/CroppedOverlayImage'
 import { LayersPopover } from './ui/LayersPopover'
-import { awaitsFont, FontPicker, useFontRedraw } from './ui/FontPicker'
+import { awaitsFont, FontPicker, useFontRedraw, useKeptLetters } from './ui/FontPicker'
 import { StudioPageRail } from './ui/StudioPageRail'
 import { BarIcon, ItemQuick, ItemStyle, ItemTools, Dock, SheetPanel, TopMore, TopUndo, usePhone, type DockItem } from './ui/Dock'
 import { PagePill, pagePreview, usePageSwipe } from './ui/PageSwipe'
@@ -347,6 +348,14 @@ const hasInkTransform = (t: InkTransform) =>
   Math.abs(t.rotation) > 0.1
 
 /** Smallest letter height the Size slider offers. */
+/** The offscreen sheet text boxes are written on: its picture is `FLOAT_CANVAS_PX / FLOAT_PAGE_MM` pixels per mm. */
+const FLOAT_PAGE_MM = 280
+const FLOAT_CANVAS_PX = 3054
+/** Letter size in mm of a text box that has none of its own. */
+const defaultLetterSize = (text: string) => (text.includes('\n') || text.length > 18 ? 7.2 : 9.4)
+/** Height of a text box's small letters, in its picture's units. */
+const boxLetter = (d: CanvasTextData) =>
+  d.renderMode === 'font' ? FONT_LETTER : ((d.letterSize ?? defaultLetterSize(d.text.trim())) * FLOAT_CANVAS_PX) / FLOAT_PAGE_MM
 const MIN_LETTER_MM = 3
 /** Used while dragging, not on release: a word that only just misses would jump back a line. */
 const roundWrapMm = (mm: number) => Math.ceil(mm * 10) / 10
@@ -597,6 +606,7 @@ export function WetInkStudio({
   const [inkHidden, setInkHidden] = useState(false)
   const [images, setImages] = useState<CanvasImageItem[]>([])
   useFontRedraw(images, setImages)
+  useKeptLetters(images, setImages, boxLetter)
   const [snapGuides, setSnapGuides] = useState<SnapGuides>({ x: null, y: null })
   const [textWidthDrag, setTextWidthDrag] = useState<TextWidthDrag | null>(null)
   const [mainWrapWidthMm, setMainWrapWidthMm] = useState<number | null>(null)
@@ -1627,8 +1637,8 @@ export function WetInkStudio({
 
     const getFloatRenderer = () =>
       (floatRenderer ??= new WetInkSignatureRenderer({
-        page: { width: 280, height: 140 },
-        canvasW: 3054,
+        page: { width: FLOAT_PAGE_MM, height: 140 },
+        canvasW: FLOAT_CANVAS_PX,
         canvasH: 1527,
         simDetail: 1280,
       }))
@@ -1656,7 +1666,7 @@ export function WetInkStudio({
       const boxSettings: Record<string, any> = {
         ...DEFAULT_PARAMETERS,
         letters: opts.hand,
-        letterSize: opts.letterSize ?? (clean.includes('\n') || clean.length > 18 ? 7.2 : 9.4),
+        letterSize: opts.letterSize ?? defaultLetterSize(clean),
         slant: settings.slant,
         wrapWidthMm: wrapMm,
         skipping: 0,
@@ -3384,6 +3394,8 @@ export function WetInkStudio({
         if (im.id !== id || im.kind !== 'text' || !im.textData) return im
         const prevMode = im.textData.renderMode ?? 'wet-ink'
         const nextData: CanvasTextData = { ...im.textData, ...patch }
+        // The Signature draw pad keeps its own sizing.
+        if (!isSignature) nextData.keptLetters = keepLetters(im, nextData, boxLetter(im.textData))
         const nextMode = nextData.renderMode ?? 'wet-ink'
         const firstLine = nextData.text.trim().split('\n')[0] || 'Text'
         if (!nextData.text.trim()) return { ...im, name: firstLine, textData: nextData, src: EMPTY_TEXT_SRC }

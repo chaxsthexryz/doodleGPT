@@ -81,6 +81,7 @@ import {
   regroupCopies,
   tiltedBox,
 } from '../utils/canvasOverlays'
+import { FONT_LETTER, keepLetters } from '../utils/textFonts'
 import { LayersPopover } from './ui/LayersPopover'
 import { INK_PRESETS, previewInk } from '../data/templates'
 import { WRITER_PREVIEWS, type WriterPreview } from '../data/writerPreviews'
@@ -98,7 +99,7 @@ import { Panel } from './ui/Panel'
 import { Popover } from './ui/Popover'
 import { Swatch } from './ui/Swatch'
 import { toast } from './ui/Toast'
-import { awaitsFont, FontPicker, useFontRedraw } from './ui/FontPicker'
+import { awaitsFont, FontPicker, useFontRedraw, useKeptLetters } from './ui/FontPicker'
 
 interface CursiveHandOption {
   id: string
@@ -141,6 +142,8 @@ const MIN_SIZE = 32
 const MAX_SIZE = 320
 const FIT_WIDTH = SVG_W * 0.65
 const TEXT_BOX_SIZE = 96
+/** Height of a text box's small letters, in its picture's units. */
+const boxLetter = (d: CanvasTextData) => (d.renderMode === 'font' ? FONT_LETTER : (d.fontSize ?? TEXT_BOX_SIZE) * 0.13)
 
 const DRAFT_KEY = 'cursive'
 const DRAFT_VERSION = 1
@@ -740,6 +743,7 @@ export function CursiveStudio() {
   const [inkHidden, setInkHidden] = useState(false)
   const [images, setImages] = useState<CanvasImageItem[]>([])
   useFontRedraw(images, setImages)
+  useKeptLetters(images, setImages, boxLetter)
   const [bgPhoto, setBgPhoto] = useState<BgPhoto | null>(null)
   const [snapGuides, setSnapGuides] = useState<SnapGuides>({ x: null, y: null })
   const [textWidthDrag, setTextWidthDrag] = useState<TextWidthDrag | null>(null)
@@ -1099,6 +1103,7 @@ export function CursiveStudio() {
     const nextImages = canvasStateRef.current.images.map((im) => {
       if (im.id !== id || im.kind !== 'text' || !im.textData) return im
       const nextData: CanvasTextData = { ...im.textData, ...patch }
+      nextData.keptLetters = keepLetters(im, nextData, boxLetter(im.textData))
       const firstLine = nextData.text.trim().split('\n')[0] || 'Text'
       if (!nextData.text.trim()) return { ...im, name: firstLine, textData: nextData, src: EMPTY_TEXT_SRC }
       if ((nextData.renderMode ?? 'cursive') === 'font') {

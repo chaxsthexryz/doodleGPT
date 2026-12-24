@@ -94,3 +94,37 @@ export async function loadTextFont(id: unknown, text: string): Promise<boolean> 
   if (!ok && f.google) dropSheet(f.id)
   return ok
 }
+
+/** Letter size a switch between handwriting and a font has to keep. `pct` is a share of the page width. */
+export interface KeptLetters {
+  pct: number
+  /** Set while the new picture is not drawn yet: the width of the old one. */
+  fromWidth?: number
+  /** Set when the letters did not fit: the box's width, at which `pct` still stands. */
+  widthPct?: number
+}
+
+/** A font's small letters, in its picture's units (the sizes above are tuned to look alike). */
+export const FONT_LETTER = 30
+
+interface LetterBox {
+  widthPct: number
+  naturalWidth: number
+  textData?: { renderMode?: string; font?: string; keptLetters?: KeptLetters }
+}
+
+/** What a box has to keep when its text goes from `box.textData` to `next`. `letter` is its letter size now, in picture units. */
+export function keepLetters(box: LetterBox, next: { renderMode?: string; font?: string }, letter: number): KeptLetters | undefined {
+  const face = (d: { renderMode?: string; font?: string }) => (d.renderMode === 'font' ? `font ${d.font}` : 'ink')
+  const kept = box.textData?.keptLetters
+  if (!box.textData || face(box.textData) === face(next)) return kept
+  // A size already kept stands until the box is resized, so switching to and fro never creeps.
+  const stands = kept && (kept.widthPct === undefined || Math.abs(kept.widthPct - box.widthPct) < 0.01)
+  return { pct: stands ? kept.pct : (box.widthPct * letter) / Math.max(1, box.naturalWidth), fromWidth: box.naturalWidth }
+}
+
+/** The box width that gives a new picture the kept letter size, never wider than the page. */
+export function fitLetters(kept: KeptLetters, naturalWidth: number, letter: number): { widthPct: number; keptLetters?: KeptLetters } {
+  const wanted = (kept.pct * naturalWidth) / letter
+  return wanted > 100 ? { widthPct: 100, keptLetters: { pct: kept.pct, widthPct: 100 } } : { widthPct: wanted }
+}
