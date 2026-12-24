@@ -9,6 +9,10 @@ assert(fontCss(textFont('serif')) === '500 66px Georgia, "Times New Roman", seri
 assert(fontCss(textFont('sans')) === '600 60px Inter, system-ui, sans-serif', 'old clean')
 assert(fontCss(textFont('hand')) === '700 84px Caveat, cursive', 'old stand-in')
 
+// Bold and italic only where the font has them.
+assert(fontCss(textFont('montserrat'), { bold: true, italic: true }) === 'italic 800 60px "Montserrat", sans-serif', 'bold italic')
+assert(fontCss(textFont('bebas'), { bold: true, italic: true }) === fontCss(textFont('bebas')), 'a font without them')
+
 // Saved ids are untrusted.
 for (const bad of ['canva-sans', 'constructor', '__proto__', '', undefined, null, 7, {}]) assert(textFont(bad).id === 'sans', `unknown id ${String(bad)}`)
 

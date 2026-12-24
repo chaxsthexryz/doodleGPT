@@ -30,7 +30,7 @@ function useFontPick(props: PickProps) {
 
   const pick = async (id: CanvasTextFont) => {
     const no = ++pickNo.current
-    const ok = await loadTextFont(id, latest.current.data.text)
+    const ok = await loadTextFont(id, latest.current.data.text, latest.current.data)
     if (!ok) return failed(id)
     if (alive.current && no === pickNo.current) latest.current.onFont(id)
   }
@@ -130,7 +130,7 @@ interface FontItem {
 }
 
 /** True when a font box must wait for its font before it can be drawn. It stays `pending` until then. */
-export const awaitsFont = (data: CanvasTextData) => !textFontReady(data.font, data.text)
+export const awaitsFont = (data: CanvasTextData) => !textFontReady(data.font, data.text, data)
 
 /** Sizes a box that changed between handwriting and a font once its new picture is in, however long that took. */
 export function useKeptLetters<T extends FontItem>(images: T[], setImages: Dispatch<SetStateAction<T[]>>, letter: (data: CanvasTextData) => number) {
@@ -155,10 +155,10 @@ export function useFontRedraw<T extends FontItem>(images: T[], setImages: Dispat
   useEffect(() => {
     for (const { id, textData: data } of images) {
       if (data?.renderMode !== 'font' || !data.pending || !data.text.trim()) continue
-      const key = JSON.stringify([id, data.font, data.text, data.color])
+      const key = JSON.stringify([id, data.font, data.text, data.color, data.bold, data.italic])
       if (busy.current.has(key)) continue
       busy.current.add(key)
-      void loadTextFont(data.font, data.text).then((ok) => {
+      void loadTextFont(data.font, data.text, data).then((ok) => {
         busy.current.delete(key)
         if (!ok) failed(data.font)
         setImages((prev) => {
@@ -167,6 +167,7 @@ export function useFontRedraw<T extends FontItem>(images: T[], setImages: Dispat
             const now = im.textData
             // Changed again meanwhile: the newer words or font get their own turn.
             if (im.id !== id || now?.renderMode !== 'font' || !now.pending || now.font !== data.font || now.text !== data.text) return im
+            if (now.bold !== data.bold || now.italic !== data.italic) return im
             changed = true
             // Without the font the words are still shown, in a standard face.
             const pic = renderTextLayerDataUrl(now)
@@ -175,7 +176,7 @@ export function useFontRedraw<T extends FontItem>(images: T[], setImages: Dispat
               src: pic.src,
               naturalWidth: pic.width,
               naturalHeight: pic.height,
-              widthPct: Math.max(8, Math.min(90, im.widthPct * (pic.width / Math.max(1, im.naturalWidth)))),
+              widthPct: Math.min(100, im.widthPct * (pic.width / Math.max(1, im.naturalWidth))),
               textData: { ...now, pending: false },
             }
           })

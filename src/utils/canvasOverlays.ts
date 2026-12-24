@@ -30,6 +30,11 @@ export interface CanvasTextData {
   seed?: number
   pending?: boolean
   keptLetters?: KeptLetters
+  /** Normal fonts only. */
+  bold?: boolean
+  italic?: boolean
+  underline?: boolean
+  align?: 'left' | 'center' | 'right'
 }
 
 /** `width` and `height` are layout units. A font box's picture holds more pixels than that, to stay sharp. */
@@ -43,7 +48,7 @@ export function renderTextLayerDataUrl(data: CanvasTextData): { src: string; wid
 
   const canvas = document.createElement('canvas')
   const ctx = canvas.getContext('2d')!
-  ctx.font = fontCss(font)
+  ctx.font = fontCss(font, data)
   let maxW = 0
   for (const line of lines) {
     const w = ctx.measureText(line || ' ').width
@@ -56,14 +61,20 @@ export function renderTextLayerDataUrl(data: CanvasTextData): { src: string; wid
   canvas.height = Math.round(height * scale)
 
   ctx.scale(scale, scale)
-  ctx.font = fontCss(font)
+  ctx.font = fontCss(font, data)
   ctx.fillStyle = data.color || '#1d1d20'
-  ctx.textAlign = 'center'
+  const align = data.align ?? 'center'
+  ctx.textAlign = align
   ctx.textBaseline = 'middle'
-  const cx = width / 2
+  const x = align === 'left' ? padX : align === 'right' ? width - padX : width / 2
   const firstY = padY + lineHeight / 2
   lines.forEach((line, idx) => {
-    ctx.fillText(line, cx, firstY + idx * lineHeight)
+    const y = firstY + idx * lineHeight
+    ctx.fillText(line, x, y)
+    if (!data.underline) return
+    const w = ctx.measureText(line).width
+    const left = align === 'left' ? x : align === 'right' ? x - w : x - w / 2
+    ctx.fillRect(left, y + fontSize * 0.42, w, fontSize / 16)
   })
   return { src: canvas.toDataURL('image/png'), width, height }
 }
