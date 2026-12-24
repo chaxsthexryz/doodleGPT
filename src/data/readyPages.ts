@@ -58,7 +58,7 @@ export interface ReadyPage {
   /** Also the name of its preview (public/art/ready/<id>.webp) and of its analytics feature. Never change one that is live. */
   id: string
   label: string
-  kind: 'New Year' | 'Birthday' | 'New baby' | 'Christmas' | 'Love' | 'Get well' | 'Thank you' | 'Wedding' | 'Party' | 'Travel' | 'Summer' | 'Quote'
+  kind: 'New Year' | 'Birthday' | 'New baby' | 'Christmas' | 'Love' | 'Get well' | 'Thank you' | 'Wedding' | 'Party' | 'Travel' | 'Summer' | 'Everyday' | 'Quote'
   size: Exclude<CanvasSizeId, 'fit' | 'custom'>
   /** A paper from PAPER_PRESETS, a solid color as hex, or 'photo' for public/art/ready/<id>-photo.jpg, cut to the page's shape. Drawn ones come from tools/ready-art/draw.mjs. */
   paper: string
@@ -78,8 +78,158 @@ const WHITE = '#ffffff'
 const GOLD = '#f0c987'
 const CREAM = '#f6f0d2'
 const NEON = '#dcff2e'
+const BUTTER = '#ffdf9a'
 
 export const READY_PAGES: ReadyPage[] = [
+  {
+    // Photo: pexels.com/photo/13523793
+    id: 'everyday-coffee',
+    label: 'Coffee',
+    kind: 'Everyday',
+    size: 'story',
+    paper: 'photo',
+    main: { text: 'coffee first', hand: 'j323n', nib: 'fountain-flex', ink: CREAM, size: 6, nibWidth: 1.05, loose: 0.4, shift: [0, -9] },
+    texts: [],
+    fonts: [
+      { text: 'Good\nMorning', font: 'berkshire', ink: CREAM, size: 30, x: 50, y: 22 },
+      { text: 'BEFORE ANYTHING ELSE', font: 'montserrat', ink: CREAM, size: 4, x: 50, y: 8 },
+    ],
+    doodles: [],
+  },
+  {
+    // Photo: pexels.com/photo/5135437
+    id: 'everyday-rain',
+    label: 'Rainy day',
+    kind: 'Everyday',
+    size: 'wide',
+    paper: 'photo',
+    main: { text: 'stay in a little longer', hand: 'v9xbz', nib: 'fountain-medium', ink: WHITE, size: 3.8, nibWidth: 0.65, loose: 0.4, shift: [-15, 17] },
+    texts: [],
+    fonts: [
+      { text: 'Rainy Day', font: 'abril', ink: WHITE, size: 22.5, x: 35, y: 44 },
+      { text: 'SUNDAY, ALL DAY', font: 'josefin', ink: WHITE, size: 4, x: 35, y: 25 },
+    ],
+    doodles: [],
+  },
+  {
+    // Photo: pexels.com/photo/34260873
+    id: 'everyday-book',
+    label: 'Reading',
+    kind: 'Everyday',
+    size: 'square',
+    paper: 'photo',
+    main: { text: 'tea and a book', hand: '26h2y', nib: 'gel', ink: CREAM, size: 3.2, nibWidth: 0.65, loose: 0.4, shift: [0, -11] },
+    texts: [],
+    fonts: [
+      { text: 'Quiet Hour', font: 'elsie', ink: CREAM, size: 21, x: 50, y: 23 },
+      { text: 'PHONE OFF, LAMP ON', font: 'lora', ink: CREAM, size: 4, x: 50, y: 10 },
+    ],
+    doodles: [],
+  },
+  {
+    // Photo: pexels.com/photo/209206
+    id: 'everyday-bread',
+    label: 'Fresh bread',
+    kind: 'Everyday',
+    size: 'portrait',
+    paper: 'photo',
+    main: { text: 'come hungry', hand: '6djta', nib: 'fountain-wet', ink: BUTTER, size: 4.6, nibWidth: 0.95, loose: 0.4, shift: [0, -42] },
+    texts: [],
+    fonts: [
+      { text: 'Fresh\nBread', font: 'sansita', ink: BUTTER, size: 25, x: 50, y: 30 },
+      { text: 'BAKED THIS MORNING', font: 'poppins', ink: BUTTER, size: 4, x: 50, y: 48.5 },
+    ],
+    doodles: [],
+  },
+  {
+    // Photo: pexels.com/photo/2266845
+    id: 'everyday-plant',
+    label: 'Plant',
+    kind: 'Everyday',
+    size: 'portrait',
+    paper: 'photo',
+    main: { text: 'water the plants', hand: 'sam', nib: 'fountain-medium', ink: FOREST, size: 4.2, nibWidth: 0.75, loose: 0.4, shift: [0, -3] },
+    texts: [],
+    fonts: [
+      { text: 'Grow\nSlow', font: 'mystery', ink: FOREST, size: 28, x: 50, y: 26.5 },
+      { text: 'EVERY SUNDAY', font: 'quicksand', ink: FOREST, size: 4.2, x: 50, y: 5.5 },
+    ],
+    doodles: [],
+  },
+  {
+    // Photo: pexels.com/photo/8858881
+    id: 'everyday-cat',
+    label: 'Cat nap',
+    kind: 'Everyday',
+    size: 'square',
+    paper: 'photo',
+    main: { text: 'nap in progress', hand: 'p8m7r', nib: 'fountain-medium', ink: CREAM, size: 4, nibWidth: 0.7, loose: 0.4, shift: [0, -5.5] },
+    texts: [],
+    fonts: [
+      { text: 'Do Not\nDisturb', font: 'berkshire', ink: CREAM, size: 23, x: 50, y: 21 },
+    ],
+    doodles: [],
+  },
+  {
+    // Photo: pexels.com/photo/40728713
+    id: 'everyday-market',
+    label: 'Market',
+    kind: 'Everyday',
+    size: 'portrait',
+    paper: 'photo',
+    main: { text: 'bring a basket', hand: 'j323n', nib: 'fountain-wet', ink: WHITE, size: 4.4, nibWidth: 1.05, loose: 0.4, shift: [0, -0.5] },
+    texts: [],
+    fonts: [
+      { text: 'Market\nDay', font: 'abril', ink: WHITE, size: 28, x: 50, y: 25 },
+      { text: 'SATURDAY, 8 AM TO NOON', font: 'montserrat', ink: WHITE, size: 4, x: 50, y: 6.5 },
+    ],
+    doodles: [],
+  },
+  {
+    // Photo: pexels.com/photo/9669201
+    id: 'everyday-train',
+    label: 'Train home',
+    kind: 'Everyday',
+    size: 'wide',
+    paper: 'photo',
+    main: { text: 'save me a plate', hand: 'p8m7r', nib: 'fountain-flex', ink: BUTTER, size: 4.2, nibWidth: 0.75, loose: 0.4, shift: [0, 32] },
+    texts: [],
+    fonts: [
+      { text: 'Almost Home', font: 'elsie', ink: WHITE, size: 24, x: 50, y: 25 },
+      { text: 'THE 6:45 TRAIN', font: 'josefin', ink: WHITE, size: 4, x: 50, y: 8 },
+    ],
+    doodles: [],
+  },
+  {
+    // Photo: pexels.com/photo/41340969
+    id: 'everyday-morning',
+    label: 'Slow morning',
+    kind: 'Everyday',
+    size: 'wide',
+    paper: 'photo',
+    main: { text: 'five more minutes', hand: 'sam', nib: 'fountain-wet', ink: WHITE, size: 4, nibWidth: 0.8, loose: 0.4, shift: [0, 35] },
+    texts: [],
+    fonts: [
+      { text: 'Slow\nMorning', font: 'sansita', ink: WHITE, size: 26, x: 50, y: 43 },
+      { text: 'NO ALARM TODAY', font: 'poppins', ink: WHITE, size: 3.8, x: 50, y: 9 },
+    ],
+    doodles: [],
+  },
+  {
+    // Photo: pexels.com/photo/16859174
+    id: 'everyday-bike',
+    label: 'Bike ride',
+    kind: 'Everyday',
+    size: 'story',
+    paper: 'photo',
+    main: { text: 'home by dinner', hand: 'v9xbz', nib: 'fountain-wet', ink: WHITE, size: 4.8, nibWidth: 1, loose: 0.4, shift: [0, -9.5] },
+    texts: [],
+    fonts: [
+      { text: 'Out for\na Ride', font: 'elsie', ink: WHITE, size: 30, x: 50, y: 23 },
+      { text: 'SATURDAY MORNING', font: 'montserrat', ink: WHITE, size: 4, x: 50, y: 8 },
+    ],
+    doodles: [],
+  },
   {
     // Photo: pexels.com/photo/38086531
     id: 'travel-rome',
@@ -128,7 +278,7 @@ export const READY_PAGES: ReadyPage[] = [
     fonts: [
       { text: 'Kyoto', font: 'sansita', ink: NEON, size: 52, x: 50, y: 48 },
       { text: 'JAPAN VLOG, EPISODE 1', font: 'poppins', ink: NEON, size: 5, x: 64, y: 73 },
-      { text: 'Filmed by\nMia Rose', font: 'poppins', ink: NEON, size: 4, x: 12, y: 89 },
+      { text: 'Filmed\non foot', font: 'poppins', ink: NEON, size: 4, x: 12, y: 89 },
       { text: 'October\n12 to 16', font: 'poppins', ink: NEON, size: 4, x: 89, y: 89 },
     ],
     doodles: [],

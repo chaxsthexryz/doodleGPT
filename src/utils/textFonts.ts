@@ -14,7 +14,7 @@ const list = [
   { id: 'lora', label: 'Lora', family: '"Lora", serif', weight: 500, size: 62, google: 'Lora' },
   { id: 'cormorant', label: 'Cormorant Garamond', family: '"Cormorant Garamond", serif', weight: 600, size: 72, google: 'Cormorant Garamond' },
   { id: 'cinzel', label: 'Cinzel', family: '"Cinzel", serif', weight: 600, size: 60, google: 'Cinzel' },
-  { id: 'abril', label: 'Abril Fatface', family: '"Abril Fatface", serif', weight: 400, size: 64, google: 'Abril Fatface' },
+  { id: 'abril', label: 'Abril Fatface', family: '"Abril Fatface", serif', weight: 400, size: 64, google: 'Abril Fatface', line: 1 },
   { id: 'berkshire', label: 'Berkshire Swash', family: '"Berkshire Swash", serif', weight: 400, size: 66, google: 'Berkshire Swash', line: 0.95 },
   { id: 'elsie', label: 'Elsie Swash Caps', family: '"Elsie Swash Caps", serif', weight: 900, size: 62, google: 'Elsie Swash Caps', line: 1 },
   { id: 'sansita', label: 'Sansita Swashed', family: '"Sansita Swashed", sans-serif', weight: 800, size: 62, google: 'Sansita Swashed', line: 1 },
