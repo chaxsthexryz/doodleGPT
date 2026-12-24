@@ -1,6 +1,6 @@
 // Self-check for canvas overlay snap math. Run:
 //   npx esbuild src/utils/canvasOverlays.check.ts --bundle --platform=node --format=esm --log-level=warning --outfile=node_modules/.cache/canvasoverlays-check.mjs && node node_modules/.cache/canvasoverlays-check.mjs
-import { computeCornerResizeSnap, computeEdgeSnap, computeMoveSnap, isTextEntry, regroupCopies, tiltedBox, withGroups, type SelectItem, type SnapBox } from './canvasOverlays'
+import { DOODLE_BOX, buildImageInkLayers, computeCornerResizeSnap, computeEdgeSnap, computeMoveSnap, fitDoodleStrokes, isTextEntry, regroupCopies, tiltedBox, withGroups, type SelectItem, type SnapBox } from './canvasOverlays'
 
 function assert(cond: unknown, msg: string): void {
   if (!cond) throw new Error(`canvasOverlays.check failed: ${msg}`)
@@ -57,5 +57,13 @@ assert(Math.abs(turned.right - turned.left - 5) < 1e-6 && Math.abs(turned.bottom
 const el = (tagName: string, type?: string) => ({ tagName, type }) as unknown as Element
 assert(isTextEntry(el('INPUT', 'text')) && isTextEntry(el('TEXTAREA')) && isTextEntry(el('SELECT')), 'typing fields')
 assert(!isTextEntry(el('INPUT', 'range')) && !isTextEntry(el('INPUT', 'checkbox')) && !isTextEntry(el('BUTTON')) && !isTextEntry(null), 'other controls')
+
+// 8. A small doodle fills the box without changing shape, a single dot lands in the middle, and layers call it a doodle
+const [fitted] = fitDoodleStrokes([[[10, 10], [60, 35]]])
+assert(fitted[0].join() === '0,130' && fitted[1].join() === `${DOODLE_BOX},390`, `fitted doodle, got ${fitted.join(' / ')}`)
+assert(fitDoodleStrokes([[[7, 7]]])[0][0].join() === '260,260', 'a dot is centred')
+const doodleItem = { id: 'd', kind: 'doodle' as const, name: 'a cat', src: '', naturalWidth: 1, naturalHeight: 1, xPct: 50, yPct: 50, widthPct: 20, rotation: 0, opacity: 1, zOrder: 'front' as const }
+const [row] = buildImageInkLayers({ images: [doodleItem], selectedId: null, hasInk: false, inkLabel: '', inkHidden: false })
+assert(row.kind === 'doodle' && row.label === 'a cat', 'doodle layer row')
 
 console.log('canvasOverlays.check ok')

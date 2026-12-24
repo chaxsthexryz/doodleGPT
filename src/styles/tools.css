@@ -2236,6 +2236,33 @@
   background: var(--color-bg);
 }
 
+.sheet-ready-made {
+  flex: none;
+  display: grid;
+  justify-items: center;
+  gap: 5px;
+  width: 72px;
+  margin-top: -6px;
+  padding: 6px 0;
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: none;
+  color: var(--color-muted);
+  font: 500 11px/1.2 var(--font-sans);
+  cursor: pointer;
+  transition: color 140ms ease-out, background-color 140ms ease-out;
+}
+
+.sheet-ready-made:hover {
+  background: var(--color-canvas);
+  color: var(--color-ink);
+}
+
+.sheet-ready-made:focus-visible {
+  outline: 2px solid var(--color-select);
+  outline-offset: 1px;
+}
+
 .studio-thumb-img {
   display: block;
   width: 64px;
@@ -2280,6 +2307,15 @@
   cursor: pointer;
   white-space: nowrap;
   transition: background-color 140ms ease-out, border-color 140ms ease-out, color 140ms ease-out;
+}
+
+/* Four buttons only fit beside Undo and Redo without their icons. */
+.ed-toolbar-actions:has(> :nth-child(4)) svg {
+  display: none;
+}
+
+.wet-doodle-panel {
+  padding: 4px 0;
 }
 
 .ed-toolbar .wet-draw-btn:hover {

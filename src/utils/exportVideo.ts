@@ -1,5 +1,6 @@
 import type { LetterBlock, PaperTemplate, PenType } from '../types/letter'
 import { flatToPolyline, layoutDrawingBlock, layoutHandwritingBlock, leadingIndentSpaces, type StrokePolyline } from './strokeLayout'
+import { recordCanvas, warmUpRecorder } from './canvasRecorder'
 import { renderSvgToCanvas, triggerDownload } from './exportLetter'
 import { pageAt, pageTop, type Pagination } from './paginate'
 import { penLook, penStrokePath, resolvePenType, type PenLook } from './penTypes'
@@ -21,21 +22,6 @@ interface PreparedBlock {
   look: PenLook
   strokes: PreparedStroke[]
   totalPoints: number
-}
-
-function pickVideoMime(): { mimeType: string; ext: string } {
-  const candidates = [
-    { mimeType: 'video/mp4;codecs=avc1', ext: 'mp4' },
-    { mimeType: 'video/webm;codecs=vp9', ext: 'webm' },
-    { mimeType: 'video/webm;codecs=vp8', ext: 'webm' },
-    { mimeType: 'video/webm', ext: 'webm' },
-  ]
-  for (const c of candidates) {
-    if (typeof MediaRecorder !== 'undefined' && MediaRecorder.isTypeSupported(c.mimeType)) {
-      return c
-    }
-  }
-  return { mimeType: '', ext: 'webm' }
 }
 
 function drawPenNib(ctx: CanvasRenderingContext2D, x: number, y: number, color: string): void {
@@ -176,20 +162,9 @@ export async function exportLetterAsVideo(params: {
   const canvas = document.createElement('canvas')
   canvas.width = outWidth
   canvas.height = outHeight
-  const ctx = canvas.getContext('2d')
+  // Chrome records a canvas that can be see-through too bright, so this one cannot.
+  const ctx = canvas.getContext('2d', { alpha: false })
   if (!ctx) throw new Error('Could not initialize video canvas')
-
-  const { mimeType, ext } = pickVideoMime()
-  const stream = canvas.captureStream(30)
-  const recorder = mimeType ? new MediaRecorder(stream, { mimeType, videoBitsPerSecond: 3_500_000 }) : new MediaRecorder(stream)
-  const chunks: BlobPart[] = []
-  recorder.ondataavailable = (e) => {
-    if (e.data && e.data.size > 0) chunks.push(e.data)
-  }
-
-  const stopped = new Promise<void>((resolve) => {
-    recorder.onstop = () => resolve()
-  })
 
   // Target ~6.5-8.5s of writing + 1.1s hold at 30fps
   const writeSeconds = Math.min(9.0 * pages.pageCount, Math.max(4.5, grandTotalPoints / 320))
@@ -197,8 +172,14 @@ export async function exportLetterAsVideo(params: {
   const holdFrames = 33
   const totalFrames = writeFrames + holdFrames
 
-  recorder.start(100)
   let page = 0 // the page on screen; follows the pen tip
+  const drawPaper = () => {
+    ctx.fillStyle = template.paperColor
+    ctx.fillRect(0, 0, outWidth, outHeight)
+    ctx.drawImage(papers[page], 0, 0, outWidth, outHeight)
+  }
+  await warmUpRecorder(canvas, 3_500_000, drawPaper, signal)
+  const recording = recordCanvas(canvas, 3_500_000)
 
   const toSheet = (b: PreparedBlock, [px, py]: [number, number]) => {
     const [dx, dy] = [px - b.cx, py - b.cy]
@@ -214,9 +195,8 @@ export async function exportLetterAsVideo(params: {
       const targetPoints = Math.floor(progress * grandTotalPoints)
 
       ctx.save()
-      ctx.clearRect(0, 0, outWidth, outHeight)
       const top = pageTop(page, template)
-      ctx.drawImage(papers[page], 0, 0, outWidth, outHeight)
+      drawPaper()
       ctx.scale(scale, scale)
       ctx.translate(0, -top)
 
@@ -272,13 +252,12 @@ export async function exportLetterAsVideo(params: {
       const waitMs = Math.max(4, 33 - elapsed)
       await new Promise((r) => setTimeout(r, waitMs))
     }
-  } finally {
-    if (recorder.state !== 'inactive') {
-      recorder.stop()
-    }
+  } catch (error) {
+    void recording.stop()
+    throw error
   }
 
-  await stopped
+  const { blob, ext } = await recording.stop()
   onProgress?.(100)
-  triggerDownload(new Blob(chunks, { type: mimeType || 'video/webm' }), `${name}.${ext}`)
+  triggerDownload(blob, `${name}.${ext}`)
 }

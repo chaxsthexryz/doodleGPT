@@ -1,0 +1,113 @@
+/* The gallery of ready-made pages in Wet Ink. Loaded with it, so nothing here may restyle other parts.
+   Dialog styles come in here, not from the component: shared by two pages, they would change order in Text to Handwriting. */
+@import './dialogs.css';
+
+.dlg.ready-dialog {
+  max-width: 860px;
+}
+
+.ready-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 18px 14px;
+  margin: 0;
+  padding: 14px 20px 22px;
+  list-style: none;
+}
+
+.ready-card {
+  display: block;
+  width: 100%;
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-lg);
+  background: none;
+  color: var(--color-ink);
+  font: 500 var(--text-sm) / 1.35 var(--font-sans);
+  text-align: left;
+  cursor: pointer;
+}
+
+.ready-shot {
+  position: relative;
+  display: grid;
+  place-items: center;
+  height: 216px;
+  margin-bottom: 8px;
+  padding: 12px;
+  border-radius: var(--radius-lg);
+  background: var(--color-canvas);
+  transition: background 140ms ease-out;
+}
+
+.ready-shot img {
+  display: block;
+  max-width: 100%;
+  max-height: 100%;
+  min-height: 0;
+  border-radius: 3px;
+  box-shadow: 0 1px 3px rgba(29, 29, 32, 0.16);
+  transition: transform 200ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.ready-card:hover:not(:disabled) .ready-shot {
+  background: var(--color-border);
+}
+
+.ready-card:hover:not(:disabled) img {
+  transform: scale(1.025);
+}
+
+.ready-card:focus-visible {
+  outline: none;
+}
+
+.ready-card:focus-visible .ready-shot {
+  outline: 2px solid var(--color-select);
+  outline-offset: 2px;
+}
+
+.ready-card:disabled {
+  cursor: default;
+}
+
+.ready-card:disabled:not([aria-busy='true']) {
+  opacity: 0.45;
+}
+
+.ready-kind {
+  display: block;
+  color: var(--color-muted);
+}
+
+.ready-name {
+  display: block;
+}
+
+.ready-wait {
+  position: absolute;
+  inset: auto 10px 10px;
+  padding: 7px 10px;
+  border-radius: var(--radius-md);
+  background: var(--color-ink);
+  color: #fff;
+  text-align: center;
+}
+
+@media (max-width: 767px) {
+  .ready-grid {
+    grid-template-columns: 1fr 1fr;
+    gap: 16px 12px;
+    padding: 6px 16px 16px;
+  }
+
+  .ready-shot {
+    height: 190px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ready-card:hover:not(:disabled) img {
+    transform: none;
+  }
+}

@@ -10,9 +10,9 @@ import { startInk, warmUpInk, type InkEngine } from '../utils/wetInkThumbRendere
 import { InkSimulation } from '../vendor/wet-ink/simulation/ink-simulation.js'
 import { findFootprint, putPenDown } from '../vendor/wet-ink/simulation/pen-contact.js'
 import { PENS } from '../vendor/wet-ink/simulation/pens.js'
-import { createPenPath } from '../vendor/wet-ink/hand/pen-path.js'
 import { SAMPLES_PER_SECOND, createTremor, performPaths } from '../vendor/wet-ink/hand/pen-motion.js'
 import { copyCanvasPngToClipboard, downloadBlob, snapshotCanvas2D, type WetQuality } from '../utils/wetInkExport'
+import { buildDoodlePaths } from '../utils/doodlePaths'
 import { extractAlphaCanvasWithBox, extractInkLayerWithBox } from '../utils/canvasOverlays'
 import { WET_NIB_KEYS, applyWetInkToSettings, applyWetNibToSettings, mapLegacyPenPreset } from '../utils/wetInkPresets'
 import { toast } from './ui/Toast'
@@ -37,50 +37,6 @@ interface WetInkDoodleProps {
 }
 
 const DOODLE_PAGE = { width: 110, height: 110 }
-
-function buildDoodlePaths(strokes: Array<Array<[number, number]>>, canvasSize: number, page: { width: number; height: number }) {
-  if (!strokes.length) return []
-  const usable = Math.min(page.width, page.height) - 24
-  const scale = usable / Math.max(1, canvasSize)
-  const cx = canvasSize / 2
-  const cy = canvasSize / 2
-  const paths: any[] = []
-
-  for (let sIdx = 0; sIdx < strokes.length; sIdx++) {
-    const raw = strokes[sIdx]
-    if (!raw || raw.length === 0) continue
-
-    const pts: Array<{ x: number; y: number }> = []
-    for (let i = 0; i < raw.length; i++) {
-      const [px, py] = raw[i]
-      const x = (px - cx) * scale
-      const y = (cy - py) * scale
-      if (i === 0 || i === raw.length - 1) {
-        pts.push({ x, y })
-      } else {
-        const last = pts[pts.length - 1]
-        if (Math.hypot(x - last.x, y - last.y) >= 0.32) {
-          pts.push({ x, y })
-        }
-      }
-    }
-
-    if (pts.length === 1) {
-      pts.push({ x: pts[0].x + 0.14, y: pts[0].y - 0.14 })
-    }
-
-    paths.push(
-      createPenPath(pts, {
-        isDrawing: true,
-        detail: 3,
-        pressureSeed: sIdx + 1,
-        pauseBefore: sIdx === 0 ? 0.02 : 0.04,
-      })
-    )
-  }
-
-  return paths
-}
 
 const WetInkDoodleCanvas = forwardRef<WetInkDoodleHandle, WetInkDoodleProps>(function WetInkDoodleCanvas(
   { strokes, canvasSize, seed, penPreset, paperPreset, inkColor, specialInkId = null, qualityLevel, onBackendChange },

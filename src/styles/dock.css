@@ -357,6 +357,14 @@
     margin-bottom: 18px;
   }
 
+  .dock-panel .sheet-ready-made {
+    align-content: center;
+    width: 92px;
+    height: 64px;
+    margin: 0 0 18px;
+    font-size: 13px;
+  }
+
   .page-actions {
     display: grid;
     grid-template-columns: 1fr 1fr;

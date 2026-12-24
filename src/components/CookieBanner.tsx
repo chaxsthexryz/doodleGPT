@@ -1,10 +1,13 @@
 /* Motion inspired by Motion Brew privacy-banner (MIT, (c) 2026 Md Eftakher) https://motion-brew.com/components/privacy-banner */
 import { setAnalytics } from '../utils/analytics'
-import { Suspense, lazy, useEffect, useId, useRef, useState } from 'react'
+import { Suspense, lazy, useEffect, useId, useRef, useState, type ComponentType } from 'react'
 import { X } from 'lucide-react'
 import { Button } from './ui/Button'
 
-const LazyPeekingBird = lazy(() => import('./PeekingBird').then((m) => ({ default: m.PeekingBird })))
+// Without the catch, a failed download of the bird takes down everything around it: on Text to Handwriting, the whole editor.
+const LazyPeekingBird = lazy<ComponentType<{ initialOpenFeedback?: boolean }>>(() =>
+  import('./PeekingBird').then((m) => ({ default: m.PeekingBird })).catch(() => ({ default: () => null }))
+)
 
 /*
  * Cookie consent (Doop P-04 banner, P-05 settings) + Google Consent Mode v2.
