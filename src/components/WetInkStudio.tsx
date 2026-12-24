@@ -158,7 +158,7 @@ function pageThumbSize(paper: HTMLElement | null) {
   return { w: Math.round(paper.clientWidth * k), h: Math.round(paper.clientHeight * k) }
 }
 
-type PopId = 'size' | 'neat' | 'hand' | 'pen' | 'ink' | 'paper' | 'download' | 'text' | 'add' | 'doodle' | 'pages'
+type PopId = 'size' | 'neat' | 'hand' | 'pen' | 'ink' | 'paper' | 'download' | 'text' | 'add' | 'doodle' | 'pages' | 'ready'
 
 /** Loaded when Doodle opens: it brings the drawing engine, its workers and then the 60 MB model. */
 const WetDoodlePad = lazy(() =>
@@ -166,6 +166,17 @@ const WetDoodlePad = lazy(() =>
     default: () => (
       <p className="ri-error" role="alert">
         Could not open Doodle. Check your connection and reload the page.
+      </p>
+    ),
+  }))
+)
+
+/** Loaded, with its previews, when Ready-made is opened. */
+const ReadyPageGallery = lazy(() =>
+  import('./ReadyPageGallery').catch(() => ({
+    default: () => (
+      <p className="ri-error" role="alert">
+        Could not open the ready-made pages. Check your connection and reload the page.
       </p>
     ),
   }))
@@ -252,7 +263,11 @@ interface WetController {
   warmFloating: () => Promise<void>
   renderDoodle: (data: CanvasDoodleData, targetLongEdge?: number) => WetSignatureBitmap | null
   exportFreehandStrokes: () => SerializedStroke[]
-  loadSheet: (sheet: { text: string; freehandStrokes: SerializedStroke[]; style: WetSheetStyle }, instant?: boolean) => void
+  /** With `bgMode` the sheet takes that page's shape first, before the page on screen has changed size. */
+  loadSheet: (
+    sheet: Pick<WetStudioPage, 'text' | 'freehandStrokes' | 'style'> & Partial<Pick<WetStudioPage, 'bgMode' | 'bgPhoto'>>,
+    instant?: boolean
+  ) => void
   clearFreehandStrokes: () => void
   replay: () => void
   newTake: (instant?: boolean) => void
@@ -302,8 +317,24 @@ const clampCustomSize = ({ w, h }: { w: number; h: number }) => {
   return { w: Math.max(w, Math.round(h * a)), h: Math.max(h, Math.round(w / a)) }
 }
 
+/** Shape of a sheet with a set size or a photo; null for Fit, which fills the window. */
+const sheetAspect = ({ style, bgMode, bgPhoto }: Pick<WetStudioPage, 'style' | 'bgMode' | 'bgPhoto'>) =>
+  style.canvasSize === 'custom'
+    ? clampAspect(style.customSize.w / Math.max(1, style.customSize.h))
+    : (CANVAS_SIZES.find((sz) => sz.id === style.canvasSize)?.aspect ??
+      (bgMode === 'photo' && bgPhoto ? clampAspect(bgPhoto.width / Math.max(1, bgPhoto.height)) : null))
+
 /** A solid color backdrop is a plain one-color photo, so cutout, export and layering all stay the photo path. */
 const SOLID_BG_NAME = 'Solid color'
+const solidBgPhoto = (color: string, aspect: number) => {
+  const c = document.createElement('canvas')
+  c.width = 8
+  c.height = 8
+  const cx = c.getContext('2d')!
+  cx.fillStyle = color
+  cx.fillRect(0, 0, 8, 8)
+  return { src: c.toDataURL('image/png'), name: SOLID_BG_NAME, width: 1200, height: Math.round(1200 / aspect) }
+}
 
 const hasInkTransform = (t: InkTransform) =>
   Math.abs(t.dxPct) > 0.01 ||
@@ -1325,6 +1356,31 @@ export function WetInkStudio({
     planPerformance()
     drawFrame()
 
+    /** Writing is laid out and frozen for the shape of its page, so a page of another shape sets it before its ink. */
+    const takeShape = (aspect: number | null) => {
+      if (!aspect) {
+        // Fit fills the window: ask the frame without its size.
+        const frame = frameRef.current!
+        const { className, style } = frame
+        const css = style.cssText
+        frame.className = 'wet-canvas-frame'
+        style.cssText = ''
+        aspect = frame.clientWidth / Math.max(1, frame.clientHeight)
+        frame.className = className
+        style.cssText = css
+      }
+      if (!aspect) return
+      cssH = Math.sqrt((cssW * cssH) / aspect)
+      cssW = cssH * aspect
+      const nextPage = measurePage()
+      if (Math.abs(nextPage.width - page.width) + Math.abs(nextPage.height - page.height) < 1) return
+      clearTimeout(fitTimer)
+      page = nextPage
+      pageRef.current = nextPage
+      simulation?.setSheet(page, quality().detail)
+      resizeCanvas()
+    }
+
     const toPagePoint = (clientX: number, clientY: number) => {
       const rect = canvas.getBoundingClientRect()
       return {
@@ -1773,6 +1829,7 @@ export function WetInkStudio({
       loadSheet(sheet, instant = true) {
         activeExample = null
         clearTimeout(replanTimer)
+        if (sheet.bgMode) takeShape(sheetAspect({ ...sheet, bgMode: sheet.bgMode, bgPhoto: sheet.bgPhoto ?? null }))
         const preset = PAPER_PRESETS.find((p: { name: string }) => p.name === sheet.style.paperPreset)
         if (preset) {
           for (const k of PAPER_PRESET_KEYS) {
@@ -2454,15 +2511,9 @@ export function WetInkStudio({
     pushHistory(captureCanvasSnapshot(), true)
     const rect = frameRef.current?.getBoundingClientRect()
     const aspect = frameAspect ?? (rect && rect.height > 0 ? rect.width / rect.height : 1.25)
-    const c = document.createElement('canvas')
-    c.width = 8
-    c.height = 8
-    const cx = c.getContext('2d')!
-    cx.fillStyle = color
-    cx.fillRect(0, 0, 8, 8)
     if (!freehandOnRef.current) ensureInkFrozen()
     setBgColor(color)
-    setBgPhoto({ src: c.toDataURL('image/png'), name: SOLID_BG_NAME, width: 1200, height: Math.round(1200 / aspect) })
+    setBgPhoto(solidBgPhoto(color, aspect))
     setBgMode('photo')
   }
 
@@ -2752,7 +2803,7 @@ export function WetInkStudio({
     setBgColor(snap.style.bgColor)
     setMainWrapWidthMm(snap.style.wrapWidthMm ?? null)
     setSelectedId(snap.selectedId)
-    controllerRef.current?.loadSheet({ text: snap.text, freehandStrokes: snap.freehandStrokes, style: snap.style }, true)
+    controllerRef.current?.loadSheet(snap, true)
     freezeLoadedInk(snap)
   }, [cancelAllLiveText])
 
@@ -3989,7 +4040,7 @@ export function WetInkStudio({
       waitingPageRef.current = pg
       return
     }
-    controllerRef.current.loadSheet({ text: pg.text, freehandStrokes: pg.freehandStrokes, style: pg.style }, true)
+    controllerRef.current.loadSheet(pg, true)
     freezeLoadedInk(pg)
   }, [])
 
@@ -4091,6 +4142,19 @@ export function WetInkStudio({
     }
   }, [draftKey, initialHandoff, loadSnapshotIntoWorkspace, startFresh])
 
+  useEffect(() => {
+    const controller = controllerRef.current
+    const late = canvasStateRef.current.images.filter((im) => im.textData?.pending)
+    if (!gpuReady || !draftReady || !controller || !late.length) return
+    void controller.warmFloating().then(() => {
+      for (const { id } of late) {
+        const now = canvasStateRef.current.images.find((im) => im.id === id && im.textData?.pending)
+        if (now) startLiveForTextBox(id, now.textData!)
+      }
+    })
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [gpuReady, draftReady])
+
   useAutosave(
     draftKey,
     1,
@@ -4098,6 +4162,10 @@ export function WetInkStudio({
     () => {
       if (!editedRef.current) return null
       const updated = captureCurrentPageSnapshot(activePageIdx, pages, false)
+      // Until a text box is written and dry its picture still shows the old words, so it is written again after opening.
+      for (const im of updated[activePageIdx].images) {
+        if (im.textData && liveTextIdsRef.current.includes(im.id)) im.textData.pending = true
+      }
       return {
         docTitle,
         activePageIdx,
@@ -4214,6 +4282,69 @@ export function WetInkStudio({
     })
   }
 
+  const handleDeletePageRef = useRef(handleDeletePage)
+  handleDeletePageRef.current = handleDeletePage
+  const pagesRef = useRef(pages)
+  pagesRef.current = pages
+  /** The undo steps right after a ready-made page opened: still the same list while nobody has changed that page. */
+  const readyStackRef = useRef<WetCanvasSnapshot[] | null>(null)
+  const readySeenRef = useRef(false)
+  if (openPop === 'ready') readySeenRef.current = true
+
+  /** A page nobody has worked on is replaced; anything else stays and the ready-made page comes after it. */
+  const placeReadyPage = (page: WetStudioPage, id: string) => {
+    trackFeature(`ready-made ${id}`)
+    editedRef.current = true
+    const cur = captureCanvasSnapshot()
+    const starter = cur.text === starterPhraseRef.current && JSON.stringify(cur.style) === JSON.stringify(initialStyleSnapshot)
+    const blank =
+      !cur.images.length &&
+      !cur.freehandStrokes.length &&
+      cur.bgMode === 'paper' &&
+      JSON.stringify(cur.inkTransform) === JSON.stringify(DEFAULT_INK_TRANSFORM) &&
+      (starter || !cur.text.trim())
+    if (blank || undoStackRef.current === readyStackRef.current) {
+      pushHistory(cur)
+      setPages(pages.map((p, k) => (k === activePageIdx ? { ...page, id: p.id, thumbUrl: null } : p)))
+      loadSnapshotIntoWorkspace(page, false)
+    } else {
+      const nextPages = [...captureCurrentPageSnapshot(activePageIdx, pages), page]
+      setPages(nextPages)
+      setActivePageIdx(nextPages.length - 1)
+      loadSnapshotIntoWorkspace(page)
+      toast(`Added as page ${nextPages.length}`, undefined, {
+        label: 'Undo',
+        onClick: () => {
+          const at = pagesRef.current.findIndex((p) => p.id === page.id)
+          if (at >= 0) handleDeletePageRef.current(at)
+        },
+      })
+    }
+    readyStackRef.current = undoStackRef.current
+    lastTextHistoryAtRef.current = 0
+    setFreehandOn(false)
+    controllerRef.current?.setFreehand(false)
+    setDoodleOpen(false)
+    closePop('ready')
+  }
+  const readyGallery = readySeenRef.current && (
+    <Suspense fallback={null}>
+      <ReadyPageGallery
+        open={openPop === 'ready'}
+        onClose={() => closePop('ready')}
+        pen={{
+          ink: () => controllerRef.current,
+          drawText: renderTextLayerAsset,
+          aspect: (page) => sheetAspect(page) ?? 1,
+          solidColor: solidBgPhoto,
+        }}
+        style={initialStyleSnapshot}
+        handPct={handPct}
+        onReady={placeReadyPage}
+      />
+    </Suspense>
+  )
+
   const handleExportMultiPagePdf = async () => {
     flushAllLiveText()
     const { jsPDF } = await import('jspdf')
@@ -4284,7 +4415,7 @@ export function WetInkStudio({
     },
     { label: 'Ink', shared: true, icon: Droplet, dot: effectiveInkColor, panels: [{ value: 'ink', label: 'Ink' }] },
     { label: 'Paper', icon: StickyNote, panels: [{ value: 'paper', label: 'Paper' }] },
-    { label: 'Add', icon: CirclePlus, panels: [{ value: 'add', label: 'Add' }] },
+    { label: 'Add', icon: CirclePlus, panels: isSignature ? [{ value: 'add', label: 'Add' }] : [{ value: 'add', label: 'Add' }, { value: 'ready', label: 'Ready-made' }] },
   ]
   const doodlePad = (
     <Suspense
@@ -7042,6 +7173,14 @@ export function WetInkStudio({
                 onAddPage={handleAddPage}
                 onDuplicatePage={handleDuplicatePage}
                 onDeletePage={handleDeletePage}
+                onReadyMade={
+                  isSignature
+                    ? undefined
+                    : () => {
+                        setSelectedId(null)
+                        setOpenPop('ready')
+                      }
+                }
               />
               </SheetPanel>
               </div>
@@ -7098,6 +7237,14 @@ export function WetInkStudio({
                   </div>
                 </SheetPanel>
               )}
+              {!isSignature &&
+                (phone ? (
+                  <SheetPanel open={openPop === 'ready'} label="Ready-made pages" onClose={() => closePop('ready')}>
+                    {readyGallery}
+                  </SheetPanel>
+                ) : (
+                  readyGallery
+                ))}
               {phone && !isSignature && (
                 <SheetPanel open={openPop === 'doodle'} label="Doodle" onClose={() => closePop('doodle')}>
                   {/* Sheets stay mounted while closed, and this one must not load before it is asked for. */}
