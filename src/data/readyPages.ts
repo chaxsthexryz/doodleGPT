@@ -392,7 +392,7 @@ export const READY_PAGES: ReadyPage[] = [
     size: 'portrait',
     paper: 'photo',
     main: { text: 'Happy\nbirthday', hand: 'own', nib: 'fountain-flex', ink: WHITE, size: 11.5, nibWidth: 1.7, loose: 0.4, shift: [0, 15] },
-    texts: [{ text: 'Mia!', hand: 'own', nib: 'fountain-flex', ink: WHITE, size: 8, nibWidth: 1.2, loose: 0.4, x: 50, y: 90 }],
+    texts: [{ text: 'to you!', hand: 'own', nib: 'fountain-flex', ink: WHITE, size: 8, nibWidth: 1.2, loose: 0.4, x: 50, y: 90 }],
     doodles: [],
   },
   {
@@ -403,7 +403,7 @@ export const READY_PAGES: ReadyPage[] = [
     size: 'portrait',
     paper: 'photo',
     main: { text: 'Happy\nbirthday', hand: 'j323n', nib: 'fountain-flex', ink: WHITE, size: 7.6, nibWidth: 1.2, loose: 0.4, shift: [0, 15] },
-    texts: [{ text: 'have the best day, Leo', hand: 'own', nib: 'fountain-medium', ink: GOLD, size: 5, nibWidth: 0.7, loose: 0.4, x: 50, y: 90 }],
+    texts: [{ text: 'have the best day', hand: 'own', nib: 'fountain-medium', ink: GOLD, size: 5, nibWidth: 0.7, loose: 0.4, x: 50, y: 90 }],
     doodles: [],
   },
   {
@@ -414,7 +414,7 @@ export const READY_PAGES: ReadyPage[] = [
     size: 'wide',
     paper: 'photo',
     main: { text: 'Merry\nChristmas', hand: 'own', nib: 'fountain-flex', ink: WHITE, size: 8, nibWidth: 1.3, loose: 0.4, shift: [-23, -6] },
-    texts: [{ text: 'Love, the Riveras', hand: 'own', nib: 'fountain-medium', ink: WHITE, size: 4.4, nibWidth: 0.65, loose: 0.4, x: 27, y: 80 }],
+    texts: [{ text: 'with all our love', hand: 'own', nib: 'fountain-medium', ink: WHITE, size: 4.4, nibWidth: 0.65, loose: 0.4, x: 27, y: 80 }],
     doodles: [],
   },
   {
@@ -436,7 +436,7 @@ export const READY_PAGES: ReadyPage[] = [
     size: 'portrait',
     paper: 'photo',
     main: { text: 'Get well\nsoon', hand: 'own', nib: 'fountain-flex', ink: WHITE, size: 10.5, nibWidth: 1.6, loose: 0.4, shift: [0, -25] },
-    texts: [{ text: 'Love, Nora', hand: 'own', nib: 'fountain-medium', ink: WHITE, size: 5.5, nibWidth: 0.8, loose: 0.4, x: 50, y: 46 }],
+    texts: [{ text: 'thinking of you', hand: 'own', nib: 'fountain-medium', ink: WHITE, size: 5.5, nibWidth: 0.8, loose: 0.4, x: 50, y: 49 }],
     doodles: [],
   },
   {
@@ -449,7 +449,7 @@ export const READY_PAGES: ReadyPage[] = [
     main: { text: 'Thank you', hand: 'j323n', nib: 'fountain-flex', ink: WHITE, size: 6.4, nibWidth: 1, loose: 0.4, shift: [0, 18] },
     texts: [
       { text: 'for everything', hand: 'j323n', nib: 'fountain-medium', ink: WHITE, size: 3.9, nibWidth: 0.6, loose: 0.4, x: 50, y: 80 },
-      { text: 'Love, Ana', hand: 'j323n', nib: 'fountain-medium', ink: GOLD, size: 3.9, nibWidth: 0.6, loose: 0.4, x: 50, y: 91 },
+      { text: 'with love', hand: 'j323n', nib: 'fountain-medium', ink: GOLD, size: 3.9, nibWidth: 0.6, loose: 0.4, x: 50, y: 91 },
     ],
     doodles: [],
   },
