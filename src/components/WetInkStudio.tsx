@@ -73,7 +73,7 @@ import {
   regroupCopies,
   tiltedBox,
 } from '../utils/canvasOverlays'
-import { WetInkSignatureRenderer, type LiveWetInkSession, type WetSignatureBitmap } from '../utils/wetInkThumbRenderer'
+import { WetInkSignatureRenderer, startInk, warmUpInk, type InkEngine, type LiveWetInkSession, type WetSignatureBitmap } from '../utils/wetInkThumbRenderer'
 import { CroppedOverlayImage } from './ui/CroppedOverlayImage'
 import { LayersPopover } from './ui/LayersPopover'
 import { StudioPageRail } from './ui/StudioPageRail'
@@ -485,6 +485,13 @@ export function WetInkStudio({
   const onAnimFinishedRef = useRef<((snap: FrozenInkLayer) => void) | null>(null)
   const onStrokeCommitRef = useRef<((beforeStrokes: SerializedStroke[]) => void) | null>(null)
   const [controllerResetKey, setControllerResetKey] = useState(0)
+  /** False until the GPU has built the ink programs. The editor is usable meanwhile; the canvas and its controller start after. */
+  const [gpuReady, setGpuReady] = useState(false)
+  const inkEngineRef = useRef<InkEngine | null>(null)
+  const roomLoadedRef = useRef<() => void>(() => {})
+  const [handPct, setHandPct] = useState<number | null>(null)
+  /** A page opened before the canvas could draw it. */
+  const waitingPageRef = useRef<WetStudioPage | null>(null)
   const [draftReady, setDraftReady] = useState(false)
 
   const phone = usePhone()
@@ -814,6 +821,33 @@ export function WetInkStudio({
     const canvas = activeMode === 'webgl' ? webglCanvas : svgCanvas
     setBackend(activeMode)
 
+    if (!gpuReady) {
+      if (gl) {
+        const ink = startInk(gl, 'everything', () => roomLoadedRef.current())
+        inkEngineRef.current = ink
+        const { simulation } = ink
+        const prepareSheet = () => {
+          simulation.setSheet({ width: 132, height: 95 }, QUALITY_LEVELS.medium.detail)
+          simulation.makePaper(DEFAULT_PARAMETERS)
+        }
+        // A failure here shows again, and is reported, when the canvas starts for real.
+        void warmUpInk(gl, ink, 'everything', prepareSheet, () => disposed)
+          .catch(() => {})
+          .then(() => {
+            if (!disposed) setGpuReady(true)
+          })
+      } else {
+        setGpuReady(true)
+      }
+      return () => {
+        disposed = true
+        webglCanvas.removeEventListener('webglcontextlost', onContextLost)
+        webglCanvas.removeEventListener('webglcontextrestored', onContextRestored)
+      }
+    }
+    const warm = inkEngineRef.current
+    inkEngineRef.current = null
+
     const initialPaper = PAPER_PRESETS.find((p: { name: string }) => p.name === initialPaperName)?.values ?? {}
     const settings: Record<string, any> = {
       ...DEFAULT_PARAMETERS,
@@ -833,7 +867,7 @@ export function WetInkStudio({
     applyWetInkToSettings(settings, initialInkColorVal, initialSpecialInkId)
     applyWetNibToSettings(settings, initialNibId, initialSpecialInkId)
 
-    const simulation = activeMode === 'webgl' && gl ? new InkSimulation(gl) : null
+    const simulation = activeMode === 'webgl' && gl ? (warm?.simulation ?? new InkSimulation(gl)) : null
     let redrawAll = true
     let needsDrawing = true
     let changedArea: any = null
@@ -914,14 +948,13 @@ export function WetInkStudio({
       rafId = requestAnimationFrame(tick)
     }
 
-    renderer =
-      activeMode === 'webgl' && gl
-        ? new SceneRenderer(gl, () => {
-            redrawAll = true
-            needsDrawing = true
-            wake()
-          })
-        : null
+    const onRoomLoaded = () => {
+      redrawAll = true
+      needsDrawing = true
+      wake()
+    }
+    roomLoadedRef.current = onRoomLoaded
+    renderer = activeMode === 'webgl' && gl ? (warm?.renderer ?? new SceneRenderer(gl, onRoomLoaded)) : null
     svgScene =
       activeMode === 'svg'
         ? new SvgScene(canvas, () => {
@@ -938,11 +971,16 @@ export function WetInkStudio({
     let floatRenderer: WetInkSignatureRenderer | null = null
     const learnedHandwriting = new LearnedHandwriting(() => {
       if (disposed) return
+      setHandPct(null)
       if (!activeExample && settings.letters !== 'own') {
         restart(false, instantOnLearnedReady, keepWrittenOnLearned)
       }
       onLearnedReadyRef.current?.()
     })
+
+    learnedHandwriting.onProgress = (percent: number) => {
+      if (!disposed) setHandPct(percent)
+    }
 
     // A signature sent over from the Signature Generator opens on one line, as it looked there.
     let fitOneLine = Boolean(initialHandoff) && !initialTextVal.trim().includes('\n')
@@ -1867,7 +1905,7 @@ export function WetInkStudio({
       controllerRef.current?.destroy()
       controllerRef.current = null
     }
-  }, [controllerResetKey])
+  }, [controllerResetKey, gpuReady])
 
   const pillProps = (id: PopId) => ({
     open: openPop === id,
@@ -2472,7 +2510,7 @@ export function WetInkStudio({
   }, [captureCanvasSnapshot])
 
   onStrokeCommitRef.current = (beforeStrokes: SerializedStroke[]) => {
-    lastStrokesRef.current = controllerRef.current?.exportFreehandStrokes() ?? []
+    lastStrokesRef.current = controllerRef.current?.exportFreehandStrokes() ?? lastStrokesRef.current
     const snap = captureCanvasSnapshot()
     snap.freehandStrokes = beforeStrokes
     pushHistory(snap)
@@ -3568,7 +3606,7 @@ export function WetInkStudio({
     (idx: number, curPages: WetStudioPage[], withThumb = true): WetStudioPage[] => {
       if (withThumb) flushLiveTextRef.current()
       const cur = canvasStateRef.current
-      const strokes = controllerRef.current?.exportFreehandStrokes() ?? []
+      const strokes = controllerRef.current?.exportFreehandStrokes() ?? cloneStrokes(lastStrokesRef.current)
       const ink = !withThumb || cur.inkHidden ? null : (frozenInkRef.current ?? controllerRef.current?.captureInkLayer() ?? null)
       const updated = curPages.map((p, k) =>
         k === idx
@@ -3645,7 +3683,11 @@ export function WetInkStudio({
       setHistoryVersion((v) => v + 1)
     }
     lastStrokesRef.current = cloneStrokes(pg.freehandStrokes)
-    controllerRef.current?.loadSheet({ text: pg.text, freehandStrokes: pg.freehandStrokes, style: pg.style }, true)
+    if (!controllerRef.current) {
+      waitingPageRef.current = pg
+      return
+    }
+    controllerRef.current.loadSheet({ text: pg.text, freehandStrokes: pg.freehandStrokes, style: pg.style }, true)
     freezeLoadedInk(pg)
   }, [])
 
@@ -3676,6 +3718,23 @@ export function WetInkStudio({
     loadSnapshotIntoWorkspace(freshPage, true)
     controllerRef.current?.loadSheet({ text: freshPage.text, freehandStrokes: [], style: freshPage.style }, false)
   }, [draftKey, isSignature, loadSnapshotIntoWorkspace])
+
+  // Catch the canvas up with a restored draft, or with anything changed before it could draw.
+  useEffect(() => {
+    const controller = controllerRef.current
+    if (!gpuReady || !controller) return
+    controller.setParams({ speed: speedMultiplier(speedIdRef.current) })
+    controller.setFreehand(freehandOnRef.current)
+    const waiting = waitingPageRef.current
+    waitingPageRef.current = null
+    if (!waiting && !editedRef.current) return
+    const cur = canvasStateRef.current
+    controller.loadSheet(
+      { text: cur.text, freehandStrokes: lastStrokesRef.current, style: cur.style },
+      Boolean(waiting) || dryNowOnRef.current
+    )
+    if (waiting) freezeLoadedInk(waiting)
+  }, [gpuReady])
 
   useEffect(() => {
     if (controllerResetKey > 0) {
@@ -5038,6 +5097,12 @@ export function WetInkStudio({
                       })
                     }}
                   >
+                    {!gpuReady && (
+                      <div className="ink-wait" aria-hidden="true">
+                        <div className="sheet-shimmer-bar sig-shimmer-bar" style={{ background: inkColor }} />
+                      </div>
+                    )}
+                    {handPct !== null && <span className="hand-loading is-stage" role="status">Loading handwriting {handPct}%</span>}
                     <div className="stage-clip">
                     {bgMode === 'photo' && bgPhoto && (
                       <BgPhotoLayer photo={bgPhoto} />
@@ -5077,7 +5142,7 @@ export function WetInkStudio({
                             className="wet-canvas"
                             style={{
                               display: backend === 'webgl' ? 'block' : 'none',
-                              opacity: frozenInk || inkHidden ? 0 : inkTransform.opacity,
+                              opacity: frozenInk || inkHidden || !gpuReady ? 0 : inkTransform.opacity,
                               transform: liveTransform,
                               transformOrigin: liveOrigin,
                               pointerEvents: freehandOn && !inkHidden ? 'auto' : 'none',

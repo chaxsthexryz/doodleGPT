@@ -4,6 +4,7 @@ import { PAPER_PRESETS } from '../vendor/wet-ink/presets/paper-presets.js'
 import { describeScene } from '../vendor/wet-ink/renderer/scene-description.js'
 import { SceneRenderer } from '../vendor/wet-ink/renderer/scene-renderer.js'
 import { describeInkPhysics } from '../vendor/wet-ink/simulation/ink-properties.js'
+import { programsReady } from '../vendor/wet-ink/simulation/gl.js'
 import { InkSimulation } from '../vendor/wet-ink/simulation/ink-simulation.js'
 import { findFootprint, putPenDown } from '../vendor/wet-ink/simulation/pen-contact.js'
 import { PENS } from '../vendor/wet-ink/simulation/pens.js'
@@ -48,6 +49,65 @@ function penDownBox(plan: any) {
   return box
 }
 
+/** Resolves when the GPU has finished everything asked of it so far, without freezing the page meanwhile. */
+async function gpuDone(gl: WebGL2RenderingContext): Promise<void> {
+  const fence = gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0)
+  gl.flush()
+  const giveUp = performance.now() + 5000
+  while (fence && !gl.isContextLost() && performance.now() < giveUp) {
+    if (gl.getSyncParameter(fence, gl.SYNC_STATUS) === gl.SIGNALED) break
+    await new Promise((resolve) => setTimeout(resolve, 16))
+  }
+  gl.deleteSync(fence)
+}
+
+export interface InkEngine {
+  simulation: InkSimulation
+  renderer: SceneRenderer
+  /** The simulation's own programs, which are ready about a second before the renderer's. */
+  simulationBuilt: Promise<void>
+}
+
+/** Starts building the ink programs without waiting for them. */
+export function startInk(gl: WebGL2RenderingContext, layer: 'everything' | 'cutout', onRoomLoaded?: () => void): InkEngine {
+  const simulation = new InkSimulation(gl)
+  const simulationBuilt = programsReady(gl)
+  const renderer = new SceneRenderer(gl, onRoomLoaded)
+  if (layer === 'everything') void renderer.blankProgram
+  return { simulation, renderer, simulationBuilt }
+}
+
+/**
+ * Waits for the ink programs and draws one practice dot, all in the background. Without it the first real drawing
+ * freezes the page for up to 2.5 s. The dot stays on the canvas and the sheet, so clear them. `stopped` ends it early.
+ */
+export async function warmUpInk(
+  gl: WebGL2RenderingContext,
+  { simulation, renderer, simulationBuilt }: InkEngine,
+  layer: 'everything' | 'cutout',
+  prepareSheet: () => void,
+  stopped: () => boolean
+): Promise<void> {
+  const rendererBuilt = programsReady(gl)
+  await simulationBuilt
+  if (stopped()) return
+  prepareSheet()
+  await gpuDone(gl)
+  if (stopped()) return
+  const settings: Record<string, any> = { ...DEFAULT_PARAMETERS, ruling: 'none', room: 'window' }
+  const medium = PENS['fountain-pen']
+  putPenDown(simulation, findFootprint(medium, settings, 0.5, 0), { x: 0, y: 0 }, { x: 1, y: 0 }, 0.05, 0.5)
+  simulation.advance(0.05, 2, describeInkPhysics(settings), medium.delivery(settings))
+  await gpuDone(gl)
+  if (stopped()) return
+  simulation.updateOptics(null, settings)
+  await gpuDone(gl)
+  await rendererBuilt
+  if (stopped()) return
+  renderer.draw(simulation, describeScene(settings, { view: { x: 0, y: 0, zoom: 1 }, scatterTaps: 2, progress: 0 }), layer, null)
+  await gpuDone(gl)
+}
+
 /**
  * Single shared offscreen WebGL2 renderer for signature cards & floating wet-ink text layers.
  * Uses only one GPU context to render silky liquid ink with capillary pooling and transparent cutouts.
@@ -59,15 +119,19 @@ export class WetInkSignatureRenderer {
   private simDetail: number
   private readonly basePage: { width: number; height: number }
   private readonly basePxPerMm: number
+  private readonly baseCanvasH: number
   private canvas: HTMLCanvasElement | null = null
   private gl: WebGL2RenderingContext | null = null
+  private ink: InkEngine | null = null
   private simulation: InkSimulation | null = null
   private renderer: SceneRenderer | null = null
   private workCanvas: HTMLCanvasElement | null = null
   private workCtx: CanvasRenderingContext2D | null = null
   private smoothPaper: Record<string, any>
   private activeLiveId = 0
-  readonly available: boolean
+  private sheetMade = false
+  private warming: Promise<void> | null = null
+  available: boolean
 
   constructor(opts?: {
     page?: { width: number; height: number }
@@ -81,6 +145,7 @@ export class WetInkSignatureRenderer {
     this.simDetail = opts?.simDetail ?? SIM_DETAIL
     this.basePage = { ...this.page }
     this.basePxPerMm = this.canvasW / Math.max(1, this.page.width)
+    this.baseCanvasH = this.canvasH
     const smooth = PAPER_PRESETS.find((p: { name: string }) => p.name === 'Smooth notebook')?.values ?? {}
     this.smoothPaper = smooth
 
@@ -90,8 +155,8 @@ export class WetInkSignatureRenderer {
     }
 
     const canvas = document.createElement('canvas')
-    canvas.width = this.canvasW
-    canvas.height = this.canvasH
+    // Full size comes with the first drawing, so a renderer made ahead of time costs little memory.
+    canvas.width = canvas.height = 1
 
     let gl: WebGL2RenderingContext | null = null
     try {
@@ -118,18 +183,8 @@ export class WetInkSignatureRenderer {
     }
 
     try {
-      const simulation = new InkSimulation(gl)
-      const renderer = new SceneRenderer(gl)
-      simulation.setSheet(this.page, this.simDetail)
-      simulation.makePaper({
-        ...DEFAULT_PARAMETERS,
-        ...smooth,
-        ruling: 'none',
-      })
-
+      const ink = startInk(gl, 'cutout')
       const work = document.createElement('canvas')
-      work.width = this.canvasW
-      work.height = this.canvasH
       const workCtx = work.getContext('2d', { willReadFrequently: true })
       if (!workCtx) {
         this.available = false
@@ -138,8 +193,9 @@ export class WetInkSignatureRenderer {
 
       this.canvas = canvas
       this.gl = gl
-      this.simulation = simulation
-      this.renderer = renderer
+      this.ink = ink
+      this.simulation = ink.simulation
+      this.renderer = ink.renderer
       this.workCanvas = work
       this.workCtx = workCtx
       this.available = true
@@ -150,6 +206,41 @@ export class WetInkSignatureRenderer {
 
   get lost(): boolean {
     return Boolean(this.gl?.isContextLost())
+  }
+
+  /** Waits in the background until the GPU is ready. Drawing works without it, but then freezes the page meanwhile. */
+  ready(): Promise<void> {
+    return (this.warming ??= this.warmUp())
+  }
+
+  private async warmUp(): Promise<void> {
+    const { gl, ink } = this
+    if (!gl || !ink) return
+    const id = this.activeLiveId
+    // A drawing asked for meanwhile has done this work itself, and must not be wiped.
+    const stopped = () => !this.gl || !this.available || this.activeLiveId !== id
+    try {
+      await warmUpInk(gl, ink, 'cutout', () => this.makeSheet(), stopped)
+      if (!stopped()) ink.simulation.clear()
+    } catch {
+      this.available = false
+    }
+  }
+
+  /** The standard sheet, made on first use and again after a high-resolution picture. */
+  private makeSheet(): void {
+    const { canvas, workCanvas, simulation } = this
+    if (this.sheetMade || !canvas || !workCanvas || !simulation) return
+    this.page = { ...this.basePage }
+    this.canvasW = canvas.width = workCanvas.width = Math.round(this.basePage.width * this.basePxPerMm)
+    this.canvasH = canvas.height = workCanvas.height = this.baseCanvasH
+    try {
+      simulation.setSheet(this.page, this.simDetail)
+      simulation.makePaper({ ...DEFAULT_PARAMETERS, ...this.smoothPaper, ruling: 'none' })
+      this.sheetMade = true
+    } catch {
+      this.available = false
+    }
   }
 
   /** Fits the sheet to the ink, so its long side covers `target` pixels however short the name is. */
@@ -193,6 +284,7 @@ export class WetInkSignatureRenderer {
   /** With `targetLongEdge` the picture's long side is exactly that many pixels, drawn at that size and never enlarged. */
   render(performancePlan: any, settings: Record<string, any>, seed: number, targetLongEdge = 0): WetSignatureBitmap | null {
     this.activeLiveId += 1
+    this.makeSheet()
     if (this.lost || !this.available || !this.gl || !this.canvas || !this.simulation || !this.renderer || !this.workCanvas || !this.workCtx) {
       return null
     }
@@ -213,8 +305,10 @@ export class WetInkSignatureRenderer {
     this.ensureBoundsForBox(box, Number(settings.nibWidth || 0.8))
     const midX = (box.left + box.right) / 2
     const midY = (box.bottom + box.top) / 2
-    if (targetLongEdge) this.fitSheet(box, Number(runSettings.nibWidth), targetLongEdge)
-    else this.ensureBoundsForBox(box, Number(runSettings.nibWidth))
+    if (targetLongEdge) {
+      this.fitSheet(box, Number(runSettings.nibWidth), targetLongEdge)
+      this.sheetMade = false
+    } else this.ensureBoundsForBox(box, Number(runSettings.nibWidth))
 
     const simulation = this.simulation
     simulation.clear()
@@ -341,6 +435,7 @@ export class WetInkSignatureRenderer {
    * copying live cutout frames to `targetCanvas` until completely dry.
    */
   startLive(performancePlan: any, settings: Record<string, any>, seed: number): LiveWetInkSession | null {
+    this.makeSheet()
     if (this.lost || !this.available || !this.gl || !this.canvas || !this.simulation || !this.renderer) {
       return null
     }
@@ -512,28 +607,10 @@ export class WetInkSignatureRenderer {
     }
     this.gl = null
     this.canvas = null
+    this.ink = null
     this.simulation = null
     this.renderer = null
     this.workCanvas = null
     this.workCtx = null
   }
-}
-
-let sharedHighResRenderer: WetInkSignatureRenderer | null = null
-
-/**
- * Lazily allocates a high-resolution WebGL2 renderer (Full HD 2400px or 4K 3840px)
- * only when exporting/copying a signature PNG so gallery previews stay fast.
- */
-export function renderHighResSignature(
-  performancePlan: any,
-  settings: Record<string, any>,
-  seed: number,
-  targetLongEdge = 2400
-): WetSignatureBitmap | null {
-  if (!sharedHighResRenderer || sharedHighResRenderer.lost) {
-    sharedHighResRenderer?.dispose()
-    sharedHighResRenderer = new WetInkSignatureRenderer()
-  }
-  return sharedHighResRenderer.render(performancePlan, settings, seed, targetLongEdge)
 }

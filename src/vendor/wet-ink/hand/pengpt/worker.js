@@ -12,6 +12,25 @@ const MAX_CHUNK_CACHE = 160;
 const chunkCache = new Map();
 const encoder = new TextEncoder();
 
+/** Tells the page how far a first download is, so it can show that something is happening. */
+async function reportProgress(response) {
+  const total = Number(response.headers.get("Content-Length"));
+  if (!total || !response.body) return;
+  let got = 0;
+  let shown = -1;
+
+  for (const reader = response.body.getReader(); ; ) {
+    const { done, value } = await reader.read();
+    if (done) return;
+    got += value.length;
+    const percent = Math.min(99, Math.floor((got / total) * 100));
+    if (percent >= shown + 3) {
+      shown = percent;
+      self.postMessage({ percent });
+    }
+  }
+}
+
 async function fetchHandBytes() {
   try {
     if ("caches" in self) {
@@ -25,6 +44,7 @@ async function fetchHandBytes() {
         throw new Error(`The handwriting model did not load (${response.status})`);
       }
       store.put(HAND_URL, response.clone()).catch(() => {});
+      reportProgress(response.clone()).catch(() => {});
       return response.arrayBuffer();
     }
   } catch {
