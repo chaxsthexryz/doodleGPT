@@ -45,6 +45,24 @@ function linesOf(paths: string[]): CanvasDoodleData['strokes'] {
   })
 }
 
+/** The photo goes into the page itself, like an upload, so drafts and SVG downloads hold it. */
+async function loadPhoto(id: string): Promise<NonNullable<WetStudioPage['bgPhoto']>> {
+  const res = await fetch(`/art/ready/${id}-photo.jpg`)
+  // A missing file can come back as the site's HTML page.
+  if (!res.ok || !res.headers.get('content-type')?.startsWith('image/')) throw new Error(`Photo ${res.status}`)
+  const blob = await res.blob()
+  const src = await new Promise<string>((resolve, reject) => {
+    const reader = new FileReader()
+    reader.onload = () => resolve(reader.result as string)
+    reader.onerror = () => reject(reader.error)
+    reader.readAsDataURL(blob)
+  })
+  const im = new Image()
+  im.src = src
+  await im.decode()
+  return { src, name: `${id}.jpg`, width: im.naturalWidth, height: im.naturalHeight }
+}
+
 const flexOf = (nib: string) => WET_NIB_PRESETS.find((n) => n.id === nib)!.flex
 
 const textData = (t: Omit<ReadyText, 'x' | 'y'>, wrapWidthMm: number, seed: number): CanvasTextData => ({
@@ -66,8 +84,10 @@ const textData = (t: Omit<ReadyText, 'x' | 'y'>, wrapWidthMm: number, seed: numb
 /** A ready-made page as an ordinary page: every part is drawn here by the editor's own pen, so it can be edited like any other. */
 export async function buildReadyPage(ready: ReadyPage, base: WetSheetStyle, pen: ReadyPen, stopped: () => boolean): Promise<WetStudioPage | null> {
   const solid = ready.paper.startsWith('#')
+  const photo = ready.paper === 'photo'
   const { main } = ready
   const mainData = textData(main, 100, 0)
+  const bgPhoto = photo ? await loadPhoto(ready.id) : null
   let ink = pen.ink()
   for (; !ink; ink = pen.ink()) {
     await pause(80)
@@ -86,8 +106,8 @@ export async function buildReadyPage(ready: ReadyPage, base: WetSheetStyle, pen:
     images: [],
     inkTransform: { ...DEFAULT_INK_TRANSFORM, dxPct: main.shift[0], dyPct: main.shift[1] },
     inkHidden: false,
-    bgMode: solid ? 'photo' : 'paper',
-    bgPhoto: null,
+    bgMode: solid || photo ? 'photo' : 'paper',
+    bgPhoto,
     style: {
       ...base,
       hand: main.hand,
@@ -98,7 +118,7 @@ export async function buildReadyPage(ready: ReadyPage, base: WetSheetStyle, pen:
       letterSize: main.size,
       variation: main.loose ?? 0.75,
       flex: flexOf(main.nib),
-      paperPreset: solid ? 'Smooth notebook' : ready.paper,
+      paperPreset: solid || photo ? 'Smooth notebook' : ready.paper,
       ruling: ready.ruling ?? 'none',
       canvasSize: ready.size,
       bgColor: solid ? ready.paper : base.bgColor,
