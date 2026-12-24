@@ -1083,6 +1083,11 @@ export function CursiveStudio() {
   const mainToFontBox = (font: CanvasTextFont) => {
     const cur = canvasStateRef.current
     if (!cur.text.trim()) return
+    // The line breaks come from the written page, so it has to be written first.
+    if (busy) {
+      toast('The pen is still writing. Try again in a moment.')
+      return
+    }
     const copy = copyItem('ink')
     if (!copy?.textData) return
     pushHistory()

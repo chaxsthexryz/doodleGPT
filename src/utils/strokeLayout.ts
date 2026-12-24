@@ -64,7 +64,10 @@ export function layoutHandwritingBlock(
       continue
     }
     const p = item.points
-    if (!p.length) continue
+    if (!p.length) {
+      wordLines.push(line) // a word the pen cannot write still has its place
+      continue
+    }
     let lo = Infinity
     let hi = -Infinity
     for (let i = 0; i < p.length; i += 3) {

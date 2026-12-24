@@ -1,13 +1,12 @@
 /** The main text in a normal font is a text box. These carry it there and back. */
 import type { InkTransform, WasMain } from './canvasOverlays'
 
-/** `text` broken where the pen broke it: `lineOfWord[i]` is the line of its i-th word. */
+/** `text` broken where the pen broke it: `lineOfWord[i]` is the line of its i-th word. As typed when the pen has not placed every word. */
 export function breakLikeInk(text: string, lineOfWord: number[], lineCount: number): string {
+  const words = text.split(/\s+/).filter(Boolean)
+  if (lineOfWord.length < words.length) return text
   const lines = Array.from({ length: Math.max(1, lineCount) }, (): string[] => [])
-  text
-    .split(/\s+/)
-    .filter(Boolean)
-    .forEach((word, i) => lines[Math.min(lines.length - 1, lineOfWord[i] ?? lines.length - 1)].push(word))
+  words.forEach((word, i) => lines[Math.min(lines.length - 1, lineOfWord[i])].push(word))
   return lines.map((words) => words.join(' ')).join('\n')
 }
 
