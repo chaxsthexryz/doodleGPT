@@ -34,8 +34,7 @@ if (pause && !matchMedia('(prefers-reduced-motion: reduce)').matches) {
   pause.hidden = false
   pause.addEventListener('click', () => {
     const paused = document.getElementById('made')!.toggleAttribute('data-paused')
-    pause.setAttribute('aria-pressed', String(paused))
-    pause.textContent = paused ? 'Play' : 'Pause'
+    pause.setAttribute('aria-label', paused ? 'Move the pictures again' : 'Pause the moving pictures')
   })
 }
 
