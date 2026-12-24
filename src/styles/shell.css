@@ -576,6 +576,31 @@
   background: var(--color-panel);
 }
 
+/* Ink-only controls while a text box in a normal font is selected. */
+.ed-pill:disabled,
+.cursive-style-card:disabled,
+.ed-elem-action:disabled {
+  opacity: 0.4;
+  cursor: default;
+  pointer-events: none;
+}
+
+/* The text box bar's font list. */
+.tk-font-pop {
+  width: 236px;
+}
+.tk-font-list {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 8px;
+}
+.tk-font-list > .tool-pop-item {
+  flex: none;
+  height: 36px;
+  font-size: 16px;
+}
+
 .ed-pill-dice {
   width: 32px;
   padding: 0;

@@ -81,6 +81,7 @@ import {
   regroupCopies,
   tiltedBox,
 } from '../utils/canvasOverlays'
+import { FONT_LETTER, keepLetters } from '../utils/textFonts'
 import { LayersPopover } from './ui/LayersPopover'
 import { INK_PRESETS, previewInk } from '../data/templates'
 import { WRITER_PREVIEWS, type WriterPreview } from '../data/writerPreviews'
@@ -98,6 +99,7 @@ import { Panel } from './ui/Panel'
 import { Popover } from './ui/Popover'
 import { Swatch } from './ui/Swatch'
 import { toast } from './ui/Toast'
+import { awaitsFont, FontPicker, useFontRedraw, useKeptLetters } from './ui/FontPicker'
 
 interface CursiveHandOption {
   id: string
@@ -140,6 +142,8 @@ const MIN_SIZE = 32
 const MAX_SIZE = 320
 const FIT_WIDTH = SVG_W * 0.65
 const TEXT_BOX_SIZE = 96
+/** Height of a text box's small letters, in its picture's units. */
+const boxLetter = (d: CanvasTextData) => (d.renderMode === 'font' ? FONT_LETTER : (d.fontSize ?? TEXT_BOX_SIZE) * 0.13)
 
 const DRAFT_KEY = 'cursive'
 const DRAFT_VERSION = 1
@@ -738,6 +742,8 @@ export function CursiveStudio() {
   const [inkTransform, setInkTransform] = useState<InkTransform>(DEFAULT_INK_TRANSFORM)
   const [inkHidden, setInkHidden] = useState(false)
   const [images, setImages] = useState<CanvasImageItem[]>([])
+  useFontRedraw(images, setImages)
+  useKeptLetters(images, setImages, boxLetter)
   const [bgPhoto, setBgPhoto] = useState<BgPhoto | null>(null)
   const [snapGuides, setSnapGuides] = useState<SnapGuides>({ x: null, y: null })
   const [textWidthDrag, setTextWidthDrag] = useState<TextWidthDrag | null>(null)
@@ -1097,9 +1103,11 @@ export function CursiveStudio() {
     const nextImages = canvasStateRef.current.images.map((im) => {
       if (im.id !== id || im.kind !== 'text' || !im.textData) return im
       const nextData: CanvasTextData = { ...im.textData, ...patch }
+      nextData.keptLetters = keepLetters(im, nextData, boxLetter(im.textData))
       const firstLine = nextData.text.trim().split('\n')[0] || 'Text'
       if (!nextData.text.trim()) return { ...im, name: firstLine, textData: nextData, src: EMPTY_TEXT_SRC }
       if ((nextData.renderMode ?? 'cursive') === 'font') {
+        if (awaitsFont(nextData)) return { ...im, name: firstLine, textData: { ...nextData, pending: true } }
         const rendered = renderTextLayerDataUrl(nextData)
         const nextWPct = Math.max(8, Math.min(90, im.widthPct * (rendered.width / Math.max(1, im.naturalWidth))))
         return {
@@ -1710,6 +1718,8 @@ export function CursiveStudio() {
     selectedId && selectedId !== 'ink'
       ? images.find((im) => im.id === selectedId && im.kind === 'text' && im.textData) ?? null
       : null
+  /** Hand, pen, size and neatness only shape handwriting, so they are off while a box in a normal font is selected. */
+  const fontBox = selectedTextItem?.textData?.renderMode === 'font'
   useEffect(() => {
     if (!selectedTextItem?.textData) return
     const td = selectedTextItem.textData
@@ -2004,7 +2014,7 @@ export function CursiveStudio() {
     { label: 'Write', icon: TextCursorInput, panels: [{ value: 'text', label: 'Text' }] },
     {
       label: 'Style',
-      shared: true,
+      shared: !fontBox,
       icon: Signature,
       panels: [
         { value: 'hand', label: 'Hand' },
@@ -2295,6 +2305,7 @@ export function CursiveStudio() {
                         type="button"
                         className="ed-elem-action"
                         title="Generate a fresh handwriting variation"
+                        disabled={fontBox}
                         onClick={handleNewTake}
                       >
                         <RotateCw size={12} aria-hidden="true" />
@@ -2311,7 +2322,8 @@ export function CursiveStudio() {
                           key={h.id}
                           type="button"
                           className="cursive-style-card"
-                          aria-pressed={active}
+                          aria-pressed={active && !fontBox}
+                          disabled={fontBox}
                           onClick={() => handleSelectHand(h.id)}
                         >
                           {preview && (
@@ -2347,7 +2359,7 @@ export function CursiveStudio() {
                 <Popover
                   label={selectedTextItem ? 'Selected text size' : 'Letter size'}
                   triggerClassName="ed-pill ed-pill-size"
-                  triggerProps={{ title: `Letter size: ${effectiveFontSize}px` }}
+                  triggerProps={{ title: `Letter size: ${effectiveFontSize}px`, disabled: fontBox }}
                   trigger={pill('Size', String(effectiveFontSize))}
                   className="ed-popover ed-popover-slim"
                   {...pillProps('size')}
@@ -2397,7 +2409,7 @@ export function CursiveStudio() {
                 <Popover
                   label={selectedTextItem ? 'Selected text neatness' : 'Neatness'}
                   triggerClassName="ed-pill ed-pill-neat"
-                  triggerProps={{ title: `Neatness: ${neatPct}%` }}
+                  triggerProps={{ title: `Neatness: ${neatPct}%`, disabled: fontBox }}
                   trigger={pill('Neat', `${neatPct}%`)}
                   className="ed-popover ed-popover-slim"
                   {...pillProps('neat')}
@@ -2435,6 +2447,7 @@ export function CursiveStudio() {
                   className="ed-pill ed-pill-dice"
                   title="Try another cursive hand"
                   aria-label="Random hand"
+                  disabled={fontBox}
                   onClick={() => {
                     setDiceSpin((k) => k + 1)
                     handleRandomHand()
@@ -2445,7 +2458,7 @@ export function CursiveStudio() {
                 <Popover
                   label={selectedTextItem ? 'Selected text hand' : 'Cursive hand'}
                   triggerClassName="ed-pill ed-pill-hand"
-                  triggerProps={{ title: `Hand: ${(CURSIVE_HANDS.find((h) => h.id === effectiveHandId) ?? CURSIVE_HANDS[0]).name} · ${(CURSIVE_HANDS.find((h) => h.id === effectiveHandId) ?? CURSIVE_HANDS[0]).desc}` }}
+                  triggerProps={{ title: `Hand: ${(CURSIVE_HANDS.find((h) => h.id === effectiveHandId) ?? CURSIVE_HANDS[0]).name} · ${(CURSIVE_HANDS.find((h) => h.id === effectiveHandId) ?? CURSIVE_HANDS[0]).desc}`, disabled: fontBox }}
                   trigger={pill(
                     'Hand',
                     (() => {
@@ -2524,6 +2537,7 @@ export function CursiveStudio() {
                 <Popover
                   label="Pen, nib and alignment"
                   triggerClassName="ed-pill ed-pill-pen"
+                  triggerProps={{ disabled: fontBox }}
                   trigger={pill('Pen', CURSIVE_PEN_OPTIONS.find((p) => p.value === effectivePenType)?.label ?? 'Fountain')}
                   className="ed-popover"
                   {...pillProps('pen')}
@@ -3581,7 +3595,7 @@ export function CursiveStudio() {
                                     onPointerDown={(e) => startImgDrag(e, `crop-${edge}`)}
                                   />
                                 ))
-                              ) : (
+                              ) : imgItem.textData?.renderMode === 'font' ? null : (
                                 (['w', 'e'] as const).map((edge) => (
                                   <button
                                     key={edge}
@@ -3622,28 +3636,13 @@ export function CursiveStudio() {
                                     Edit
                                   </button>
                                   <ItemStyle />
-                                  <button
-                                    type="button"
-                                    className="canva-float-btn"
-                                    title="Switch style: Cursive, Serif, or Clean"
-                                    onClick={() => {
-                                      const curMode = imgItem.textData?.renderMode ?? 'cursive'
-                                      if (curMode !== 'font') {
-                                        updateTextLayer(imgItem.id, { renderMode: 'font', font: 'serif' }, true)
-                                      } else if (imgItem.textData?.font === 'serif') {
-                                        updateTextLayer(imgItem.id, { renderMode: 'font', font: 'sans' }, true)
-                                      } else {
-                                        updateTextLayer(imgItem.id, { renderMode: 'cursive', font: 'hand' }, true)
-                                      }
-                                    }}
-                                  >
-                                    <BarIcon icon={Type} />
-                                    {(imgItem.textData.renderMode ?? 'cursive') !== 'font'
-                                      ? 'Cursive'
-                                      : imgItem.textData.font === 'serif'
-                                        ? 'Serif'
-                                        : 'Clean'}
-                                  </button>
+                                  <FontPicker
+                                    key={imgItem.id}
+                                    data={imgItem.textData}
+                                    handLabel="Cursive"
+                                    onHand={() => updateTextLayer(imgItem.id, { renderMode: 'cursive', font: 'hand' }, true)}
+                                    onFont={(font) => updateTextLayer(imgItem.id, { renderMode: 'font', font }, true)}
+                                  />
                                 </>
                               ) : croppingImg ? (
                                 <>

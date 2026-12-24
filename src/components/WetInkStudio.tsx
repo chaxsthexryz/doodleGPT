@@ -78,6 +78,7 @@ import {
   regroupCopies,
   tiltedBox,
 } from '../utils/canvasOverlays'
+import { FONT_LETTER, keepLetters } from '../utils/textFonts'
 import { WetInkSignatureRenderer, startInk, warmUpInk, type InkEngine, type LiveWetInkSession, type WetSignatureBitmap } from '../utils/wetInkThumbRenderer'
 import { buildDoodlePaths, plainDoodlePicture } from '../utils/doodlePaths'
 import { findFreeSpot } from '../utils/freeSpot'
@@ -86,6 +87,7 @@ import type { WetVideoPage } from '../utils/wetInkVideo'
 import type { DrawingBlock } from '../types/letter'
 import { CroppedOverlayImage } from './ui/CroppedOverlayImage'
 import { LayersPopover } from './ui/LayersPopover'
+import { awaitsFont, FontPicker, useFontRedraw, useKeptLetters } from './ui/FontPicker'
 import { StudioPageRail } from './ui/StudioPageRail'
 import { BarIcon, ItemQuick, ItemStyle, ItemTools, Dock, SheetPanel, TopMore, TopUndo, usePhone, type DockItem } from './ui/Dock'
 import { PagePill, pagePreview, usePageSwipe } from './ui/PageSwipe'
@@ -346,6 +348,14 @@ const hasInkTransform = (t: InkTransform) =>
   Math.abs(t.rotation) > 0.1
 
 /** Smallest letter height the Size slider offers. */
+/** The offscreen sheet text boxes are written on: its picture is `FLOAT_CANVAS_PX / FLOAT_PAGE_MM` pixels per mm. */
+const FLOAT_PAGE_MM = 280
+const FLOAT_CANVAS_PX = 3054
+/** Letter size in mm of a text box that has none of its own. */
+const defaultLetterSize = (text: string) => (text.includes('\n') || text.length > 18 ? 7.2 : 9.4)
+/** Height of a text box's small letters, in its picture's units. */
+const boxLetter = (d: CanvasTextData) =>
+  d.renderMode === 'font' ? FONT_LETTER : ((d.letterSize ?? defaultLetterSize(d.text.trim())) * FLOAT_CANVAS_PX) / FLOAT_PAGE_MM
 const MIN_LETTER_MM = 3
 /** Used while dragging, not on release: a word that only just misses would jump back a line. */
 const roundWrapMm = (mm: number) => Math.ceil(mm * 10) / 10
@@ -595,6 +605,8 @@ export function WetInkStudio({
   const [inkTransform, setInkTransform] = useState<InkTransform>(DEFAULT_INK_TRANSFORM)
   const [inkHidden, setInkHidden] = useState(false)
   const [images, setImages] = useState<CanvasImageItem[]>([])
+  useFontRedraw(images, setImages)
+  useKeptLetters(images, setImages, boxLetter)
   const [snapGuides, setSnapGuides] = useState<SnapGuides>({ x: null, y: null })
   const [textWidthDrag, setTextWidthDrag] = useState<TextWidthDrag | null>(null)
   const [mainWrapWidthMm, setMainWrapWidthMm] = useState<number | null>(null)
@@ -1625,8 +1637,8 @@ export function WetInkStudio({
 
     const getFloatRenderer = () =>
       (floatRenderer ??= new WetInkSignatureRenderer({
-        page: { width: 280, height: 140 },
-        canvasW: 3054,
+        page: { width: FLOAT_PAGE_MM, height: 140 },
+        canvasW: FLOAT_CANVAS_PX,
         canvasH: 1527,
         simDetail: 1280,
       }))
@@ -1654,7 +1666,7 @@ export function WetInkStudio({
       const boxSettings: Record<string, any> = {
         ...DEFAULT_PARAMETERS,
         letters: opts.hand,
-        letterSize: opts.letterSize ?? (clean.includes('\n') || clean.length > 18 ? 7.2 : 9.4),
+        letterSize: opts.letterSize ?? defaultLetterSize(clean),
         slant: settings.slant,
         wrapWidthMm: wrapMm,
         skipping: 0,
@@ -3382,6 +3394,8 @@ export function WetInkStudio({
         if (im.id !== id || im.kind !== 'text' || !im.textData) return im
         const prevMode = im.textData.renderMode ?? 'wet-ink'
         const nextData: CanvasTextData = { ...im.textData, ...patch }
+        // The Signature draw pad keeps its own sizing.
+        if (!isSignature) nextData.keptLetters = keepLetters(im, nextData, boxLetter(im.textData))
         const nextMode = nextData.renderMode ?? 'wet-ink'
         const firstLine = nextData.text.trim().split('\n')[0] || 'Text'
         if (!nextData.text.trim()) return { ...im, name: firstLine, textData: nextData, src: EMPTY_TEXT_SRC }
@@ -3392,8 +3406,9 @@ export function WetInkStudio({
             textData: nextData,
           }
         }
+        if (nextMode === 'font' && awaitsFont(nextData)) return { ...im, name: firstLine, textData: { ...nextData, pending: true } }
         const rendered = renderTextLayerAsset(nextData)
-        const modeSwitched = prevMode !== nextMode || (im.textData.pending && !rendered.pending)
+        const modeSwitched = prevMode !== nextMode || (nextMode !== 'font' && im.textData.pending && !rendered.pending)
         const nextWPct = modeSwitched
           ? rendered.isWet
             ? Math.max(12, Math.min(58, Math.round((rendered.width / 960) * 56)))
@@ -3790,6 +3805,8 @@ export function WetInkStudio({
       ? images.find((im) => im.id === selectedId && im.kind === 'text' && im.textData) ?? null
       : null
   const selectedDoodle = images.find((im) => im.id === selectedId && im.doodleData) ?? null
+  /** Hand, pen, size and neatness only shape ink, so they are off while a box in a normal font is selected. */
+  const fontBox = !isSignature && selectedTextItem?.textData?.renderMode === 'font'
   /** A doodle's settings as last chosen, also while the new picture is still being drawn. */
   const selectedDoodleData = selectedDoodle && (doodleEdit?.id === selectedDoodle.id ? doodleEdit.data : selectedDoodle.doodleData!)
   /** Ink picked while a text box or a doodle is selected goes to that item. */
@@ -3826,7 +3843,7 @@ export function WetInkStudio({
   /** Ink of the writing itself, for the Hand and Pen previews. */
   const writingInkColor = selectedTextItem?.textData?.color ?? inkColor
   const effectiveInkColor = selectedTextItem?.textData?.color ?? selectedDoodleData?.color ?? inkColor
-  const effectiveSpecialInkId = selectedTextItem ? (selectedTextItem.textData?.specialInkId ?? null) : selectedDoodleData ? selectedDoodleData.specialInkId : specialInkId
+  const effectiveSpecialInkId = fontBox ? null : selectedTextItem ? (selectedTextItem.textData?.specialInkId ?? null) : selectedDoodleData ? selectedDoodleData.specialInkId : specialInkId
 
   const effectiveHandObj = HANDS.find((h) => h.id === effectiveHandId) ?? HANDS[0]
   const effectiveHandPreview = WRITER_PREVIEWS[effectiveHandObj.id]
@@ -4407,7 +4424,7 @@ export function WetInkStudio({
     { label: 'Write', icon: TextCursorInput, panels: [{ value: 'text', label: 'Text' }] },
     {
       label: 'Style',
-      shared: !selectedDoodle,
+      shared: !selectedDoodle && !fontBox,
       icon: Signature,
       panels: [
         { value: 'hand', label: 'Hand' },
@@ -4868,7 +4885,7 @@ export function WetInkStudio({
                   label={selectedTextItem ? 'Selected text size' : 'Letter size'}
                   triggerClassName="ed-pill ed-pill-size"
                   trigger={pill('Size', effectiveLetterSize.toFixed(1))}
-                  triggerProps={{ title: `Letter size: ${effectiveLetterSize.toFixed(1)} mm` }}
+                  triggerProps={{ title: `Letter size: ${effectiveLetterSize.toFixed(1)} mm`, disabled: fontBox }}
                   className="ed-popover ed-popover-slim"
                   {...pillProps('size')}
                 >
@@ -4899,6 +4916,7 @@ export function WetInkStudio({
                   label={selectedTextItem ? 'Selected text neatness' : 'Neatness'}
                   triggerClassName="ed-pill ed-pill-neat"
                   trigger={pill('Neat', `${neatPct}%`)}
+                  triggerProps={{ disabled: fontBox }}
                   className="ed-popover ed-popover-slim"
                   {...pillProps('neat')}
                 >
@@ -4931,6 +4949,7 @@ export function WetInkStudio({
                   className="ed-pill ed-pill-dice"
                   title="New handwritten take"
                   aria-label="New handwritten take"
+                  disabled={fontBox}
                   onClick={handleNewTake}
                 >
                   <RotateCw key={diceSpin} size={14} className={diceSpin ? 'ed-dice-spin' : undefined} aria-hidden="true" />
@@ -4939,7 +4958,7 @@ export function WetInkStudio({
                 <Popover
                   label="Writing hand"
                   triggerClassName="ed-pill ed-pill-hand"
-                  triggerProps={{ title: `Hand: ${effectiveHandObj.label}` }}
+                  triggerProps={{ title: `Hand: ${effectiveHandObj.label}`, disabled: fontBox }}
                   trigger={pill(
                     'Hand',
                     effectiveHandPreview ? (
@@ -5013,7 +5032,7 @@ export function WetInkStudio({
                 <Popover
                   label="Pen and nib"
                   triggerClassName="ed-pill ed-pill-pen"
-                  triggerProps={{ title: `Pen: ${effectiveNibObj.label}` }}
+                  triggerProps={{ title: `Pen: ${effectiveNibObj.label}`, disabled: fontBox }}
                   trigger={pill('Pen', effectiveNibObj.label)}
                   className="ed-popover"
                   {...pillProps('pen')}
@@ -5185,7 +5204,7 @@ export function WetInkStudio({
                         })
                       }}
                     />
-                    {!isSignature && (
+                    {!isSignature && !fontBox && (
                       <>
                         <div className="tool-ink-section-label">Special wet finishes</div>
                         <div className="tool-pop-list">
@@ -6469,7 +6488,7 @@ export function WetInkStudio({
                                     onPointerDown={(e) => startImgDrag(e, `crop-${edge}`)}
                                   />
                                 ))
-                              ) : (
+                              ) : !isSignature && imgItem.textData?.renderMode === 'font' ? null : (
                                 (['w', 'e'] as const).map((edge) => (
                                   <button
                                     key={edge}
@@ -6510,28 +6529,38 @@ export function WetInkStudio({
                                     Edit
                                   </button>
                                   <ItemStyle />
-                                  <button
-                                    type="button"
-                                    className="canva-float-btn"
-                                    title="Switch style: Wet Ink, Serif, or Clean"
-                                    onClick={() => {
-                                      const curMode = imgItem.textData?.renderMode ?? 'wet-ink'
-                                      if (curMode !== 'font') {
-                                        updateTextLayer(imgItem.id, { renderMode: 'font', font: 'serif' }, true)
-                                      } else if (imgItem.textData?.font === 'serif') {
-                                        updateTextLayer(imgItem.id, { renderMode: 'font', font: 'sans' }, true)
-                                      } else {
-                                        updateTextLayer(imgItem.id, { renderMode: 'wet-ink', font: 'hand' }, true)
-                                      }
-                                    }}
-                                  >
-                                    <BarIcon icon={Type} />
-                                    {(imgItem.textData.renderMode ?? 'wet-ink') !== 'font'
-                                      ? 'Wet Ink'
-                                      : imgItem.textData.font === 'serif'
-                                        ? 'Serif'
-                                        : 'Clean'}
-                                  </button>
+                                  {isSignature ? (
+                                    <button
+                                      type="button"
+                                      className="canva-float-btn"
+                                      title="Switch style: Wet Ink, Serif, or Clean"
+                                      onClick={() => {
+                                        const curMode = imgItem.textData?.renderMode ?? 'wet-ink'
+                                        if (curMode !== 'font') {
+                                          updateTextLayer(imgItem.id, { renderMode: 'font', font: 'serif' }, true)
+                                        } else if (imgItem.textData?.font === 'serif') {
+                                          updateTextLayer(imgItem.id, { renderMode: 'font', font: 'sans' }, true)
+                                        } else {
+                                          updateTextLayer(imgItem.id, { renderMode: 'wet-ink', font: 'hand' }, true)
+                                        }
+                                      }}
+                                    >
+                                      <BarIcon icon={Type} />
+                                      {(imgItem.textData.renderMode ?? 'wet-ink') !== 'font'
+                                        ? 'Wet Ink'
+                                        : imgItem.textData.font === 'serif'
+                                          ? 'Serif'
+                                          : 'Clean'}
+                                    </button>
+                                  ) : (
+                                    <FontPicker
+                                      key={imgItem.id}
+                                      data={imgItem.textData}
+                                      handLabel="Wet Ink"
+                                      onHand={() => updateTextLayer(imgItem.id, { renderMode: 'wet-ink', font: 'hand' }, true)}
+                                      onFont={(font) => updateTextLayer(imgItem.id, { renderMode: 'font', font }, true)}
+                                    />
+                                  )}
                                 </>
                               ) : selectedDoodleData ? (
                                 <>
