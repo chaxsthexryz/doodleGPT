@@ -5,6 +5,8 @@
  * No DOM or React imports here: vite.config.ts loads this file in Node.
  */
 
+import { letterRowHtml, madeRowHtml, madeStripHtml } from './madePictures'
+
 export type SitePage =
   | 'home'
   | 'editor'
@@ -207,17 +209,42 @@ const GOOGLE_TAG_HEAD = `<script>
       // Old ?text= links: move the text after the #, so Google Analytics never gets it.
       if (/[?&]text=/.test(location.search)) history.replaceState(null, '', location.pathname + '#' + location.search.slice(1));
       gtag('js', new Date());
+      // Google's scripts are bigger than the page, so they start once it is on screen (or 3 s after load).
+      function afterPaint(src, cors) {
+        let done = false;
+        const run = () => {
+          if (done) return;
+          done = true;
+          const s = document.createElement('script');
+          s.async = true;
+          if (cors) s.crossOrigin = cors;
+          s.src = src;
+          document.head.append(s);
+        };
+        try {
+          new PerformanceObserver((list) => {
+            if (list.getEntriesByName('first-contentful-paint').length) run();
+          }).observe({ type: 'paint', buffered: true });
+        } catch (e) {}
+        addEventListener('load', () => setTimeout(run, 3000));
+      }
+      afterPaint('https://www.googletagmanager.com/gtm.js?id=GTM-PF469NNG');
     </script>
-    <script async src="https://www.googletagmanager.com/gtm.js?id=GTM-PF469NNG"></script>
     <link rel="alternate" type="text/plain" title="LLMs Context" href="/llms.txt" />`
+
+const ADSENSE_TAG = /<script\s+async\s+src="(https:\/\/pagead2\.googlesyndication\.com\/[^"]+)"\s+crossorigin="anonymous"\s*><\/script>/
 
 /** Replaces <head> (with Google Tag + Consent Mode), <!--site-header:PAGE-->, <!--site-footer-->, <!--site-credits-->, and wraps mailto links for Cloudflare email obfuscation. */
 export function injectSiteChrome(html: string): string {
   const withTag = html.includes('GTM-PF469NNG') ? html : html.replace('<head>', `<head>\n    ${GOOGLE_TAG_HEAD}`)
   return withTag
+    .replace(ADSENSE_TAG, (_m, src: string) => `<script>afterPaint('${src}', 'anonymous')</script>`)
     .replace(/<!--site-header:(\w+)-->/, (_m, page: string) => siteHeaderHtml(page as SitePage))
     .replace('<!--site-footer-->', siteFooterHtml())
     .replace('<!--site-credits-->', creditsHtml())
+    .replace('<!--made-strip-->', madeStripHtml())
+    .replace('<!--made-row-->', madeRowHtml())
+    .replace('<!--letter-row-->', letterRowHtml())
     .replace(/<a\b[^>]*href="mailto:[^"]+"[^>]*>[\s\S]*?<\/a>/g, (m, offset, src: string) => {
       const prev = src.slice(Math.max(0, offset - 20), offset)
       return prev.includes('<!--email_off-->') ? m : `<!--email_off-->${m}<!--/email_off-->`

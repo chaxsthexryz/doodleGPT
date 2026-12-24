@@ -838,28 +838,31 @@ a.ui-btn {
 }
 
 /* ---------- Tool page frame (all five editors) ----------
-   One place for the compact title above an editor, its body height, and the space held while its script
+   One place for the title above an editor, its body height, and the space held while its script
    loads, so the guide below never jumps. --tool-h is the loaded page root minus --tool-body-h; to retune,
    open the page and read $0.offsetHeight of the root at each width. */
 :root {
-  --tool-body-h: clamp(560px, calc(100dvh - 210px), 980px);
-  --tool-h: 189px;
-  --sig-h: 1680px; /* Type Signature is a plain list of cards, so its whole height goes here */
+  --tool-body-h: clamp(490px, calc(100dvh - 281px), 980px);
+  --tool-h: 260px;
+  --sig-h: 1751px; /* Type Signature is a plain list of cards, so its whole height goes here */
 }
 #root {
-  --tool-h: 253px; /* its root also holds the site header */
+  --tool-h: 324px; /* its root also holds the site header */
 }
 @media (max-width: 1099px) {
   :root {
-    --sig-h: 1710px;
+    --sig-h: 1781px;
   }
 }
 @media (max-width: 767px) {
-  /* The editor fills one screen and its title reads below it (dock.css) */
+  /* The editor fills one screen, without its title (dock.css) */
   :root {
     --tool-body-h: max(460px, 100svh);
-    --tool-h: 96px;
+    --tool-h: 0px;
     --sig-h: calc(var(--tool-body-h) + var(--tool-h));
+  }
+  #root {
+    --tool-h: 0px;
   }
 }
 #root,
@@ -882,22 +885,22 @@ a.ui-btn {
 }
 [id$='-root'] > .pg-hero > .pg-hero-in {
   max-width: var(--container-page);
-  padding: 10px 24px 0;
+  padding: 32px 24px 0;
 }
 [id$='-root'] > .pg-hero .pg-eyebrow {
   display: none;
 }
 [id$='-root'] > .pg-hero .pg-title {
   margin: 0;
-  font-size: 26px;
-  line-height: 32px;
-  letter-spacing: -0.02em;
+  font-size: var(--text-2xl);
+  line-height: 52px;
+  letter-spacing: -0.025em;
 }
 [id$='-root'] > .pg-hero .pg-lede {
-  margin: 3px 0 0;
+  margin: 14px 0 0;
   max-width: calc(100% - 220px); /* the bird perches at the right */
-  font-size: var(--text-base);
-  line-height: 20px;
+  font-size: var(--text-md);
+  line-height: 26px;
 }
 
 /* ---------- Guide & FAQ (below the editor) ---------- */
@@ -957,6 +960,87 @@ body:has(#guide-static) .app-shell {
 }
 .guide-block-last {
   padding-bottom: 96px;
+}
+
+/* Example pictures (madePictures.ts): two drifting rows on the home page, one under Wet Ink and Text to Handwriting. */
+.pg-section.made-section {
+  max-width: none;
+  padding-left: 0;
+  padding-right: 0;
+}
+.made-head {
+  max-width: var(--container-page);
+  margin: 0 auto;
+  padding: 0 24px;
+}
+.made-strip {
+  margin-top: 24px;
+  display: grid;
+  gap: 14px;
+  -webkit-mask-image: linear-gradient(90deg, transparent, #000 5%, #000 95%, transparent);
+  mask-image: linear-gradient(90deg, transparent, #000 5%, #000 95%, transparent);
+}
+.made-row {
+  display: block;
+  overflow: hidden;
+}
+.made-track {
+  display: flex;
+  width: max-content;
+  animation: made-drift 90s linear infinite;
+}
+.made-row + .made-row .made-track {
+  animation-direction: reverse;
+}
+/* One row holds twice the pictures, so it takes twice the time to move at the same speed. */
+.made-strip.is-one .made-track {
+  animation-direction: reverse;
+  animation-duration: 180s;
+}
+/* Pages of writing (Text to Handwriting) are taller, so the words can be read. */
+.made-strip.is-tall .made-track {
+  animation-duration: 90s;
+}
+.made-track img {
+  height: 250px;
+  width: calc(var(--r) * 250px);
+  margin-right: 14px;
+  border-radius: var(--radius-lg);
+}
+.made-strip.is-tall .made-track img {
+  height: 380px;
+  width: calc(var(--r) * 380px);
+  border: 1px solid var(--color-border);
+}
+@keyframes made-drift {
+  to {
+    transform: translateX(-50%);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .made-track {
+    animation: none;
+  }
+  .made-row {
+    overflow-x: auto;
+  }
+}
+@media (max-width: 767px) {
+  .made-head {
+    padding: 0 16px;
+  }
+  .made-strip {
+    gap: 10px;
+  }
+  .made-track img {
+    height: 180px;
+    width: calc(var(--r) * 180px);
+    margin-right: 10px;
+  }
+  .made-strip.is-tall .made-track img {
+    height: 320px;
+    width: calc(var(--r) * 320px);
+  }
 }
 
 .use-grid {
@@ -1688,6 +1772,15 @@ body:has(#guide-static) .app-shell {
 }
 .hub-card-featured:hover .hub-card-art {
   transform: translateY(-50%) translate(-4px, -2px) scale(1.03);
+}
+/* Touch screens never hover, so they get only the first drawing of the three. */
+@media (hover: none) {
+  .hub-card .hub-card-art,
+  .guide-about-card .hub-about-art {
+    background-image: var(--art-still);
+    background-size: 100% 100%;
+    animation: none;
+  }
 }
 .hub-about-art {
   width: 190px;

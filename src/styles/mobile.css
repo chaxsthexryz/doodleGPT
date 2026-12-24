@@ -9,22 +9,6 @@
     padding: 0 0 32px;
   }
 
-  .ed-hero,
-  [id$='-root'] > .pg-hero > .pg-hero-in {
-    padding: 10px 16px 8px;
-  }
-
-  .ed-hero-title,
-  [id$='-root'] > .pg-hero .pg-title {
-    font-size: 19px;
-    line-height: 25px;
-  }
-
-  .ed-hero-lede,
-  [id$='-root'] > .pg-hero .pg-lede {
-    display: none;
-  }
-
   .ed-card {
     --ed-body-h: max(440px, calc(100dvh - 232px));
     margin-top: 0;

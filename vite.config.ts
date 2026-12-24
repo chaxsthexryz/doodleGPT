@@ -1,7 +1,10 @@
 import { rmSync } from 'node:fs'
+import { createElement } from 'react'
+import { renderToStaticMarkup } from 'react-dom/server'
 import { resolve } from 'node:path'
 import { defineConfig, type Connect } from 'vite'
 import react from '@vitejs/plugin-react'
+import { HeroMacShowcase } from './src/components/HeroMacShowcase'
 import { injectSiteChrome } from './src/components/site/siteChrome'
 
 function prettyMpaRewrite(req: Connect.IncomingMessage, _res: unknown, next: Connect.NextFunction) {
@@ -37,6 +40,12 @@ export default defineConfig({
     react(),
     // Static header/footer/credits for the content pages (see src/components/site/siteChrome.ts).
     { name: 'site-chrome', transformIndexHtml: injectSiteChrome },
+    {
+      // The home page shows its demo window before any script has loaded; React then takes it over.
+      name: 'hero-window',
+      transformIndexHtml: (html) =>
+        html.replace('<!--hero-window-->', () => renderToStaticMarkup(createElement(HeroMacShowcase))),
+    },
     {
       name: 'pretty-mpa-routes',
       configureServer(server) {
@@ -96,6 +105,9 @@ export default defineConfig({
         'guide-vs-fonts': resolve(__dirname, 'guides/handwriting-model-vs-fonts/index.html'),
         'guide-cards-letters': resolve(__dirname, 'guides/printable-handwritten-cards-letters/index.html'),
         'guide-doodles-images': resolve(__dirname, 'guides/doodles-and-images-on-notes/index.html'),
+        'guide-signature-doc': resolve(__dirname, 'guides/add-signature-to-pdf-word/index.html'),
+        'guide-wet-ink': resolve(__dirname, 'guides/wet-ink-pens-inks-paper/index.html'),
+        'guide-cursive': resolve(__dirname, 'guides/readable-cursive-lettering/index.html'),
         privacy: resolve(__dirname, 'privacy.html'),
         terms: resolve(__dirname, 'terms.html'),
         about: resolve(__dirname, 'about.html'),

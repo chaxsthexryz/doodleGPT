@@ -29,6 +29,9 @@ Everything on tackii runs locally inside the user's browser tab via WebAssembly 
 - [Why handwriting fonts look fake](https://tackii.com/guides/handwriting-model-vs-fonts/): Side-by-side comparison of repeated font letters and words written stroke by stroke.
 - [How to print handwritten cards and letters](https://tackii.com/guides/printable-handwritten-cards-letters/): Paper and ink choices, automatic US Letter or A4 PDF, and printing at 100% scale.
 - [How to add doodles and pictures to your notes](https://tackii.com/guides/doodles-and-images-on-notes/): Short prompts give four pen drawings; add PNG, JPG, WEBP or GIF pictures and move them around.
+- [How to add a handwritten signature to a PDF or Word file](https://tackii.com/guides/add-signature-to-pdf-word/): Save a transparent signature PNG and place it in Word, Google Docs or Acrobat.
+- [How to pick a pen, ink and paper for wet ink lettering](https://tackii.com/guides/wet-ink-pens-inks-paper/): Compare pens, inks and paper textures in the Wet Ink studio.
+- [How to make cursive people can read](https://tackii.com/guides/readable-cursive-lettering/): Choose a cursive hand, size and line length that stay easy to read.
 
 ## Company & Policies
 

@@ -1,4 +1,6 @@
-export type CanvasTextFont = 'hand' | 'serif' | 'sans'
+import { fontBitmapScale, fontCss, textFont, type CanvasTextFont, type KeptLetters } from './textFonts'
+
+export type { CanvasTextFont }
 export type CanvasTextRenderMode = 'wet-ink' | 'cursive' | 'font'
 
 export const TEXT_DRAG_MIME = 'application/x-tackii-studio-text'
@@ -27,43 +29,68 @@ export interface CanvasTextData {
   temperature?: number
   seed?: number
   pending?: boolean
+  keptLetters?: KeptLetters
+  /** Normal fonts only. */
+  bold?: boolean
+  italic?: boolean
+  underline?: boolean
+  align?: 'left' | 'center' | 'right'
+  /** Set on a box that was the main text, so picking a hand can turn it back. */
+  wasMain?: WasMain
 }
 
-export const TEXT_FONT_OPTIONS: Array<{ id: CanvasTextFont; label: string; cssFont: string; family: string }> = [
-  { id: 'hand', label: 'Hand', cssFont: '700 84px Caveat, cursive', family: 'Caveat, cursive' },
-  { id: 'serif', label: 'Serif', cssFont: '500 66px Georgia, "Times New Roman", serif', family: 'Georgia, "Times New Roman", serif' },
-  { id: 'sans', label: 'Clean', cssFont: '600 60px Inter, system-ui, sans-serif', family: 'Inter, system-ui, sans-serif' },
-]
+export interface WasMain {
+  text: string
+  /** `text` with the line breaks the box was given. */
+  lines: string
+  /** widthPct / naturalWidth when the box was made, and where it was. */
+  unit: number
+  x: number
+  y: number
+  ink: InkTransform
+  wrap: number | null
+}
 
+/** `width` and `height` are layout units. A font box's picture holds more pixels than that, to stay sharp. */
 export function renderTextLayerDataUrl(data: CanvasTextData): { src: string; width: number; height: number } {
-  const opt = TEXT_FONT_OPTIONS.find((f) => f.id === data.font) ?? TEXT_FONT_OPTIONS[0]
-  const fontSize = data.font === 'hand' ? 84 : data.font === 'serif' ? 66 : 60
-  const lineHeight = Math.round(fontSize * 1.25)
+  const font = textFont(data.font)
+  const fontSize = font.size
+  const lineHeight = Math.round(fontSize * (font.line ?? 1.25))
   const padX = 28
   const padY = 20
   const lines = (data.text || 'Text').replace(/\r\n/g, '\n').split('\n')
 
   const canvas = document.createElement('canvas')
   const ctx = canvas.getContext('2d')!
-  ctx.font = opt.cssFont
+  ctx.font = fontCss(font, data)
   let maxW = 0
   for (const line of lines) {
     const w = ctx.measureText(line || ' ').width
     if (w > maxW) maxW = w
   }
-  canvas.width = Math.max(100, Math.ceil(maxW + padX * 2))
-  canvas.height = Math.max(76, Math.ceil(lines.length * lineHeight + padY * 2))
+  const width = Math.max(100, Math.ceil(maxW + padX * 2))
+  const height = Math.max(76, Math.ceil(lines.length * lineHeight + padY * 2))
+  const scale = data.renderMode === 'font' ? fontBitmapScale(width, height) : 1
+  canvas.width = Math.round(width * scale)
+  canvas.height = Math.round(height * scale)
 
-  ctx.font = opt.cssFont
+  ctx.scale(scale, scale)
+  ctx.font = fontCss(font, data)
   ctx.fillStyle = data.color || '#1d1d20'
-  ctx.textAlign = 'center'
+  const align = data.align ?? 'center'
+  ctx.textAlign = align
   ctx.textBaseline = 'middle'
-  const cx = canvas.width / 2
+  const x = align === 'left' ? padX : align === 'right' ? width - padX : width / 2
   const firstY = padY + lineHeight / 2
   lines.forEach((line, idx) => {
-    ctx.fillText(line, cx, firstY + idx * lineHeight)
+    const y = firstY + idx * lineHeight
+    ctx.fillText(line, x, y)
+    if (!data.underline) return
+    const w = ctx.measureText(line).width
+    const left = align === 'left' ? x : align === 'right' ? x - w : x - w / 2
+    ctx.fillRect(left, y + fontSize * 0.42, w, fontSize / 16)
   })
-  return { src: canvas.toDataURL('image/png'), width: canvas.width, height: canvas.height }
+  return { src: canvas.toDataURL('image/png'), width, height }
 }
 
 export interface ImageCrop {

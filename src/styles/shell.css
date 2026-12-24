@@ -19,12 +19,12 @@
   font-family: var(--font-sans);
 }
 
-/* Hero */
+/* Hero. The same sizes are in pages.css for the static title shown while the editor loads. */
 .ed-hero-title {
   margin: 0;
   font-size: var(--text-2xl);
   font-weight: 600;
-  line-height: 1.3;
+  line-height: 52px;
   letter-spacing: -0.025em;
   text-wrap: balance;
 }
@@ -42,15 +42,15 @@
 
 .ed-hero-lede {
   margin: 14px 0 0;
-  max-width: 64ch;
+  max-width: calc(100% - 220px); /* the bird perches at the right */
   font-size: var(--text-md);
-  line-height: 1.6;
+  line-height: 26px;
   color: var(--color-muted);
 }
 
 /* Editor card */
 .ed-card {
-  --ed-body-h: clamp(640px, calc(100dvh - 116px), 980px);
+  --ed-body-h: var(--tool-body-h);
   margin-top: 22px;
   border: 1px solid var(--color-border);
   border-radius: var(--radius-lg);
@@ -576,6 +576,39 @@
   background: var(--color-panel);
 }
 
+/* Ink-only controls while a text box in a normal font is selected. */
+.ed-pill:disabled,
+.cursive-style-card:disabled,
+.ed-elem-action:disabled {
+  opacity: 0.4;
+  cursor: default;
+  pointer-events: none;
+}
+
+/* The text box bar's font list. */
+.tk-font-pop {
+  width: 236px;
+}
+.tk-font-list {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 8px;
+}
+.tk-font-list.is-inline {
+  padding: 0;
+}
+.tk-font-hint {
+  margin: 0;
+  font-size: 13px;
+  color: var(--color-muted);
+}
+.tk-font-list > .tool-pop-item {
+  flex: none;
+  height: 36px;
+  font-size: 16px;
+}
+
 .ed-pill-dice {
   width: 32px;
   padding: 0;
@@ -817,27 +850,6 @@
   text-align: left;
 }
 
-/* These sizes match the static hero in pages.css. They stay in this file because the build loads pages.css first. */
-.ed-card {
-  --ed-body-h: var(--tool-body-h);
-  margin-top: 10px;
-}
-.ed-page {
-  padding-top: 10px;
-}
-.ed-hero-title {
-  margin: 0;
-  font-size: 26px;
-  line-height: 32px;
-  letter-spacing: -0.02em;
-}
-.ed-hero-lede {
-  margin: 3px 0 0;
-  max-width: calc(100% - 220px); /* the bird perches at the right */
-  font-size: var(--text-base);
-  line-height: 20px;
-}
-
 /* Small laptops: long hand, pen, ink and paper names give up width so the last pill is never cut off. */
 @media (min-width: 1181px) and (max-width: 1399px) {
   .ed-settings .ed-pill {
@@ -846,6 +858,10 @@
   }
   .ed-settings :is(.ed-pill-size, .ed-pill-neat, .ed-pill-dice, .wet-toggle-pill) {
     flex-shrink: 0;
+  }
+  .ed-settings .ed-font-group.ed-pill-pen {
+    flex: 0 1 auto;
+    min-width: 0;
   }
 }
 
@@ -888,4 +904,27 @@
     width: 16px;
     height: 16px;
   }
+}
+
+/* A font box's bold, italic, underline and alignment sit in the same places as Neat, dice and Pen. */
+.ed-font-group {
+  flex: none;
+  display: flex;
+  gap: 4px;
+}
+
+.ed-settings .ed-font-group .ed-pill,
+.ed-settings .ed-pill.ed-font-btn {
+  justify-content: center;
+  padding: 0;
+}
+
+.ed-font-group .ed-pill {
+  flex: 1;
+  min-width: 0;
+}
+
+.ed-font-btn[aria-pressed='true'] {
+  border-color: var(--color-select);
+  background: color-mix(in srgb, var(--color-select) 12%, var(--color-bg));
 }
