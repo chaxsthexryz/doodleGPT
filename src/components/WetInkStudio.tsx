@@ -24,6 +24,7 @@ import {
   Pencil,
   Redo2,
   RotateCw,
+  Share2,
   Signature,
   SlidersHorizontal,
   Sparkles,
@@ -117,6 +118,7 @@ import {
   type WetInkHandoff,
   type WetQuality,
 } from '../utils/wetInkExport'
+import { canShareFile, shareFile } from '../utils/shareFile'
 import {
   SIGNATURE_INK_IDS,
   SIGNATURE_NIB_IDS,
@@ -2212,6 +2214,55 @@ export function WetInkStudio({
     const out = await composeExportCanvas(true, exportRes === '4k' ? 3840 : 2400)
     const res = await copyCanvasPngToClipboard(out, isSignature ? `${exportBase}.png` : `${exportBase}-transparent.png`)
     toast(res === 'clipboard' ? 'Copied transparent PNG to clipboard' : 'Downloaded transparent PNG')
+  }
+
+  const showShare =
+    phone && !isSignature && openPop === 'download' && canShareFile(new File([' '], 'a.png', { type: 'image/png' }))
+  // 'busy' while the picture is made; the file itself when the browser asks for a second tap.
+  const [share, setShare] = useState<'busy' | File | null>(null)
+  const shareBtnRef = useRef<HTMLButtonElement>(null)
+  const shareJobRef = useRef(0)
+  // A touch anywhere else can change the page, so the picture is dropped and never goes out old.
+  useEffect(() => {
+    if (!share) return
+    const drop = (e: Event) => {
+      if (shareBtnRef.current?.contains(e.target as Node)) return
+      shareJobRef.current++
+      setShare(null)
+    }
+    window.addEventListener('pointerdown', drop, true)
+    window.addEventListener('keydown', drop, true)
+    return () => {
+      window.removeEventListener('pointerdown', drop, true)
+      window.removeEventListener('keydown', drop, true)
+    }
+  }, [share])
+
+  const handleShare = async () => {
+    const job = ++shareJobRef.current
+    const ready = share instanceof File ? share : null
+    let file = ready
+    if (!file) {
+      setShare('busy')
+      flushLiveTextRef.current()
+      const blob = await composeExportCanvas(false, exportRes === '4k' ? 3840 : 2400)
+        .then((out) => new Promise<Blob | null>((done) => out.toBlob(done, 'image/png')))
+        .catch(() => null)
+      if (job !== shareJobRef.current) return
+      if (!blob) {
+        setShare(null)
+        return toast('Could not make the picture', 'error')
+      }
+      file = new File([blob], `${exportBase}.png`, { type: 'image/png' })
+    }
+    const res = await shareFile(file)
+    if (res === 'late' && !ready) return setShare(file)
+    setShare(null)
+    if (res === 'cancelled') return
+    closePop('download')
+    if (res === 'shared') return
+    downloadBlob(file, file.name)
+    toast('Sharing did not work, so the picture was downloaded')
   }
 
   /** The whole sheet as one SVG: background, images and text boxes as pictures, the main writing as vector paths. */
@@ -4373,6 +4424,26 @@ export function WetInkStudio({
                       </button>
                     </div>
                   </div>
+                  {showShare && (
+                    <button
+                      ref={shareBtnRef}
+                      type="button"
+                      className="tool-dl-item"
+                      disabled={share === 'busy' || (!hasExportContent && bgMode !== 'photo')}
+                      onClick={() => void handleShare()}
+                    >
+                      <span className="tool-dl-title">
+                        <Share2 size={14} /> {share instanceof File ? 'Tap again to share' : 'Share'}
+                      </span>
+                      <span className="tool-dl-sub">
+                        {share === 'busy'
+                          ? 'Getting the picture ready…'
+                          : share
+                            ? 'Your picture is ready'
+                            : 'Save to Photos or send it in a chat'}
+                      </span>
+                    </button>
+                  )}
                   <button
                     type="button"
                     className="tool-dl-item"
