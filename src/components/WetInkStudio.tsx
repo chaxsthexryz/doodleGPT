@@ -70,6 +70,7 @@ import {
   type CanvasImageItem,
   type CanvasTextData,
   type FrozenInkLayer,
+  type CanvasTextFont,
   type InkTransform,
   type SnapBox,
   type SnapGuides,
@@ -106,7 +107,8 @@ import { describeInkPhysics } from '../vendor/wet-ink/simulation/ink-properties.
 import { InkSimulation } from '../vendor/wet-ink/simulation/ink-simulation.js'
 import { findFootprint, putPenDown } from '../vendor/wet-ink/simulation/pen-contact.js'
 import { PENS } from '../vendor/wet-ink/simulation/pens.js'
-import { HANDWRITING_MARGIN_MM, layOutHandwriting, measureText } from '../vendor/wet-ink/hand/handwriting.js'
+import { HANDWRITING_MARGIN_MM, handwritingText, layOutHandwriting, measureText } from '../vendor/wet-ink/hand/handwriting.js'
+import { mainFromBox } from '../utils/mainTextBox'
 import { LearnedHandwriting } from '../vendor/wet-ink/hand/learned-hands.js'
 import { SAMPLES_PER_SECOND, bearDown, createTremor, performPaths, pressWith } from '../vendor/wet-ink/hand/pen-motion.js'
 import { layOutExample } from '../vendor/wet-ink/hand/examples.js'
@@ -3356,6 +3358,74 @@ export function WetInkStudio({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [selectedId])
 
+  /** A normal font turns the main text into a text box, so it has everything a box has. */
+  const mainToFontBox = (font: CanvasTextFont) => {
+    if (!canvasStateRef.current.text.trim()) return
+    pushHistory()
+    const copy = copyItem('ink')
+    if (!copy?.textData) return
+    const cur = canvasStateRef.current
+    const wrap = cur.style.wrapWidthMm ?? null
+    const lines = handwritingText(cur.text, { ...DEFAULT_PARAMETERS, letterSize: cur.style.letterSize, wrapWidthMm: wrap }, pageRef.current)
+    const textData: CanvasTextData = { ...copy.textData, renderMode: 'font', font, text: lines }
+    const picture = renderTextLayerDataUrl(textData)
+    // A copy sits a little off; this one takes the text's own place.
+    const x = copy.xPct - 4
+    const y = copy.yPct - 4
+    const wasMain = { text: cur.text, lines, unit: copy.widthPct / picture.width, x, y, ink: cur.inkTransform, wrap }
+    const box: CanvasImageItem = {
+      ...copy,
+      textData: { ...textData, wasMain },
+      src: picture.src,
+      naturalWidth: picture.width,
+      naturalHeight: picture.height,
+      xPct: x,
+      yPct: y,
+    }
+    if (freehandCount > 0) {
+      // The pen drawing stays where it is.
+      setText('')
+      refreshInkInPlace((instant) => controllerRef.current?.setParams({ text: '' }, { restart: true, instant }))
+    } else {
+      deleteMainInk(false)
+    }
+    const next = [...canvasStateRef.current.images, box]
+    canvasStateRef.current.images = next
+    setImages(next)
+    setSelectedId(box.id)
+  }
+
+  /** A hand gives the main text back, so Replay and video work on it again. */
+  const restoreMain = (box: CanvasImageItem, patch: Partial<CanvasTextData>) => {
+    const data = { ...box.textData!, ...patch }
+    const was = data.wasMain!
+    const back = mainFromBox({ ...box, textData: box.textData! }, was)
+    const toHand = patch.hand ?? hand
+    const color = data.color ?? inkColor
+    const special = data.specialInkId ?? null
+    const instant = dryNowOnRef.current
+    const next = canvasStateRef.current.images.filter((im) => im.id !== box.id)
+    canvasStateRef.current.images = next
+    setImages(next)
+    setInkTransform(back.ink)
+    inkTransformRef.current = back.ink
+    pendingAnchorRef.current =
+      freehandCount === 0 && (back.moved || hasInkTransform(back.ink)) ? { mode: 'center', cx: box.xPct, cy: box.yPct } : null
+    setFrozenInk(null)
+    frozenInkRef.current = null
+    setInkHidden(false)
+    setMainWrapWidthMm(was.wrap)
+    mainWrapWidthMmRef.current = was.wrap
+    lastUsedTextStyleRef.current = { ...lastUsedTextStyleRef.current, hand: toHand, inkColor: color, specialInkId: special }
+    setHand(toHand)
+    setText(back.text)
+    setInkColor(color)
+    setSpecialInkId(special)
+    controllerRef.current?.setParams({ text: back.text, letters: toHand, wrapWidthMm: was.wrap }, { restart: true, immediate: true, instant })
+    controllerRef.current?.applyInk(color, special, instant)
+    setSelectedId('ink')
+  }
+
   const updateTextLayer = (
     id: string,
     patch: Partial<CanvasTextData>,
@@ -3364,6 +3434,13 @@ export function WetInkStudio({
     settle = false
   ) => {
     if (recordHistory) pushHistory()
+    const target = canvasStateRef.current.images.find((im) => im.id === id)
+    const toInk = patch.renderMode && patch.renderMode !== 'font'
+    // Unless new main text was typed meanwhile.
+    if (target?.textData?.wasMain && target.textData.renderMode === 'font' && toInk && !canvasStateRef.current.text.trim()) {
+      restoreMain(target, patch)
+      return
+    }
     if (floatTextTimerRef.current !== null) {
       window.clearTimeout(floatTextTimerRef.current)
       floatTextTimerRef.current = null
@@ -3811,6 +3888,8 @@ export function WetInkStudio({
   const boxFont = fontBox ? textFont(selectedTextItem?.textData?.font).label : ''
 
   const fontData = fontBox ? selectedTextItem!.textData! : null
+  /** The main text, as the font lists see it. */
+  const mainTextData: CanvasTextData = { text, font: 'hand', renderMode: 'wet-ink', color: inkColor }
   /** The top bar shows a font box's own tools. Phones keep theirs among the box's buttons. */
   const fontDesk = fontBox && !phone
   const patchFontBox = (patch: Partial<CanvasTextData>) => updateTextLayer(selectedTextItem!.id, patch, true)
@@ -4892,6 +4971,96 @@ export function WetInkStudio({
 
             <section className="ed-preview" aria-label="Wet ink sheet preview">
               <div className="ed-settings" role="toolbar" aria-label="Pen and paper settings">
+                <Popover
+                  label="Writing hand"
+                  triggerClassName="ed-pill ed-pill-hand"
+                  triggerProps={{ title: fontBox ? `Font: ${boxFont}` : `Hand: ${effectiveHandObj.label}`, disabled: fontBox && phone }}
+                  trigger={pill(
+                    !phone && !isSignature ? 'Font' : 'Hand',
+                    fontBox ? (
+                      <span className="ed-pill-hand-style">{boxFont}</span>
+                    ) : effectiveHandPreview ? (
+                      <>
+                        <svg className="ed-pill-hand-svg" viewBox={effectiveHandPreview.viewBox} style={{ color: previewInk(writingInkColor) }} aria-hidden="true">
+                          <g fill="none" stroke="currentColor" strokeWidth={2.0} strokeLinecap="round" strokeLinejoin="round">
+                            {effectiveHandPreview.paths.map((d, idx) => (
+                              <path key={idx} d={d} />
+                            ))}
+                          </g>
+                        </svg>
+                        <span className="ed-pill-hand-style">{effectiveHandObj.short}</span>
+                      </>
+                    ) : (
+                      effectiveHandObj.short
+                    )
+                  )}
+                  className="ed-popover"
+                  {...pillProps('hand')}
+                >
+                  <Panel.Section
+                    title={selectedTextItem ? 'Selected text hand' : 'Writing hand'}
+                    aside={
+                      phone && (
+                        <button type="button" className="ri-text-btn" onClick={handleNewTake}>
+                          <RotateCw key={diceSpin} size={14} className={diceSpin ? 'ed-dice-spin' : undefined} aria-hidden="true" />
+                          New take
+                        </button>
+                      )
+                    }
+                  >
+                    <div className="tool-pop-list wet-hand-list">
+                      {HANDS.map((h) => {
+                        const hp = WRITER_PREVIEWS[h.id]
+                        return (
+                          <button
+                            key={h.id}
+                            type="button"
+                            className="tool-pop-item wet-hand-item"
+                            aria-pressed={effectiveHandId === h.id && !fontBox}
+                            onClick={() => {
+                              if (selectedTextItem) {
+                                updateTextLayer(selectedTextItem.id, { hand: h.id, renderMode: 'wet-ink' }, true)
+                                return
+                              }
+                              pushHistory()
+                              lastUsedTextStyleRef.current = { ...lastUsedTextStyleRef.current, hand: h.id }
+                              setHand(h.id)
+                              refreshInkInPlace((instant) => {
+                                controllerRef.current?.setParams({ letters: h.id }, { restart: true, immediate: true, instant })
+                              })
+                            }}
+                          >
+                            {hp && (
+                              <svg className="wet-hand-svg" viewBox={hp.viewBox} style={{ color: previewInk(writingInkColor) }} aria-hidden="true">
+                                <g fill="none" stroke="currentColor" strokeWidth={2.0} strokeLinecap="round" strokeLinejoin="round">
+                                  {hp.paths.map((d, idx) => (
+                                    <path key={idx} d={d} />
+                                  ))}
+                                </g>
+                              </svg>
+                            )}
+                            <span>{h.label}</span>
+                          </button>
+                        )
+                      })}
+                    </div>
+                  </Panel.Section>
+                  {!phone && !isSignature && (
+                    <Panel.Section title="Normal fonts">
+                      {selectedTextItem?.textData ? (
+                        <FontList
+                          key={selectedTextItem.id}
+                          data={selectedTextItem.textData}
+                          onFont={(font) => updateTextLayer(selectedTextItem.id, { renderMode: 'font', font }, true)}
+                        />
+                      ) : text.trim() ? (
+                        <FontList key="main" data={mainTextData} onFont={mainToFontBox} />
+                      ) : (
+                        <p className="tk-font-hint">Type some text first.</p>
+                      )}
+                    </Panel.Section>
+                  )}
+                </Popover>
                 {fontDesk ? (
                   <Popover
                     label="Selected text size"
@@ -4987,94 +5156,6 @@ export function WetInkStudio({
                   </>
                 )}
 
-                <Popover
-                  label="Writing hand"
-                  triggerClassName="ed-pill ed-pill-hand"
-                  triggerProps={{ title: fontBox ? `Font: ${boxFont}` : `Hand: ${effectiveHandObj.label}`, disabled: fontBox && phone }}
-                  trigger={pill(
-                    !phone && selectedTextItem && !isSignature ? 'Font' : 'Hand',
-                    fontBox ? (
-                      <span className="ed-pill-hand-style">{boxFont}</span>
-                    ) : effectiveHandPreview ? (
-                      <>
-                        <svg className="ed-pill-hand-svg" viewBox={effectiveHandPreview.viewBox} style={{ color: previewInk(writingInkColor) }} aria-hidden="true">
-                          <g fill="none" stroke="currentColor" strokeWidth={2.0} strokeLinecap="round" strokeLinejoin="round">
-                            {effectiveHandPreview.paths.map((d, idx) => (
-                              <path key={idx} d={d} />
-                            ))}
-                          </g>
-                        </svg>
-                        <span className="ed-pill-hand-style">{effectiveHandObj.short}</span>
-                      </>
-                    ) : (
-                      effectiveHandObj.short
-                    )
-                  )}
-                  className="ed-popover"
-                  {...pillProps('hand')}
-                >
-                  <Panel.Section
-                    title={selectedTextItem ? 'Selected text hand' : 'Writing hand'}
-                    aside={
-                      phone && (
-                        <button type="button" className="ri-text-btn" onClick={handleNewTake}>
-                          <RotateCw key={diceSpin} size={14} className={diceSpin ? 'ed-dice-spin' : undefined} aria-hidden="true" />
-                          New take
-                        </button>
-                      )
-                    }
-                  >
-                    <div className="tool-pop-list wet-hand-list">
-                      {HANDS.map((h) => {
-                        const hp = WRITER_PREVIEWS[h.id]
-                        return (
-                          <button
-                            key={h.id}
-                            type="button"
-                            className="tool-pop-item wet-hand-item"
-                            aria-pressed={effectiveHandId === h.id && !fontBox}
-                            onClick={() => {
-                              if (selectedTextItem) {
-                                updateTextLayer(selectedTextItem.id, { hand: h.id, renderMode: 'wet-ink' }, true)
-                                return
-                              }
-                              pushHistory()
-                              lastUsedTextStyleRef.current = { ...lastUsedTextStyleRef.current, hand: h.id }
-                              setHand(h.id)
-                              refreshInkInPlace((instant) => {
-                                controllerRef.current?.setParams({ letters: h.id }, { restart: true, immediate: true, instant })
-                              })
-                            }}
-                          >
-                            {hp && (
-                              <svg className="wet-hand-svg" viewBox={hp.viewBox} style={{ color: previewInk(writingInkColor) }} aria-hidden="true">
-                                <g fill="none" stroke="currentColor" strokeWidth={2.0} strokeLinecap="round" strokeLinejoin="round">
-                                  {hp.paths.map((d, idx) => (
-                                    <path key={idx} d={d} />
-                                  ))}
-                                </g>
-                              </svg>
-                            )}
-                            <span>{h.label}</span>
-                          </button>
-                        )
-                      })}
-                    </div>
-                  </Panel.Section>
-                  {!phone && !isSignature && (
-                    <Panel.Section title="Normal fonts">
-                      {selectedTextItem?.textData ? (
-                        <FontList
-                          key={selectedTextItem.id}
-                          data={selectedTextItem.textData}
-                          onFont={(font) => updateTextLayer(selectedTextItem.id, { renderMode: 'font', font }, true)}
-                        />
-                      ) : (
-                        <p className="tk-font-hint">Select a text box to use these.</p>
-                      )}
-                    </Panel.Section>
-                  )}
-                </Popover>
 
                 {fontDesk ? (
                   <FontAlignSlot data={fontData!} onPatch={patchFontBox} />
@@ -6176,6 +6257,9 @@ export function WetInkStudio({
                                 </button>
                               )}
                               <ItemStyle />
+                              {phone && !isSignature && text.trim() && (
+                                <FontPicker data={mainTextData} handLabel="Wet Ink" onHand={() => {}} onFont={mainToFontBox} />
+                              )}
                               {inkTransform.rotation !== 0 && (
                                 <button
                                   type="button"

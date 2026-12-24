@@ -35,6 +35,20 @@ export interface CanvasTextData {
   italic?: boolean
   underline?: boolean
   align?: 'left' | 'center' | 'right'
+  /** Set on a box that was the main text, so picking a hand can turn it back. */
+  wasMain?: WasMain
+}
+
+export interface WasMain {
+  text: string
+  /** `text` with the line breaks the box was given. */
+  lines: string
+  /** widthPct / naturalWidth when the box was made, and where it was. */
+  unit: number
+  x: number
+  y: number
+  ink: InkTransform
+  wrap: number | null
 }
 
 /** `width` and `height` are layout units. A font box's picture holds more pixels than that, to stay sharp. */

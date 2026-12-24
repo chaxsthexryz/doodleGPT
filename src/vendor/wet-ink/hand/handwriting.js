@@ -70,17 +70,8 @@ export function listWords(paths) {
   return [...words];
 }
 
-/**
- * Turns text into pen paths laid out on the page, with no two letters quite alike. Learned words come from a hand in
- * learned-hands.js, in the order of the text. Without one, a word is put together from our own letters.
- */
-export function layOutHandwriting(text, settings, page, seed, learnedWords = null) {
-  const random = createRandom(seed);
-  const baselineDrift = createSmoothNoise(seed + 11);
-  const wander = createSmoothNoise(seed + 23);
-  const variation = settings.variation;
-  const slant = Math.tan((settings.slant * Math.PI) / 180);
-
+/** The letter height and the lines this text gets on this page. */
+function fitLines(text, settings, page, learnedWords) {
   const usableWidth =
     Number.isFinite(settings.wrapWidthMm) && settings.wrapWidthMm > 0
       ? Math.max(18, Math.min(page.width - 4, settings.wrapWidthMm))
@@ -97,6 +88,30 @@ export function layOutHandwriting(text, settings, page, seed, learnedWords = nul
     xHeight *= 0.94;
     lines = breakIntoLines(text, usableWidth / xHeight, learnedWords);
   }
+
+  return { xHeight, lines };
+}
+
+/** `text` with a line break wherever the pen starts a new line. */
+export function handwritingText(text, settings, page) {
+  // shortcut: measured with our own letters, so a learned hand may break a long line one word earlier or later.
+  return fitLines(text, settings, page, null)
+    .lines.map(({ words }) => words.map(({ word }) => word).join(" "))
+    .join("\n");
+}
+
+/**
+ * Turns text into pen paths laid out on the page, with no two letters quite alike. Learned words come from a hand in
+ * learned-hands.js, in the order of the text. Without one, a word is put together from our own letters.
+ */
+export function layOutHandwriting(text, settings, page, seed, learnedWords = null) {
+  const random = createRandom(seed);
+  const baselineDrift = createSmoothNoise(seed + 11);
+  const wander = createSmoothNoise(seed + 23);
+  const variation = settings.variation;
+  const slant = Math.tan((settings.slant * Math.PI) / 180);
+
+  const { xHeight, lines } = fitLines(text, settings, page, learnedWords);
 
   const lineHeight = xHeight * settings.lineSpacing;
   const paths = [];

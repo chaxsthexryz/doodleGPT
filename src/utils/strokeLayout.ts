@@ -33,6 +33,8 @@ export interface LayoutResult {
   /** Handwriting only: line index of each stroke (parallel to `strokes`), and how many lines there are. */
   lines?: number[]
   lineCount?: number
+  /** Handwriting only: line index of each word. */
+  wordLines?: number[]
 }
 
 export function layoutHandwritingBlock(
@@ -46,6 +48,7 @@ export function layoutHandwritingBlock(
   const indentFor = (hl: number) => Math.min(widthUnits * 0.85, (lineIndents?.[hl] ?? 0) * SPACE_UNITS)
   const strokes: StrokePolyline[] = []
   const lines: number[] = []
+  const wordLines: number[] = []
   let hardLine = 0
   let x = indentFor(0)
   let line = 0
@@ -76,6 +79,7 @@ export function layoutHandwritingBlock(
       x = 0
       line += 1
     }
+    wordLines.push(line)
     const dx = x - lo
     const dy = TOP_OFFSET_UNITS + line * LINE_HEIGHT_UNITS
 
@@ -95,7 +99,7 @@ export function layoutHandwritingBlock(
   }
 
   const minHeight = Math.max(52, (TOP_OFFSET_UNITS + (line + 0.55) * LINE_HEIGHT_UNITS) * safeScale)
-  return { strokes, height: minHeight, totalPoints, lines, lineCount: items.length ? line + 1 : 0 }
+  return { strokes, height: minHeight, totalPoints, lines, lineCount: items.length ? line + 1 : 0, wordLines }
 }
 
 export function layoutDrawingBlock(

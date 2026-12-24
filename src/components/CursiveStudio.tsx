@@ -80,7 +80,9 @@ import {
   overlaySelectItems,
   regroupCopies,
   tiltedBox,
+  type CanvasTextFont,
 } from '../utils/canvasOverlays'
+import { breakLikeInk, mainFromBox } from '../utils/mainTextBox'
 import { FONT_LETTER, keepLetters, textFont } from '../utils/textFonts'
 import { LayersPopover } from './ui/LayersPopover'
 import { INK_PRESETS, previewInk } from '../data/templates'
@@ -605,7 +607,8 @@ function pageGeometry(p: Pick<PageContent, 'items' | 'text' | 'fontSize' | 'wrap
   const ruleYs: number[] = []
   for (let y = firstRule - Math.floor((firstRule - 26) / step) * step; y <= svgHeight - 18; y += step) ruleYs.push(y)
 
-  return { svgHeight, alignedStrokes, ruleYs, fontSize, totalPoints: layout.totalPoints }
+  const wordLines = layout.wordLines ?? []
+  return { svgHeight, alignedStrokes, ruleYs, fontSize, totalPoints: layout.totalPoints, wordLines, lineCount: layout.lineCount ?? 1 }
 }
 
 /** A page as SVG: on its paper, or cut out around everything visible on it. */
@@ -1076,6 +1079,58 @@ export function CursiveStudio() {
     synthesizeCursiveOverlay(layerId, textData)
   }
 
+  /** A normal font turns the main text into a text box, so it has everything a box has. */
+  const mainToFontBox = (font: CanvasTextFont) => {
+    const cur = canvasStateRef.current
+    if (!cur.text.trim()) return
+    const copy = copyItem('ink')
+    if (!copy?.textData) return
+    pushHistory()
+    const geo = pageGeometry(cur)
+    const lines = breakLikeInk(cur.text, geo.wordLines, geo.lineCount)
+    const textData: CanvasTextData = { ...copy.textData, renderMode: 'font', font, text: lines, wrapWidthPx: undefined, pending: false }
+    const picture = renderTextLayerDataUrl(textData)
+    // A copy sits a little off; this one takes the text's own place.
+    const x = copy.xPct - 4
+    const y = copy.yPct - 4
+    const wasMain = { text: cur.text, lines, unit: copy.widthPct / picture.width, x, y, ink: cur.inkTransform, wrap: cur.wrapWidthPx ?? null }
+    const box: CanvasImageItem = {
+      ...copy,
+      textData: { ...textData, wasMain },
+      src: picture.src,
+      naturalWidth: picture.width,
+      naturalHeight: picture.height,
+      xPct: x,
+      yPct: y,
+    }
+    deleteMainInk(false)
+    const next = [...canvasStateRef.current.images, box]
+    canvasStateRef.current.images = next
+    setImages(next)
+    setSelectedId(box.id)
+  }
+
+  /** A hand gives the main text back, so Replay works on it again. */
+  const restoreMain = (box: CanvasImageItem, patch: Partial<CanvasTextData>) => {
+    const data = { ...box.textData!, ...patch }
+    const was = data.wasMain!
+    const back = mainFromBox({ ...box, textData: box.textData! }, was)
+    const toHand = patch.hand ?? writer
+    const color = data.color ?? inkColor
+    const next = canvasStateRef.current.images.filter((im) => im.id !== box.id)
+    canvasStateRef.current.images = next
+    setImages(next)
+    setInkTransform(back.ink)
+    setInkHidden(false)
+    setMainWrapWidthPx(was.wrap)
+    lastUsedTextStyleRef.current = { ...lastUsedTextStyleRef.current, hand: toHand, inkColor: color }
+    setWriter(toHand)
+    setText(back.text)
+    setInkColor(color)
+    triggerSynthesis(back.text, toHand, temperature, seed, true)
+    setSelectedId('ink')
+  }
+
   const updateTextLayer = (
     id: string,
     patch: Partial<CanvasTextData>,
@@ -1083,6 +1138,13 @@ export function CursiveStudio() {
     debounceSynthesis = false
   ) => {
     if (recordHistory) pushHistory()
+    const target = canvasStateRef.current.images.find((im) => im.id === id)
+    const toInk = patch.renderMode && patch.renderMode !== 'font'
+    // Unless new main text was typed meanwhile.
+    if (target?.textData?.wasMain && target.textData.renderMode === 'font' && toInk && !canvasStateRef.current.text.trim()) {
+      restoreMain(target, patch)
+      return
+    }
     if (floatTimersRef.current[id]) {
       window.clearTimeout(floatTimersRef.current[id])
       delete floatTimersRef.current[id]
@@ -1724,6 +1786,8 @@ export function CursiveStudio() {
   const boxFont = fontBox ? textFont(selectedTextItem?.textData?.font).label : ''
 
   const fontData = fontBox ? selectedTextItem!.textData! : null
+  /** The main text, as the font lists see it. */
+  const mainTextData: CanvasTextData = { text, font: 'hand', renderMode: 'cursive', color: inkColor }
   /** The top bar shows a font box's own tools. Phones keep theirs among the box's buttons. */
   const fontDesk = fontBox && !phone
   const patchFontBox = (patch: Partial<CanvasTextData>) => updateTextLayer(selectedTextItem!.id, patch, true)
@@ -2367,6 +2431,100 @@ export function CursiveStudio() {
 
             <section className="ed-preview" aria-label="Cursive preview">
               <div className="ed-settings" role="toolbar" aria-label="Cursive appearance settings">
+                <Popover
+                  label={selectedTextItem ? 'Selected text hand' : 'Cursive hand'}
+                  triggerClassName="ed-pill ed-pill-hand"
+                  triggerProps={{ title: `Hand: ${(CURSIVE_HANDS.find((h) => h.id === effectiveHandId) ?? CURSIVE_HANDS[0]).name} · ${(CURSIVE_HANDS.find((h) => h.id === effectiveHandId) ?? CURSIVE_HANDS[0]).desc}`, disabled: fontBox && phone, ...(fontBox && { title: `Font: ${boxFont}` }) }}
+                  trigger={pill(
+                    !phone ? 'Font' : 'Hand',
+                    fontBox ? <span className="ed-pill-hand-style">{boxFont}</span> : (() => {
+                      const h = (CURSIVE_HANDS.find((h) => h.id === effectiveHandId) ?? CURSIVE_HANDS[0])
+                      const hp = WRITER_PREVIEWS[h.id]
+                      return hp ? (
+                        <>
+                          <svg className="ed-pill-hand-svg" viewBox={hp.viewBox} style={{ color: previewInk(effectiveInkColor) }} aria-hidden="true">
+                            <g fill="none" stroke="currentColor" strokeWidth={2.0} strokeLinecap="round" strokeLinejoin="round">
+                              {hp.paths.map((d, idx) => (
+                                <path key={idx} d={d} />
+                              ))}
+                            </g>
+                          </svg>
+                          <span className="ed-pill-hand-style">{h.name}</span>
+                        </>
+                      ) : (
+                        h.name
+                      )
+                    })()
+                  )}
+                  className="ed-popover"
+                  {...pillProps('hand')}
+                >
+                  <Panel.Section
+                    title={selectedTextItem ? 'Selected text hand' : 'Cursive hand'}
+                    aside={
+                      phone && (
+                        <>
+                          <button type="button" className="ri-text-btn" onClick={handleNewTake}>
+                            <RotateCw size={14} aria-hidden="true" />
+                            New take
+                          </button>
+                          <button
+                            type="button"
+                            className="ri-text-btn"
+                            onClick={() => {
+                              setDiceSpin((k) => k + 1)
+                              handleRandomHand()
+                            }}
+                          >
+                            <Dices key={diceSpin} size={14} className={diceSpin ? 'ed-dice-spin' : undefined} aria-hidden="true" />
+                            Random
+                          </button>
+                        </>
+                      )
+                    }
+                  >
+                    <div className="tool-pop-list">
+                      {CURSIVE_HANDS.map((h) => {
+                        const hp = WRITER_PREVIEWS[h.id]
+                        return (
+                          <button
+                            key={h.id}
+                            type="button"
+                            className="tool-pop-item wet-hand-item"
+                            aria-pressed={effectiveHandId === h.id && !fontBox}
+                            onClick={() => handleSelectHand(h.id)}
+                          >
+                            {hp && (
+                              <svg className="wet-hand-svg" viewBox={hp.viewBox} style={{ color: previewInk(effectiveInkColor) }} aria-hidden="true">
+                                <g fill="none" stroke="currentColor" strokeWidth={2.0} strokeLinecap="round" strokeLinejoin="round">
+                                  {hp.paths.map((d, idx) => (
+                                    <path key={idx} d={d} />
+                                  ))}
+                                </g>
+                              </svg>
+                            )}
+                            <span>{h.name} · {h.desc}</span>
+                          </button>
+                        )
+                      })}
+                    </div>
+                  </Panel.Section>
+                  {!phone && (
+                    <Panel.Section title="Normal fonts">
+                      {selectedTextItem?.textData ? (
+                        <FontList
+                          key={selectedTextItem.id}
+                          data={selectedTextItem.textData}
+                          onFont={(font) => updateTextLayer(selectedTextItem.id, { renderMode: 'font', font }, true)}
+                        />
+                      ) : text.trim() ? (
+                        <FontList key="main" data={mainTextData} onFont={mainToFontBox} />
+                      ) : (
+                        <p className="tk-font-hint">Type some text first.</p>
+                      )}
+                    </Panel.Section>
+                  )}
+                </Popover>
                 {fontDesk ? (
                   <Popover
                     label="Selected text size"
@@ -2487,98 +2645,6 @@ export function CursiveStudio() {
                   </button>
                   </>
                 )}
-                <Popover
-                  label={selectedTextItem ? 'Selected text hand' : 'Cursive hand'}
-                  triggerClassName="ed-pill ed-pill-hand"
-                  triggerProps={{ title: `Hand: ${(CURSIVE_HANDS.find((h) => h.id === effectiveHandId) ?? CURSIVE_HANDS[0]).name} · ${(CURSIVE_HANDS.find((h) => h.id === effectiveHandId) ?? CURSIVE_HANDS[0]).desc}`, disabled: fontBox && phone, ...(fontBox && { title: `Font: ${boxFont}` }) }}
-                  trigger={pill(
-                    !phone && selectedTextItem ? 'Font' : 'Hand',
-                    fontBox ? <span className="ed-pill-hand-style">{boxFont}</span> : (() => {
-                      const h = (CURSIVE_HANDS.find((h) => h.id === effectiveHandId) ?? CURSIVE_HANDS[0])
-                      const hp = WRITER_PREVIEWS[h.id]
-                      return hp ? (
-                        <>
-                          <svg className="ed-pill-hand-svg" viewBox={hp.viewBox} style={{ color: previewInk(effectiveInkColor) }} aria-hidden="true">
-                            <g fill="none" stroke="currentColor" strokeWidth={2.0} strokeLinecap="round" strokeLinejoin="round">
-                              {hp.paths.map((d, idx) => (
-                                <path key={idx} d={d} />
-                              ))}
-                            </g>
-                          </svg>
-                          <span className="ed-pill-hand-style">{h.name}</span>
-                        </>
-                      ) : (
-                        h.name
-                      )
-                    })()
-                  )}
-                  className="ed-popover"
-                  {...pillProps('hand')}
-                >
-                  <Panel.Section
-                    title={selectedTextItem ? 'Selected text hand' : 'Cursive hand'}
-                    aside={
-                      phone && (
-                        <>
-                          <button type="button" className="ri-text-btn" onClick={handleNewTake}>
-                            <RotateCw size={14} aria-hidden="true" />
-                            New take
-                          </button>
-                          <button
-                            type="button"
-                            className="ri-text-btn"
-                            onClick={() => {
-                              setDiceSpin((k) => k + 1)
-                              handleRandomHand()
-                            }}
-                          >
-                            <Dices key={diceSpin} size={14} className={diceSpin ? 'ed-dice-spin' : undefined} aria-hidden="true" />
-                            Random
-                          </button>
-                        </>
-                      )
-                    }
-                  >
-                    <div className="tool-pop-list">
-                      {CURSIVE_HANDS.map((h) => {
-                        const hp = WRITER_PREVIEWS[h.id]
-                        return (
-                          <button
-                            key={h.id}
-                            type="button"
-                            className="tool-pop-item wet-hand-item"
-                            aria-pressed={effectiveHandId === h.id && !fontBox}
-                            onClick={() => handleSelectHand(h.id)}
-                          >
-                            {hp && (
-                              <svg className="wet-hand-svg" viewBox={hp.viewBox} style={{ color: previewInk(effectiveInkColor) }} aria-hidden="true">
-                                <g fill="none" stroke="currentColor" strokeWidth={2.0} strokeLinecap="round" strokeLinejoin="round">
-                                  {hp.paths.map((d, idx) => (
-                                    <path key={idx} d={d} />
-                                  ))}
-                                </g>
-                              </svg>
-                            )}
-                            <span>{h.name} · {h.desc}</span>
-                          </button>
-                        )
-                      })}
-                    </div>
-                  </Panel.Section>
-                  {!phone && (
-                    <Panel.Section title="Normal fonts">
-                      {selectedTextItem?.textData ? (
-                        <FontList
-                          key={selectedTextItem.id}
-                          data={selectedTextItem.textData}
-                          onFont={(font) => updateTextLayer(selectedTextItem.id, { renderMode: 'font', font }, true)}
-                        />
-                      ) : (
-                        <p className="tk-font-hint">Select a text box to use these.</p>
-                      )}
-                    </Panel.Section>
-                  )}
-                </Popover>
                 {fontDesk ? (
                   <FontAlignSlot data={fontData!} onPatch={patchFontBox} />
                 ) : (
@@ -3300,6 +3366,9 @@ export function CursiveStudio() {
                                 Edit
                               </button>
                               <ItemStyle />
+                              {phone && text.trim() && (
+                                <FontPicker data={mainTextData} handLabel="Cursive" onHand={() => {}} onFont={mainToFontBox} />
+                              )}
                               {inkTransform.rotation !== 0 && (
                                 <button
                                   type="button"
