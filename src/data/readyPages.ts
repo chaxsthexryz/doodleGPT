@@ -1,3 +1,4 @@
+import type { CanvasTextFont } from '../utils/textFonts'
 import type { CanvasSizeId } from '../utils/wetSheet'
 import type { READY_DOODLES } from './readyDoodles'
 
@@ -27,6 +28,20 @@ export interface ReadyText extends ReadyWriting {
   turn?: number
 }
 
+/** Words in a normal font. */
+export interface ReadyFontText {
+  text: string
+  /** One of TEXT_FONTS. */
+  font: CanvasTextFont
+  ink: string
+  /** Font size in millimetres. */
+  size: number
+  /** Middle of the text box, in percent of the page. */
+  x: number
+  y: number
+  turn?: number
+}
+
 export interface ReadyDoodle extends ReadyInk {
   art: keyof typeof READY_DOODLES
   /** What Redraw starts from. */
@@ -43,7 +58,7 @@ export interface ReadyPage {
   /** Also the name of its preview (public/art/ready/<id>.webp) and of its analytics feature. Never change one that is live. */
   id: string
   label: string
-  kind: 'New Year' | 'Birthday' | 'New baby' | 'Christmas' | 'Love' | 'Get well' | 'Thank you' | 'Wedding' | 'Quote'
+  kind: 'New Year' | 'Birthday' | 'New baby' | 'Christmas' | 'Love' | 'Get well' | 'Thank you' | 'Wedding' | 'Party' | 'Travel' | 'Summer' | 'Quote'
   size: Exclude<CanvasSizeId, 'fit' | 'custom'>
   /** A paper from PAPER_PRESETS, a solid color as hex, or 'photo' for public/art/ready/<id>-photo.jpg, cut to the page's shape. Drawn ones come from tools/ready-art/draw.mjs. */
   paper: string
@@ -51,6 +66,7 @@ export interface ReadyPage {
   /** The words in the side panel. They are written in the middle of the page, moved by `shift` percent. */
   main: ReadyWriting & { shift: [number, number] }
   texts: ReadyText[]
+  fonts?: ReadyFontText[]
   doodles: ReadyDoodle[]
 }
 
@@ -60,8 +76,94 @@ const FOREST = '#2f7d4f'
 const VERMILION = '#c2410c'
 const WHITE = '#ffffff'
 const GOLD = '#f0c987'
+const CREAM = '#f6f0d2'
+const NEON = '#dcff2e'
 
 export const READY_PAGES: ReadyPage[] = [
+  {
+    // Photo: pexels.com/photo/38086531
+    id: 'travel-rome',
+    label: 'Rome',
+    kind: 'Travel',
+    size: 'wide',
+    paper: 'photo',
+    main: { text: 'wish you were here', hand: 'own', nib: 'fountain-medium', ink: WHITE, size: 4.6, nibWidth: 0.65, loose: 0.4, shift: [0, 35] },
+    texts: [],
+    fonts: [
+      { text: 'Ciao,\nRoma', font: 'berkshire', ink: WHITE, size: 32, x: 50, y: 40 },
+      { text: 'TRAVEL DIARY', font: 'montserrat', ink: WHITE, size: 3.6, x: 18, y: 27 },
+      { text: 'SPRING 2027', font: 'montserrat', ink: WHITE, size: 3.6, x: 82, y: 27 },
+    ],
+    doodles: [],
+  },
+  {
+    // Photo: pexels.com/photo/14013575
+    id: 'quote-forest',
+    label: 'Forest',
+    kind: 'Quote',
+    size: 'square',
+    paper: 'photo',
+    main: { text: 'one thing at a time', hand: 'own', nib: 'fountain-medium', ink: CREAM, size: 5.4, nibWidth: 0.75, loose: 0.4, shift: [0, 27] },
+    texts: [],
+    fonts: [
+      { text: 'Take it\nslow', font: 'mystery', ink: CREAM, size: 35, x: 50, y: 44 },
+      { text: 'A NOTE TO SELF', font: 'josefin', ink: CREAM, size: 3.6, x: 50, y: 92 },
+    ],
+    doodles: [
+      { art: 'star', prompt: 'star', ink: CREAM, line: 4, x: 8.5, y: 9, width: 8, turn: -12 },
+      { art: 'star', prompt: 'star', ink: CREAM, line: 4, x: 92, y: 9, width: 6.5, turn: 14 },
+      { art: 'star', prompt: 'star', ink: CREAM, line: 4, x: 88, y: 60, width: 8, turn: 8 },
+      { art: 'heart', prompt: 'heart', ink: CREAM, line: 4, x: 13, y: 61, width: 6.5, turn: -14 },
+    ],
+  },
+  {
+    // Photo: pexels.com/photo/7526808
+    id: 'travel-kyoto',
+    label: 'Kyoto vlog',
+    kind: 'Travel',
+    size: 'wide',
+    paper: 'photo',
+    main: { text: 'four slow days in', hand: 'own', nib: 'fountain-medium', ink: NEON, size: 6, nibWidth: 0.85, loose: 0.4, shift: [0, -30] },
+    texts: [],
+    fonts: [
+      { text: 'Kyoto', font: 'sansita', ink: NEON, size: 52, x: 50, y: 48 },
+      { text: 'JAPAN VLOG, EPISODE 1', font: 'poppins', ink: NEON, size: 5, x: 64, y: 73 },
+      { text: 'Filmed by\nMia Rose', font: 'poppins', ink: NEON, size: 4, x: 12, y: 89 },
+      { text: 'October\n12 to 16', font: 'poppins', ink: NEON, size: 4, x: 89, y: 89 },
+    ],
+    doodles: [],
+  },
+  {
+    // Photo: pexels.com/photo/36669581
+    id: 'garden-party',
+    label: 'Garden',
+    kind: 'Party',
+    size: 'portrait',
+    paper: 'photo',
+    main: { text: 'you are invited to a', hand: 'own', nib: 'fountain-medium', ink: CREAM, size: 5.4, nibWidth: 0.75, loose: 0.4, shift: [0, -41.5] },
+    texts: [],
+    fonts: [
+      { text: 'Garden\nParty', font: 'elsie', ink: CREAM, size: 28, x: 50, y: 30 },
+      { text: 'SATURDAY, JUNE 12 AT 3 PM', font: 'montserrat', ink: CREAM, size: 3.8, x: 50, y: 50 },
+      { text: '24 ROSE LANE', font: 'montserrat', ink: CREAM, size: 3.8, x: 50, y: 54.5 },
+    ],
+    doodles: [],
+  },
+  {
+    // Photo: pexels.com/photo/17034836
+    id: 'summer-sea',
+    label: 'By the sea',
+    kind: 'Summer',
+    size: 'story',
+    paper: 'photo',
+    main: { text: 'see you by the sea', hand: 'own', nib: 'fountain-medium', ink: WHITE, size: 6, nibWidth: 0.85, loose: 0.4, shift: [0, -10] },
+    texts: [],
+    fonts: [
+      { text: 'Hello\nSummer', font: 'sansita', ink: WHITE, size: 32, x: 50, y: 24 },
+      { text: 'JUNE TO AUGUST', font: 'montserrat', ink: WHITE, size: 4.2, x: 50, y: 10 },
+    ],
+    doodles: [],
+  },
   {
     id: 'new-year-village',
     label: 'Village',

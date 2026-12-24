@@ -1,7 +1,8 @@
 import { READY_DOODLES } from '../data/readyDoodles'
 import type { ReadyPage, ReadyText } from '../data/readyPages'
-import { DEFAULT_INK_TRANSFORM, fitDoodleStrokes, type CanvasDoodleData, type CanvasImageItem, type CanvasTextData } from './canvasOverlays'
+import { DEFAULT_INK_TRANSFORM, fitDoodleStrokes, type CanvasDoodleData, type CanvasImageItem, renderTextLayerDataUrl, type CanvasTextData } from './canvasOverlays'
 import { plainDoodlePicture } from './doodlePaths'
+import { loadTextFont, textFont } from './textFonts'
 import { WET_NIB_PRESETS } from './wetInkPresets'
 import type { WetSheetStyle, WetStudioPage } from './wetSheet'
 
@@ -87,6 +88,7 @@ export async function buildReadyPage(ready: ReadyPage, base: WetSheetStyle, pen:
   const photo = ready.paper === 'photo'
   const { main } = ready
   const mainData = textData(main, 100, 0)
+  const fonts = (ready.fonts ?? []).map((t) => ({ t, loaded: loadTextFont(t.font, t.text) }))
   const bgPhoto = photo ? await loadPhoto(ready.id) : null
   let ink = pen.ink()
   for (; !ink; ink = pen.ink()) {
@@ -184,6 +186,25 @@ export async function buildReadyPage(ready: ReadyPage, base: WetSheetStyle, pen:
       xPct: t.x,
       yPct: t.y,
       widthPct: Math.min(86, widthPct),
+      rotation: t.turn ?? 0,
+    })
+  }
+  for (const { t, loaded } of fonts) {
+    // Without its font a box opens in a standard face and stays `pending`: the editor asks for the font once more.
+    const pending = !(await loaded)
+    if (stopped()) return null
+    const data: CanvasTextData = { text: t.text, color: t.ink, font: t.font, renderMode: 'font', pending }
+    const pic = renderTextLayerDataUrl(data)
+    add({
+      kind: 'text',
+      textData: data,
+      name: t.text.split('\n')[0],
+      src: pic.src,
+      naturalWidth: pic.width,
+      naturalHeight: pic.height,
+      xPct: t.x,
+      yPct: t.y,
+      widthPct: Math.min(100, (((pic.width / textFont(t.font).size) * t.size) / widthMm) * 100),
       rotation: t.turn ?? 0,
     })
   }

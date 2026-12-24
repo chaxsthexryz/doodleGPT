@@ -15,6 +15,10 @@ const list = [
   { id: 'cormorant', label: 'Cormorant Garamond', family: '"Cormorant Garamond", serif', weight: 600, size: 72, google: 'Cormorant Garamond' },
   { id: 'cinzel', label: 'Cinzel', family: '"Cinzel", serif', weight: 600, size: 60, google: 'Cinzel' },
   { id: 'abril', label: 'Abril Fatface', family: '"Abril Fatface", serif', weight: 400, size: 64, google: 'Abril Fatface' },
+  { id: 'berkshire', label: 'Berkshire Swash', family: '"Berkshire Swash", serif', weight: 400, size: 66, google: 'Berkshire Swash', line: 0.95 },
+  { id: 'elsie', label: 'Elsie Swash Caps', family: '"Elsie Swash Caps", serif', weight: 900, size: 62, google: 'Elsie Swash Caps', line: 1 },
+  { id: 'sansita', label: 'Sansita Swashed', family: '"Sansita Swashed", sans-serif', weight: 800, size: 62, google: 'Sansita Swashed', line: 1 },
+  { id: 'mystery', label: 'Mystery Quest', family: '"Mystery Quest", serif', weight: 400, size: 68, google: 'Mystery Quest', line: 0.95 },
   { id: 'courier', label: 'Courier Prime', family: '"Courier Prime", monospace', weight: 400, size: 60, google: 'Courier Prime' },
   { id: 'pacifico', label: 'Pacifico', family: '"Pacifico", cursive', weight: 400, size: 60, google: 'Pacifico' },
   // Older drafts only. 'serif' is offered only while a box still uses it; 'hand' is the stand-in drawn before the pen.
@@ -31,6 +35,8 @@ export interface TextFont {
   weight: number
   size: number
   google?: string
+  /** Line height, 1.25 when not set. */
+  line?: number
   hidden?: boolean
 }
 
