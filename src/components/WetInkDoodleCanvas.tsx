@@ -6,6 +6,7 @@ import { describeScene } from '../vendor/wet-ink/renderer/scene-description.js'
 import { SceneRenderer } from '../vendor/wet-ink/renderer/scene-renderer.js'
 import { SvgScene } from '../vendor/wet-ink/renderer/svg/svg-scene.js'
 import { describeInkPhysics } from '../vendor/wet-ink/simulation/ink-properties.js'
+import { startInk, warmUpInk, type InkEngine } from '../utils/wetInkThumbRenderer'
 import { InkSimulation } from '../vendor/wet-ink/simulation/ink-simulation.js'
 import { findFootprint, putPenDown } from '../vendor/wet-ink/simulation/pen-contact.js'
 import { PENS } from '../vendor/wet-ink/simulation/pens.js'
@@ -88,6 +89,10 @@ const WetInkDoodleCanvas = forwardRef<WetInkDoodleHandle, WetInkDoodleProps>(fun
   const webglRef = useRef<HTMLCanvasElement>(null)
   const svgRef = useRef<HTMLCanvasElement>(null)
   const [backend, setBackend] = useState<'webgl' | 'svg'>('webgl')
+  /** False until the GPU has built the ink programs, so opening Wet Ink does not freeze the page. */
+  const [gpuReady, setGpuReady] = useState(false)
+  const inkEngineRef = useRef<InkEngine | null>(null)
+  const roomLoadedRef = useRef<() => void>(() => {})
 
   const apiRef = useRef<{
     replay: () => void
@@ -141,6 +146,30 @@ const WetInkDoodleCanvas = forwardRef<WetInkDoodleHandle, WetInkDoodleProps>(fun
     setBackend(activeMode)
     onBackendChange?.(activeMode)
 
+    if (!gpuReady) {
+      if (gl) {
+        const ink = startInk(gl, 'everything', () => roomLoadedRef.current())
+        inkEngineRef.current = ink
+        const { simulation } = ink
+        const prepareSheet = () => {
+          simulation.setSheet(DOODLE_PAGE, QUALITY_LEVELS.medium.detail)
+          simulation.makePaper(DEFAULT_PARAMETERS)
+        }
+        void warmUpInk(gl, ink, 'everything', prepareSheet, () => disposed)
+          .catch(() => {})
+          .then(() => {
+            if (!disposed) setGpuReady(true)
+          })
+      } else {
+        setGpuReady(true)
+      }
+      return () => {
+        disposed = true
+      }
+    }
+    const warm = inkEngineRef.current
+    inkEngineRef.current = null
+
     const init = latestRef.current
     const initialNibId = WET_NIB_KEYS.includes(init.penPreset)
       ? init.penPreset
@@ -162,7 +191,7 @@ const WetInkDoodleCanvas = forwardRef<WetInkDoodleHandle, WetInkDoodleProps>(fun
     applyWetInkToSettings(settings, init.inkColor, init.specialInkId)
 
     const page = DOODLE_PAGE
-    const simulation = activeMode === 'webgl' && gl ? new InkSimulation(gl) : null
+    const simulation = activeMode === 'webgl' && gl ? (warm?.simulation ?? new InkSimulation(gl)) : null
 
     let redrawAll = true
     let needsDrawing = true
@@ -216,14 +245,13 @@ const WetInkDoodleCanvas = forwardRef<WetInkDoodleHandle, WetInkDoodleProps>(fun
       rafId = requestAnimationFrame(tick)
     }
 
-    const renderer =
-      activeMode === 'webgl' && gl
-        ? new SceneRenderer(gl, () => {
-            redrawAll = true
-            needsDrawing = true
-            wake()
-          })
-        : null
+    const onRoomLoaded = () => {
+      redrawAll = true
+      needsDrawing = true
+      wake()
+    }
+    roomLoadedRef.current = onRoomLoaded
+    const renderer = activeMode === 'webgl' && gl ? (warm?.renderer ?? new SceneRenderer(gl, onRoomLoaded)) : null
     const svgScene =
       activeMode === 'svg'
         ? new SvgScene(canvas, () => {
@@ -581,7 +609,7 @@ const WetInkDoodleCanvas = forwardRef<WetInkDoodleHandle, WetInkDoodleProps>(fun
       ro.disconnect()
       apiRef.current = null
     }
-  }, [])
+  }, [gpuReady])
 
   useEffect(() => {
     apiRef.current?.syncStrokes(strokes, canvasSize, seed)
@@ -601,10 +629,15 @@ const WetInkDoodleCanvas = forwardRef<WetInkDoodleHandle, WetInkDoodleProps>(fun
 
   return (
     <>
+      {!gpuReady && (
+        <div className="ink-wait" aria-hidden="true">
+          <div className="sheet-shimmer-bar sig-shimmer-bar" style={{ background: inkColor }} />
+        </div>
+      )}
       <canvas
         ref={webglRef}
         className="wet-canvas"
-        style={{ display: backend === 'webgl' ? 'block' : 'none' }}
+        style={{ display: backend === 'webgl' ? 'block' : 'none', opacity: gpuReady ? 1 : 0 }}
         aria-label="Wet ink doodle simulation canvas"
       />
       <canvas

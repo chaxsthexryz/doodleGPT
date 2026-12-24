@@ -2,7 +2,7 @@ import { SpeedButton, speedMultiplier, DEFAULT_SPEED, type SpeedId } from './ui/
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { Check, Copy, Download, Droplet, FileCode2, PenTool, RotateCw, Signature, SlidersHorizontal, Sparkles, TextCursorInput, Type, X } from 'lucide-react'
 import { WET_INK_HANDOFF_KEY, copyCanvasPngToClipboard, downloadBlob } from '../utils/wetInkExport'
-import { THUMB_PAGE, WetInkSignatureRenderer, renderHighResSignature, type WetSignatureBitmap } from '../utils/wetInkThumbRenderer'
+import { THUMB_PAGE, WetInkSignatureRenderer, type WetSignatureBitmap } from '../utils/wetInkThumbRenderer'
 import { SIGNATURE_INK_IDS, WET_STANDARD_INKS, applyWetInkToSettings, applyWetNibToSettings, toWetText } from '../utils/wetInkPresets'
 import { trackExport, trackFeature, useToolChoices } from '../utils/analytics'
 import { clearDraft, loadDraft, useAutosave } from '../utils/autosave'
@@ -176,6 +176,7 @@ export function SignatureStudio() {
   const [copiedId, setCopiedId] = useState<string | null>(null)
   const [ctxMenu, setCtxMenu] = useState<{ x: number; y: number; styleId: string } | null>(null)
   const [wetAvailable, setWetAvailable] = useState(true)
+  const [modelPct, setModelPct] = useState<number | null>(null)
   const [replayCounts, setReplayCounts] = useState<Record<string, number>>({})
 
   const nameInputRef = useRef<HTMLInputElement>(null)
@@ -200,6 +201,18 @@ export function SignatureStudio() {
   )
   const activeWeight = WEIGHT_OPTIONS.find((w) => w.id === weightId) ?? WEIGHT_OPTIONS[1]
 
+  /** One renderer for the gallery and the downloads, made again if the browser took the GPU away. */
+  const getWetRenderer = useCallback(() => {
+    if (!wetRendererRef.current || wetRendererRef.current.lost) {
+      wetRendererRef.current?.dispose()
+      wetRendererRef.current = new WetInkSignatureRenderer()
+    }
+    return wetRendererRef.current
+  }, [])
+
+  // Start on the GPU work right away, while the page and the handwriting model load.
+  useEffect(() => void getWetRenderer(), [getWetRenderer])
+
   const pumpWorkerQueue = useCallback(() => {
     if (inFlightRef.current || !queueRef.current.length || !workerRef.current) return
     while (queueRef.current.length) {
@@ -218,7 +231,9 @@ export function SignatureStudio() {
     })
     workerRef.current = worker
 
-    worker.onmessage = ({ data }: MessageEvent<{ id: number; words?: any[]; problem?: string }>) => {
+    worker.onmessage = ({ data }: MessageEvent<{ id: number; words?: any[]; problem?: string; percent?: number }>) => {
+      if (data.percent !== undefined) return setModelPct(data.percent)
+      setModelPct(null)
       const cur = inFlightRef.current
       if (!cur || data.id !== cur.id) return
       inFlightRef.current = null
@@ -580,17 +595,7 @@ export function SignatureStudio() {
     const queue = [...visibleQueue, ...offscreenQueue]
     if (!queue.length) return
 
-    if (!wetRendererRef.current || wetRendererRef.current.lost) {
-      wetRendererRef.current?.dispose()
-      wetRendererRef.current = new WetInkSignatureRenderer()
-    }
-    const renderer = wetRendererRef.current
-    if (!renderer.available) {
-      setWetAvailable(false)
-      return
-    }
-    setWetAvailable(true)
-
+    const renderer = getWetRenderer()
     let cancelled = false
     let rafId = 0
     let timerId = 0
@@ -619,13 +624,17 @@ export function SignatureStudio() {
       }
     }
 
-    rafId = requestAnimationFrame(pumpFrame)
+    void renderer.ready().then(() => {
+      if (cancelled) return
+      setWetAvailable(renderer.available)
+      if (renderer.available) rafId = requestAnimationFrame(pumpFrame)
+    })
     return () => {
       cancelled = true
       window.clearTimeout(timerId)
       cancelAnimationFrame(rafId)
     }
-  }, [cardGeoMap, inkColor, studioTab])
+  }, [cardGeoMap, getWetRenderer, inkColor, studioTab])
 
   useToolChoices(
     {
@@ -644,10 +653,12 @@ export function SignatureStudio() {
     const data = cardGeoMap[styleId]
     if (!data?.perf || !data.settings) return null
     const targetWidth = exportRes === '4k' ? 3840 : 2400
-    if (wetAvailable && wetRendererRef.current?.available) {
+    const renderer = getWetRenderer()
+    await renderer.ready()
+    if (renderer.available) {
       const runSettings = { ...data.settings }
       applyWetInkToSettings(runSettings, inkColor, null)
-      const hiRes = renderHighResSignature(data.perf, runSettings, data.cardSeed, targetWidth)
+      const hiRes = renderer.render(data.perf, runSettings, data.cardSeed, targetWidth)
       if (hiRes?.canvas) return hiRes.canvas
     }
     const outlined = computeSvgOutline(styleId)
@@ -1086,6 +1097,7 @@ export function SignatureStudio() {
                         {loading || (ready && !wetReady && wetAvailable) ? (
                           <div className="sig-card-shimmer" aria-hidden="true">
                             <div className="sheet-shimmer-bar sig-shimmer-bar" style={{ background: inkColor }} />
+                            {loading && modelPct !== null && <span className="hand-loading">Loading handwriting {modelPct}%</span>}
                           </div>
                         ) : wetReady ? (
                           <img

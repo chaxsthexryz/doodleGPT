@@ -18,12 +18,19 @@ const programs = new WeakMap();
 
 /** Simulations on the same canvas share their programs, as compiling takes far longer than anything else. */
 export function createProgram(gl, vertexSource, fragmentSource) {
-  const known = programs.get(gl) ?? new Map();
+  let known = programs.get(gl);
+
+  if (!known) {
+    known = new Map();
+    programs.set(gl, known);
+    // Programs die with the context, for example in a phone's background tab. Kept, they would draw a blank sheet.
+    gl.canvas.addEventListener?.("webglcontextlost", () => programs.delete(gl), { once: true });
+  }
+
   const source = vertexSource + fragmentSource;
 
   if (!known.has(source)) {
     known.set(source, compileProgram(gl, vertexSource, fragmentSource));
-    programs.set(gl, known);
   }
 
   return known.get(source);
@@ -47,6 +54,21 @@ function compileProgram(gl, vertexSource, fragmentSource) {
       return (uniforms ??= readUniforms(gl, program, shaders));
     },
   };
+}
+
+/**
+ * Resolves once every program started on this canvas so far is built. Using one sooner freezes the page until the GPU is
+ * done with it, up to 2 s. Browsers that cannot tell resolve at once, and so does a build that takes too long.
+ */
+export async function programsReady(gl, longestMs = 15000) {
+  const parallel = gl.getExtension("KHR_parallel_shader_compile");
+  const started = [...(programs.get(gl)?.values() ?? [])];
+  const giveUp = performance.now() + longestMs;
+  const isBuilt = ({ program }) => gl.getProgramParameter(program, parallel.COMPLETION_STATUS_KHR);
+
+  while (parallel && !gl.isContextLost() && performance.now() < giveUp && !started.every(isBuilt)) {
+    await new Promise((resolve) => setTimeout(resolve, 16));
+  }
 }
 
 function readUniforms(gl, program, shaders) {

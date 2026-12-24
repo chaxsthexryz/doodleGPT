@@ -1,7 +1,7 @@
 import { inkLite, SETTLE } from "./lite.js";
 import { rgbOf, transmittance } from "./lite-svg.js";
 import { markBitmaps } from "./bitmap-pictures.js";
-import { SvgCompositorClient, supportsCompositor } from "./svg-compositor-client.js";
+import { SvgCompositorClient } from "./svg-compositor-client.js";
 import { createPenRecorder, findPixelsPerMillimetre, markFromPenStroke, planPenStrokes } from "./pen-mark.js";
 
 /*
@@ -34,9 +34,9 @@ export class SvgScene {
   constructor(canvas, onReady) {
     this.canvas = canvas;
     this.onReady = onReady;
-    // The canvas is handed over on the first draw, after the page has sized it for this view. Once transferred
-    // there is no way back, so browsers without the full set keep today's path.
-    this.workerCapable = supportsCompositor(canvas);
+    // Always draw on the page: our editors resize this canvas and read it for downloads, which a canvas handed
+    // over to a worker does not allow (it threw, and left the sheet blank).
+    this.workerCapable = false;
     this.compositor = null;
     this.context = this.workerCapable ? null : canvas.getContext("2d");
     this.strokeIds = new WeakMap();

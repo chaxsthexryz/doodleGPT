@@ -844,7 +844,6 @@ export class SceneRenderer {
   constructor(gl, onRoomLoaded) {
     this.gl = gl;
     this.inkedProgram = createProgram(gl, TILES_VERTEX, writeSceneFragment(true));
-    this.blankProgram = createProgram(gl, TILES_VERTEX, writeSceneFragment(false));
     this.tilesArray = gl.createVertexArray();
     this.tilesBuffer = gl.createBuffer();
     this.reflectedRoom = new ReflectedRoom(gl, onRoomLoaded);
@@ -857,6 +856,11 @@ export class SceneRenderer {
     gl.vertexAttribPointer(0, 4, gl.FLOAT, false, 0, 0);
     gl.vertexAttribDivisor(0, 1);
     gl.bindVertexArray(null);
+  }
+
+  /** Paper without ink. Built on first use, because it is slow to build and layers without paper never need it. */
+  get blankProgram() {
+    return createProgram(this.gl, TILES_VERTEX, writeSceneFragment(false));
   }
 
   findPicture(layer, width, height) {

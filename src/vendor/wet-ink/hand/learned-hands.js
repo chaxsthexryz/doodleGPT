@@ -293,6 +293,8 @@ const MAX_ANSWER_CACHE = 32;
 export class LearnedHandwriting {
   constructor(onAnswer) {
     this.onAnswer = onAnswer;
+    /** Called with 0 to 99 while the model downloads for the first time. */
+    this.onProgress = null;
     this.asked = null;
     this.answer = null;
     this.worker = null;
@@ -360,7 +362,9 @@ export class LearnedHandwriting {
     };
 
     this.worker.onmessage = ({ data }) => {
-      if (data.id === id) {
+      if (data.percent !== undefined) {
+        this.onProgress?.(data.percent);
+      } else if (data.id === id) {
         finish(data.words ?? [], data.problem);
       }
     };
