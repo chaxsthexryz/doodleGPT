@@ -2491,20 +2491,6 @@
 
 /* ---------- Cursive editor page (.cursive-ed is only on /cursive-generator/) ---------- */
 
-.cursive-ed .ed-page {
-  padding-top: 24px;
-}
-
-.cursive-ed .ed-hero-lede {
-  max-width: none;
-  margin-top: 4px;
-}
-
-.cursive-ed .ed-card {
-  --ed-body-h: clamp(440px, calc(100dvh - 290px), 860px);
-  margin-top: 14px;
-}
-
 .cursive-ed .ed-elem-panel {
   padding: 12px;
 }

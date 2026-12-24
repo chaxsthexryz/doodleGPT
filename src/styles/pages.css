@@ -838,28 +838,31 @@ a.ui-btn {
 }
 
 /* ---------- Tool page frame (all five editors) ----------
-   One place for the compact title above an editor, its body height, and the space held while its script
+   One place for the title above an editor, its body height, and the space held while its script
    loads, so the guide below never jumps. --tool-h is the loaded page root minus --tool-body-h; to retune,
    open the page and read $0.offsetHeight of the root at each width. */
 :root {
-  --tool-body-h: clamp(560px, calc(100dvh - 210px), 980px);
-  --tool-h: 189px;
-  --sig-h: 1680px; /* Type Signature is a plain list of cards, so its whole height goes here */
+  --tool-body-h: clamp(490px, calc(100dvh - 281px), 980px);
+  --tool-h: 260px;
+  --sig-h: 1751px; /* Type Signature is a plain list of cards, so its whole height goes here */
 }
 #root {
-  --tool-h: 253px; /* its root also holds the site header */
+  --tool-h: 324px; /* its root also holds the site header */
 }
 @media (max-width: 1099px) {
   :root {
-    --sig-h: 1710px;
+    --sig-h: 1781px;
   }
 }
 @media (max-width: 767px) {
-  /* The editor fills one screen and its title reads below it (dock.css) */
+  /* The editor fills one screen, without its title (dock.css) */
   :root {
     --tool-body-h: max(460px, 100svh);
-    --tool-h: 96px;
+    --tool-h: 0px;
     --sig-h: calc(var(--tool-body-h) + var(--tool-h));
+  }
+  #root {
+    --tool-h: 0px;
   }
 }
 #root,
@@ -882,22 +885,22 @@ a.ui-btn {
 }
 [id$='-root'] > .pg-hero > .pg-hero-in {
   max-width: var(--container-page);
-  padding: 10px 24px 0;
+  padding: 32px 24px 0;
 }
 [id$='-root'] > .pg-hero .pg-eyebrow {
   display: none;
 }
 [id$='-root'] > .pg-hero .pg-title {
   margin: 0;
-  font-size: 26px;
-  line-height: 32px;
-  letter-spacing: -0.02em;
+  font-size: var(--text-2xl);
+  line-height: 52px;
+  letter-spacing: -0.025em;
 }
 [id$='-root'] > .pg-hero .pg-lede {
-  margin: 3px 0 0;
+  margin: 14px 0 0;
   max-width: calc(100% - 220px); /* the bird perches at the right */
-  font-size: var(--text-base);
-  line-height: 20px;
+  font-size: var(--text-md);
+  line-height: 26px;
 }
 
 /* ---------- Guide & FAQ (below the editor) ---------- */
@@ -959,24 +962,7 @@ body:has(#guide-static) .app-shell {
   padding-bottom: 96px;
 }
 
-/* Example pictures (madePictures.ts): a wall under Wet Ink, a drifting strip on the home page. */
-.made-wall {
-  margin-top: 24px;
-  display: flex;
-  flex-wrap: wrap;
-  gap: 12px;
-}
-/* Growing in step with its shape keeps every picture in a row the same height. 21% gives five full rows at any width. */
-.made-wall img {
-  flex: calc(var(--r) * 100) 1 calc(var(--r) * 21%);
-  min-width: 0;
-  height: auto;
-  aspect-ratio: var(--r);
-  border-radius: var(--radius-lg);
-}
-.made-wall + .use-grid {
-  margin-top: 40px;
-}
+/* Example pictures (madePictures.ts): two drifting rows on the home page, one under Wet Ink and Text to Handwriting. */
 .pg-section.made-section {
   max-width: none;
   padding-left: 0;
@@ -1006,11 +992,25 @@ body:has(#guide-static) .app-shell {
 .made-row + .made-row .made-track {
   animation-direction: reverse;
 }
+/* One row holds twice the pictures, so it takes twice the time to move at the same speed. */
+.made-strip.is-one .made-track {
+  animation-direction: reverse;
+  animation-duration: 180s;
+}
+/* Pages of writing (Text to Handwriting) are taller, so the words can be read. */
+.made-strip.is-tall .made-track {
+  animation-duration: 90s;
+}
 .made-track img {
   height: 250px;
   width: calc(var(--r) * 250px);
   margin-right: 14px;
   border-radius: var(--radius-lg);
+}
+.made-strip.is-tall .made-track img {
+  height: 380px;
+  width: calc(var(--r) * 380px);
+  border: 1px solid var(--color-border);
 }
 @keyframes made-drift {
   to {
@@ -1037,18 +1037,9 @@ body:has(#guide-static) .app-shell {
     width: calc(var(--r) * 180px);
     margin-right: 10px;
   }
-}
-@media (max-width: 560px) {
-  .made-wall {
-    gap: 8px;
-  }
-  .made-wall img {
-    flex-basis: calc(var(--r) * 39%);
-    border-radius: var(--radius-md);
-  }
-  /* Thirteen are enough on a phone, or the questions below are too far away. */
-  .made-wall img:nth-child(n + 14) {
-    display: none;
+  .made-strip.is-tall .made-track img {
+    height: 320px;
+    width: calc(var(--r) * 320px);
   }
 }
 

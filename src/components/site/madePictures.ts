@@ -1,14 +1,12 @@
 /*
- * The example pictures (public/art/made/<id>.webp, 520 px high) on the home page and under Wet Ink,
+ * The example pictures on the home page and under Wet Ink (public/art/made/<id>.webp, 520 px high) and the pages under
+ * Text to Handwriting (public/art/letters/<id>.webp, 760 px high, made with tools/ready-art/letters.mjs),
  * as plain HTML that siteChrome.ts puts into the pages at build time. We made them, so never call them customer work.
  */
 
 type Picture = [id: string, width: number, alt: string]
 
-/**
- * In the order of the wall: its rows are 4, 4, 5, 4 and 3 pictures of about the same total width (check that when you change the list).
- * The strip shows ten per row, which fills a 2560 px screen.
- */
+/** The home page shows ten per row, which fills a 2560 px screen. */
 const PICTURES: Picture[] = [
   ['everyday-train', 924, 'Almost Home train ticket with save me a plate in handwriting'],
   ['everyday-book', 520, 'Quiet hour picture with an open book, a drawn moon and a paper plane'],
@@ -32,14 +30,30 @@ const PICTURES: Picture[] = [
   ['travel-rome', 924, 'Ciao Roma travel cover with wish you were here in handwriting'],
 ]
 
-const img = ([id, width]: Picture, alt: string) =>
-  `<img src="/art/made/${id}.webp" alt="${alt}" width="${width}" height="520" loading="lazy" decoding="async" style="--r:${(width / 520).toFixed(3)}" />`
+/** Written and drawn in the Text to Handwriting editor. */
+const LETTERS: Picture[] = [
+  ['poem', 592, 'Handwritten poem about the moon with a drawn moon and a sleeping cat on a newspaper'],
+  ['recipe', 585, 'Handwritten lemon cake recipe with a taped photo and drawings of a lemon, a whisk and a bowl'],
+  ['letter', 585, 'Handwritten letter to an old pal with drawn tulips, an envelope and a wax seal'],
+  ['postcard', 1140, 'Handwritten postcard from the sea with a lighthouse photo, a drawn sailboat and a shell'],
+  ['birthday', 585, 'Happy Birthday card in crayon with a cake, balloons and a gift'],
+  ['notes', 585, 'Handwritten class notes on lined paper about how a leaf makes food, with labels and arrows'],
+  ['thanks', 950, 'Handwritten thank you card with a drawn bouquet on a linen table'],
+  ['journal', 585, 'Nature journal in pencil with pressed flowers, a butterfly, mushrooms and a snail'],
+]
 
-/** Every picture once, in rows that fill the width. */
-export const madeWallHtml = () => `<div class="made-wall">${PICTURES.map((p) => img(p, p[2])).join('')}</div>`
+/** Each row holds its pictures twice so the loop has no seam; only the first copy has descriptions. */
+const row = (pictures: Picture[], folder = 'made', height = 520) => {
+  const img = ([id, width]: Picture, alt: string) =>
+    `<img src="/art/${folder}/${id}.webp" alt="${alt}" width="${width}" height="${height}" loading="lazy" decoding="async" style="--r:${(width / height).toFixed(3)}" />`
+  return `<div class="made-row"><div class="made-track">${pictures.map((p) => img(p, p[2])).join('')}${pictures.map((p) => img(p, '')).join('')}</div></div>`
+}
 
-/** Two rows that drift past each other. Each holds its pictures twice so the loop has no seam; only the first copy has descriptions. */
-export const madeStripHtml = () =>
-  `<div class="made-strip">${[PICTURES.slice(0, 10), PICTURES.slice(10)]
-    .map((row) => `<div class="made-row"><div class="made-track">${row.map((p) => img(p, p[2])).join('')}${row.map((p) => img(p, '')).join('')}</div></div>`)
-    .join('')}</div>`
+/** Two rows that drift past each other. */
+export const madeStripHtml = () => `<div class="made-strip">${row(PICTURES.slice(0, 10))}${row(PICTURES.slice(10))}</div>`
+
+/** Every picture in one row that moves from left to right. */
+export const madeRowHtml = () => `<div class="made-strip is-one">${row(PICTURES)}</div>`
+
+/** The example pages in one row that moves from left to right. */
+export const letterRowHtml = () => `<div class="made-strip is-one is-tall">${row(LETTERS, 'letters', 760)}</div>`

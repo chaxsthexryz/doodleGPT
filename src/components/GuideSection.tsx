@@ -1,6 +1,7 @@
 /* Motion inspired by Motion Brew blur-accordion (MIT, (c) 2026 Md Eftakher) https://motion-brew.com/components/blur-accordion */
 import { Fragment, memo, useEffect, useRef, type CSSProperties, type MouseEvent, type ReactNode } from 'react'
 import { ArrowDown, ChevronDown } from 'lucide-react'
+import { letterRowHtml } from './site/madePictures'
 import { enableMotion, observeReveal } from './site/motion'
 import { SiteFooter } from './site/SiteFooter'
 
@@ -95,77 +96,6 @@ function onFaqSummaryClick(e: MouseEvent<HTMLElement>) {
   }
 }
 
-const USE_CASES: { title: string; text: string; formats: string; preview: ReactNode }[] = [
-  {
-    title: 'Birthday cards',
-    text: 'A handwritten wish and a cake doodle, printed on card stock or sent as a link.',
-    formats: 'PNG · PDF',
-    preview: (
-      <div className="use-card-art">
-        <img
-          src="/demo/showcase/tth-birthday.webp"
-          alt="Handwritten birthday wish with an ink birthday cake sketch on cream cotton stationery"
-          width={640}
-          height={400}
-          loading="lazy"
-          decoding="async"
-        />
-      </div>
-    ),
-  },
-  {
-    title: 'Thank-you notes',
-    text: 'Thank a teacher, a host or a whole team without the hand cramp.',
-    formats: 'PNG · Share link',
-    preview: (
-      <div className="use-card-art">
-        <img
-          src="/demo/showcase/tth-thankyou.webp"
-          alt="Thank-you letter written in Clara cursive with a green flower sketch on warm parchment"
-          width={640}
-          height={400}
-          loading="lazy"
-          decoding="async"
-        />
-      </div>
-    ),
-  },
-  {
-    title: 'Cricut and pen plotters',
-    text: 'Export single-line SVG so your machine draws the letter with a real pen.',
-    formats: 'Single-line SVG',
-    preview: (
-      <div className="use-card-art">
-        <img
-          src="/demo/showcase/tth-plotter.webp"
-          alt="Single-line cursive SVG layout with registration marks for Cricut and AxiDraw plotters"
-          width={640}
-          height={400}
-          loading="lazy"
-          decoding="async"
-        />
-      </div>
-    ),
-  },
-  {
-    title: 'Classroom worksheets',
-    text: 'Make tracing sheets and labeled drawings in neat, friendly handwriting.',
-    formats: 'PDF · A4 / Letter',
-    preview: (
-      <div className="use-card-art">
-        <img
-          src="/demo/showcase/tth-notes.webp"
-          alt="Handwritten study notes and a red apple sketch on ruled notebook paper"
-          width={640}
-          height={400}
-          loading="lazy"
-          decoding="async"
-        />
-      </div>
-    ),
-  },
-]
-
 export const GuideSection = memo(function GuideSection() {
   const ref = useRef<HTMLElement>(null)
   useEffect(() => {
@@ -184,21 +114,8 @@ export const GuideSection = memo(function GuideSection() {
 
         <div className="guide-block guide-block-wide">
           <RevealTitle id="guide-use-cases" text="What people make with it" mark="make" />
-          <ul className="use-grid">
-            {USE_CASES.map((u) => (
-              <li key={u.title} className="use-card">
-                <div className="use-card-preview" aria-hidden="true">
-                  {u.preview}
-                </div>
-                <div className="use-card-body">
-                  <h3>{u.title}</h3>
-                  <p>{u.text}</p>
-                  <span className="use-card-formats">{u.formats}</span>
-                </div>
-              </li>
-            ))}
-          </ul>
         </div>
+        <div dangerouslySetInnerHTML={{ __html: letterRowHtml() }} />
 
         <div className="guide-block guide-block-wide guide-faq">
           <div>
