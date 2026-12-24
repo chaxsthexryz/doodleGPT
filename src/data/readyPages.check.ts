@@ -14,7 +14,8 @@ function assert(cond: unknown, msg: string): void {
 assert(new Set(READY_PAGES.map((p) => p.id)).size === READY_PAGES.length, 'ids are unique')
 for (const p of READY_PAGES) {
   assert(existsSync(`public/art/ready/${p.id}.webp`), `${p.id} has a preview`)
-  assert(/^#[0-9a-f]{6}$/.test(p.paper) || PAPER_PRESETS.some((x: { name: string }) => x.name === p.paper), `${p.id} names a real paper`)
+  assert(p.paper !== 'photo' || existsSync(`public/art/ready/${p.id}-photo.jpg`), `${p.id} has its photo`)
+  assert(p.paper === 'photo' || /^#[0-9a-f]{6}$/.test(p.paper) || PAPER_PRESETS.some((x: { name: string }) => x.name === p.paper), `${p.id} names a real paper`)
   for (const t of [p.main, ...p.texts]) {
     assert(t.hand === 'own' || t.hand in LEARNED_HANDS, `${p.id}: hand ${t.hand}`)
     assert(WET_NIB_PRESETS.some((n) => n.id === t.nib), `${p.id}: pen ${t.nib}`)
