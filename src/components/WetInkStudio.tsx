@@ -160,6 +160,9 @@ function pageThumbSize(paper: HTMLElement | null) {
 
 type PopId = 'size' | 'neat' | 'hand' | 'pen' | 'ink' | 'paper' | 'download' | 'text' | 'add' | 'doodle' | 'pages' | 'ready'
 
+/** The Doodle tool is finished but not released: false hides its buttons. Drawings in ready-made pages stay, without Redraw. */
+const DOODLE_TOOL: boolean = false
+
 /** Loaded when Doodle opens: it brings the drawing engine, its workers and then the 60 MB model. */
 const WetDoodlePad = lazy(() =>
   import('./WetDoodlePad').catch(() => ({
@@ -4716,7 +4719,7 @@ export function WetInkStudio({
                     <ImagePlus size={14} aria-hidden="true" />
                     Image
                   </button>
-                  {!isSignature && (
+                  {DOODLE_TOOL && !isSignature && (
                     <button
                       type="button"
                       className="ed-doodle-btn"
@@ -6543,10 +6546,12 @@ export function WetInkStudio({
                                     </button>
                                   )}
                                   <ItemStyle />
-                                  <button type="button" className="canva-float-btn" onClick={() => redrawDoodle(imgItem)}>
-                                    <BarIcon icon={RotateCw} />
-                                    Redraw
-                                  </button>
+                                  {DOODLE_TOOL && (
+                                    <button type="button" className="canva-float-btn" onClick={() => redrawDoodle(imgItem)}>
+                                      <BarIcon icon={RotateCw} />
+                                      Redraw
+                                    </button>
+                                  )}
                                 </>
                               ) : croppingImg ? (
                                 <>
@@ -6941,7 +6946,7 @@ export function WetInkStudio({
                               <Pencil size={14} aria-hidden="true" />
                               <span>Edit</span>
                             </button>
-                          ) : targetItem ? (
+                          ) : targetItem && (DOODLE_TOOL || !targetItem.doodleData) ? (
                             <button
                               type="button"
                               className="sheet-ctx-item"
@@ -7216,7 +7221,7 @@ export function WetInkStudio({
                       <ImagePlus aria-hidden="true" />
                       Image
                     </button>
-                    {!isSignature && (
+                    {DOODLE_TOOL && !isSignature && (
                       <button type="button" className="ed-doodle-btn" onClick={openDoodle}>
                         <Sparkles aria-hidden="true" />
                         Doodle
