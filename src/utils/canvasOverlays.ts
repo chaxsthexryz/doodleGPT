@@ -55,7 +55,7 @@ export interface WasMain {
 export function renderTextLayerDataUrl(data: CanvasTextData): { src: string; width: number; height: number } {
   const font = textFont(data.font)
   const fontSize = font.size
-  const lineHeight = Math.round(fontSize * 1.25)
+  const lineHeight = Math.round(fontSize * (font.line ?? 1.25))
   const padX = 28
   const padY = 20
   const lines = (data.text || 'Text').replace(/\r\n/g, '\n').split('\n')

@@ -14,7 +14,19 @@ const list = [
   { id: 'lora', label: 'Lora', family: '"Lora", serif', weight: 500, size: 62, google: 'Lora', bold: 700, italic: true },
   { id: 'cormorant', label: 'Cormorant Garamond', family: '"Cormorant Garamond", serif', weight: 600, size: 72, google: 'Cormorant Garamond', bold: 700, italic: true },
   { id: 'cinzel', label: 'Cinzel', family: '"Cinzel", serif', weight: 600, size: 60, google: 'Cinzel', bold: 800 },
-  { id: 'abril', label: 'Abril Fatface', family: '"Abril Fatface", serif', weight: 400, size: 64, google: 'Abril Fatface' },
+  { id: 'abril', label: 'Abril Fatface', family: '"Abril Fatface", serif', weight: 400, size: 64, google: 'Abril Fatface', line: 1 },
+  { id: 'berkshire', label: 'Berkshire Swash', family: '"Berkshire Swash", serif', weight: 400, size: 66, google: 'Berkshire Swash', line: 0.95 },
+  { id: 'elsie', label: 'Elsie Swash Caps', family: '"Elsie Swash Caps", serif', weight: 900, size: 62, google: 'Elsie Swash Caps', line: 1 },
+  { id: 'sansita', label: 'Sansita Swashed', family: '"Sansita Swashed", sans-serif', weight: 800, size: 62, google: 'Sansita Swashed', line: 1 },
+  { id: 'mystery', label: 'Mystery Quest', family: '"Mystery Quest", serif', weight: 400, size: 68, google: 'Mystery Quest', line: 0.95 },
+  { id: 'italiana', label: 'Italiana', family: '"Italiana", serif', weight: 400, size: 72, google: 'Italiana', line: 1 },
+  { id: 'limelight', label: 'Limelight', family: '"Limelight", serif', weight: 400, size: 58, google: 'Limelight', line: 1.05 },
+  { id: 'shrikhand', label: 'Shrikhand', family: '"Shrikhand", serif', weight: 400, size: 60, google: 'Shrikhand', line: 1 },
+  { id: 'bagel', label: 'Bagel Fat One', family: '"Bagel Fat One", sans-serif', weight: 400, size: 64, google: 'Bagel Fat One', line: 0.95 },
+  { id: 'titan', label: 'Titan One', family: '"Titan One", sans-serif', weight: 400, size: 58, google: 'Titan One', line: 1 },
+  { id: 'bungee', label: 'Bungee', family: '"Bungee", sans-serif', weight: 400, size: 54, google: 'Bungee', line: 0.98 },
+  { id: 'amatic', label: 'Amatic SC', family: '"Amatic SC", cursive', weight: 700, size: 92, google: 'Amatic SC', line: 0.95 },
+  { id: 'monoton', label: 'Monoton', family: '"Monoton", sans-serif', weight: 400, size: 56, google: 'Monoton', line: 1.15 },
   { id: 'courier', label: 'Courier Prime', family: '"Courier Prime", monospace', weight: 400, size: 60, google: 'Courier Prime', bold: 700, italic: true },
   { id: 'pacifico', label: 'Pacifico', family: '"Pacifico", cursive', weight: 400, size: 60, google: 'Pacifico' },
   // Older drafts only. 'serif' is offered only while a box still uses it; 'hand' is the stand-in drawn before the pen.
@@ -31,6 +43,8 @@ export interface TextFont {
   weight: number
   size: number
   google?: string
+  /** Line height, 1.25 when not set. */
+  line?: number
   hidden?: boolean
   /** The weight Bold uses, when the font has one. */
   bold?: number

@@ -1,7 +1,8 @@
 import { READY_DOODLES } from '../data/readyDoodles'
 import type { ReadyPage, ReadyText } from '../data/readyPages'
-import { DEFAULT_INK_TRANSFORM, fitDoodleStrokes, type CanvasDoodleData, type CanvasImageItem, type CanvasTextData } from './canvasOverlays'
+import { DEFAULT_INK_TRANSFORM, fitDoodleStrokes, type CanvasDoodleData, type CanvasImageItem, renderTextLayerDataUrl, type CanvasTextData } from './canvasOverlays'
 import { plainDoodlePicture } from './doodlePaths'
+import { loadTextFont, textFont } from './textFonts'
 import { WET_NIB_PRESETS } from './wetInkPresets'
 import type { WetSheetStyle, WetStudioPage } from './wetSheet'
 
@@ -45,6 +46,24 @@ function linesOf(paths: string[]): CanvasDoodleData['strokes'] {
   })
 }
 
+/** The photo goes into the page itself, like an upload, so drafts and SVG downloads hold it. */
+async function loadPhoto(id: string): Promise<NonNullable<WetStudioPage['bgPhoto']>> {
+  const res = await fetch(`/art/ready/${id}-photo.jpg`)
+  // A missing file can come back as the site's HTML page.
+  if (!res.ok || !res.headers.get('content-type')?.startsWith('image/')) throw new Error(`Photo ${res.status}`)
+  const blob = await res.blob()
+  const src = await new Promise<string>((resolve, reject) => {
+    const reader = new FileReader()
+    reader.onload = () => resolve(reader.result as string)
+    reader.onerror = () => reject(reader.error)
+    reader.readAsDataURL(blob)
+  })
+  const im = new Image()
+  im.src = src
+  await im.decode()
+  return { src, name: `${id}.jpg`, width: im.naturalWidth, height: im.naturalHeight }
+}
+
 const flexOf = (nib: string) => WET_NIB_PRESETS.find((n) => n.id === nib)!.flex
 
 const textData = (t: Omit<ReadyText, 'x' | 'y'>, wrapWidthMm: number, seed: number): CanvasTextData => ({
@@ -66,8 +85,11 @@ const textData = (t: Omit<ReadyText, 'x' | 'y'>, wrapWidthMm: number, seed: numb
 /** A ready-made page as an ordinary page: every part is drawn here by the editor's own pen, so it can be edited like any other. */
 export async function buildReadyPage(ready: ReadyPage, base: WetSheetStyle, pen: ReadyPen, stopped: () => boolean): Promise<WetStudioPage | null> {
   const solid = ready.paper.startsWith('#')
+  const photo = ready.paper === 'photo'
   const { main } = ready
   const mainData = textData(main, 100, 0)
+  const fonts = (ready.fonts ?? []).map((t) => ({ t, loaded: loadTextFont(t.font, t.text) }))
+  const bgPhoto = photo ? await loadPhoto(ready.id) : null
   let ink = pen.ink()
   for (; !ink; ink = pen.ink()) {
     await pause(80)
@@ -84,10 +106,10 @@ export async function buildReadyPage(ready: ReadyPage, base: WetSheetStyle, pen:
     text: main.text,
     freehandStrokes: [],
     images: [],
-    inkTransform: { ...DEFAULT_INK_TRANSFORM, dxPct: main.shift[0], dyPct: main.shift[1] },
+    inkTransform: { ...DEFAULT_INK_TRANSFORM, dxPct: main.shift[0], dyPct: main.shift[1], rotation: main.turn ?? 0 },
     inkHidden: false,
-    bgMode: solid ? 'photo' : 'paper',
-    bgPhoto: null,
+    bgMode: solid || photo ? 'photo' : 'paper',
+    bgPhoto,
     style: {
       ...base,
       hand: main.hand,
@@ -98,7 +120,7 @@ export async function buildReadyPage(ready: ReadyPage, base: WetSheetStyle, pen:
       letterSize: main.size,
       variation: main.loose ?? 0.75,
       flex: flexOf(main.nib),
-      paperPreset: solid ? 'Smooth notebook' : ready.paper,
+      paperPreset: solid || photo ? 'Smooth notebook' : ready.paper,
       ruling: ready.ruling ?? 'none',
       canvasSize: ready.size,
       bgColor: solid ? ready.paper : base.bgColor,
@@ -119,7 +141,7 @@ export async function buildReadyPage(ready: ReadyPage, base: WetSheetStyle, pen:
     if (stopped()) return null
     const data: CanvasDoodleData = {
       prompt: d.prompt,
-      strokes: fitDoodleStrokes(linesOf(READY_DOODLES[d.art])),
+      strokes: fitDoodleStrokes(linesOf(typeof d.art === 'string' ? READY_DOODLES[d.art] : d.art)),
       color: d.ink,
       specialInkId: d.finish ?? null,
       lineWidth: d.line,
@@ -164,6 +186,25 @@ export async function buildReadyPage(ready: ReadyPage, base: WetSheetStyle, pen:
       xPct: t.x,
       yPct: t.y,
       widthPct: Math.min(86, widthPct),
+      rotation: t.turn ?? 0,
+    })
+  }
+  for (const { t, loaded } of fonts) {
+    // Without its font a box opens in a standard face and stays `pending`: the editor asks for the font once more.
+    const pending = !(await loaded)
+    if (stopped()) return null
+    const data: CanvasTextData = { text: t.text, color: t.ink, font: t.font, renderMode: 'font', pending }
+    const pic = renderTextLayerDataUrl(data)
+    add({
+      kind: 'text',
+      textData: data,
+      name: t.text.split('\n')[0],
+      src: pic.src,
+      naturalWidth: pic.width,
+      naturalHeight: pic.height,
+      xPct: t.x,
+      yPct: t.y,
+      widthPct: Math.min(100, (((pic.width / textFont(t.font).size) * t.size) / widthMm) * 100),
       rotation: t.turn ?? 0,
     })
   }

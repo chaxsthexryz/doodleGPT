@@ -18,7 +18,7 @@ for (const bad of ['canva-sans', 'constructor', '__proto__', '', undefined, null
 
 assert(new Set(TEXT_FONTS.map((f) => f.id)).size === TEXT_FONTS.length, 'ids are unique')
 const offered = TEXT_FONTS.filter((f) => !f.hidden).length
-assert(offered >= 12 && offered <= 15, `${offered} fonts offered`)
+assert(offered >= 12 && offered <= 26, `${offered} fonts offered`)
 
 // Sharp for short words, bounded for long text, never below the old size.
 assert(fontBitmapScale(300, 115) * 300 >= 3000, 'short text is sharp')
