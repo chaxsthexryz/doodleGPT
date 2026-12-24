@@ -427,6 +427,8 @@ export function DoodlePanel({
   onAdd,
   onUpdateDrawing,
   onSelectDrawingCandidate,
+  onRetry,
+  pickWhenDone = false,
 }: {
   block: DrawingBlock | null
   drawState: ModelState
@@ -435,6 +437,9 @@ export function DoodlePanel({
   onAdd: (prompt: string) => void
   onUpdateDrawing: (id: string, patch: Partial<DrawingBlock>, regenerate?: boolean, liveTune?: boolean) => void
   onSelectDrawingCandidate: (blockId: string, index: number) => void
+  onRetry?: () => void
+  /** Takes can only be picked once all four are finished (they are sorted best first at the end). */
+  pickWhenDone?: boolean
 }) {
   const [draft, setDraft] = useState('')
   const drawSources = useMemo(() => {
@@ -450,7 +455,16 @@ export function DoodlePanel({
             : 'Preparing doodles…'}
         </p>
       )}
-      {drawState.status === 'error' && (
+      {onRetry && (drawState.status === 'error' || block?.status === 'error') ? (
+        <p className="ri-error" role="alert">
+          {drawState.status === 'error'
+            ? 'Could not load the sketch model. Check your connection and try again.'
+            : 'Could not draw that. Try again.'}{' '}
+          <Button size="sm" icon={<RotateCw size={13} />} onClick={onRetry}>
+            Retry
+          </Button>
+        </p>
+      ) : drawState.status === 'error' && (
         <p className="ri-error" role="alert">
           {drawState.error || 'Could not load the drawing model. Reload the page to try again.'}
         </p>
@@ -528,7 +542,7 @@ const QUICK_DOODLE_PICKS = [
             })}
           </div>
         </div>
-        <p className="ri-muted">Sketches 4 ink options in the middle of your page. Drag or resize anytime.</p>
+        <p className="ri-muted">Sketches 4 takes to pick from. Drag or resize anytime.</p>
       </Panel.Section>
     )
   }
@@ -571,7 +585,7 @@ const QUICK_DOODLE_PICKS = [
               aria-label={`Drawing ${idx + 1}${isPending ? ', still sketching' : ''}`}
               className="ri-tile"
               data-state={isSelected ? 'selected' : isPending ? 'loading' : 'default'}
-              disabled={!paths.length}
+              disabled={!paths.length || (pickWhenDone && (block.status === 'generating' || block.status === 'queued'))}
               onClick={() => onSelectDrawingCandidate(block.id, idx)}
             >
               <span className="ri-tile-num" aria-hidden="true">

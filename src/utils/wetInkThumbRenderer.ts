@@ -50,7 +50,7 @@ function penDownBox(plan: any) {
 }
 
 /** Resolves when the GPU has finished everything asked of it so far, without freezing the page meanwhile. */
-async function gpuDone(gl: WebGL2RenderingContext): Promise<void> {
+export async function gpuDone(gl: WebGL2RenderingContext): Promise<void> {
   const fence = gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0)
   gl.flush()
   const giveUp = performance.now() + 5000
@@ -210,7 +210,8 @@ export class WetInkSignatureRenderer {
 
   /** Waits in the background until the GPU is ready. Drawing works without it, but then freezes the page meanwhile. */
   ready(): Promise<void> {
-    return (this.warming ??= this.warmUp())
+    // Once something was drawn the programs are ready, and warming up now would mark that drawing.
+    return (this.warming ??= this.activeLiveId ? Promise.resolve() : this.warmUp())
   }
 
   private async warmUp(): Promise<void> {

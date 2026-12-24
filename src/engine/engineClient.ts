@@ -138,6 +138,8 @@ class PenEngineClient {
   private handleMessage(channel: 'hand' | 'draw', msg: WorkerOutboundMessage): void {
     if (msg.type === 'progress') {
       const prev = this.state[msg.target]
+      // One file failed while the other is still coming in: keep the error, or Retry never shows.
+      if (prev.status === 'error') return
       this.state = {
         ...this.state,
         [msg.target]: {
