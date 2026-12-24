@@ -959,29 +959,20 @@ body:has(#guide-static) .app-shell {
   padding-bottom: 96px;
 }
 
-/* Example pictures (madePictures.ts) on equal square tiles: a wall under Wet Ink, a drifting strip on the home page. */
-.made-tile {
-  display: grid;
-  /* A fixed row, or the height limit of the picture has nothing to measure against and tall ones are cut. */
-  grid-template: 100% / 100%;
-  place-items: center;
-  aspect-ratio: 1;
-  overflow: hidden;
-  border-radius: 16px;
-}
-.made-tile img {
-  width: auto;
-  height: auto;
-  max-width: 84%;
-  max-height: 84%;
-  border-radius: 6px;
-  box-shadow: 0 1px 2px rgba(29, 29, 32, 0.14), 0 10px 22px -8px rgba(29, 29, 32, 0.34);
-}
+/* Example pictures (madePictures.ts): a wall under Wet Ink, a drifting strip on the home page. */
 .made-wall {
   margin-top: 24px;
-  display: grid;
-  grid-template-columns: repeat(5, minmax(0, 1fr));
-  gap: 16px;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+}
+/* Growing in step with its shape keeps every picture in a row the same height. 21% gives five full rows at any width. */
+.made-wall img {
+  flex: calc(var(--r) * 100) 1 calc(var(--r) * 21%);
+  min-width: 0;
+  height: auto;
+  aspect-ratio: var(--r);
+  border-radius: var(--radius-lg);
 }
 .made-wall + .use-grid {
   margin-top: 40px;
@@ -997,10 +988,9 @@ body:has(#guide-static) .app-shell {
   padding: 0 24px;
 }
 .made-strip {
-  --tile: 264px;
   margin-top: 24px;
   display: grid;
-  gap: 16px;
+  gap: 14px;
   -webkit-mask-image: linear-gradient(90deg, transparent, #000 5%, #000 95%, transparent);
   mask-image: linear-gradient(90deg, transparent, #000 5%, #000 95%, transparent);
 }
@@ -1011,17 +1001,16 @@ body:has(#guide-static) .app-shell {
 .made-track {
   display: flex;
   width: max-content;
-  animation: made-drift 80s linear infinite;
+  animation: made-drift 90s linear infinite;
 }
 .made-row + .made-row .made-track {
   animation-direction: reverse;
 }
-.made-track .made-tile {
-  width: var(--tile);
-  margin-right: 16px;
-}
-.made-strip:hover .made-track {
-  animation-play-state: paused;
+.made-track img {
+  height: 250px;
+  width: calc(var(--r) * 250px);
+  margin-right: 14px;
+  border-radius: var(--radius-lg);
 }
 @keyframes made-drift {
   to {
@@ -1036,30 +1025,30 @@ body:has(#guide-static) .app-shell {
     overflow-x: auto;
   }
 }
-@media (max-width: 1023px) {
-  .made-wall {
-    grid-template-columns: repeat(4, minmax(0, 1fr));
-  }
-}
 @media (max-width: 767px) {
   .made-head {
     padding: 0 16px;
   }
   .made-strip {
-    --tile: 176px;
+    gap: 10px;
+  }
+  .made-track img {
+    height: 180px;
+    width: calc(var(--r) * 180px);
+    margin-right: 10px;
   }
 }
 @media (max-width: 560px) {
   .made-wall {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-    gap: 12px;
+    gap: 8px;
   }
-  /* Twelve are enough on a phone, or the questions below are too far away. */
-  .made-tile:nth-child(n + 13) {
+  .made-wall img {
+    flex-basis: calc(var(--r) * 39%);
+    border-radius: var(--radius-md);
+  }
+  /* Thirteen are enough on a phone, or the questions below are too far away. */
+  .made-wall img:nth-child(n + 14) {
     display: none;
-  }
-  .made-track .made-tile {
-    display: grid;
   }
 }
 
