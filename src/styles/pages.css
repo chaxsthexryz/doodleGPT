@@ -976,10 +976,6 @@ body:has(#guide-static) .app-shell {
   max-height: 84%;
   border-radius: 6px;
   box-shadow: 0 1px 2px rgba(29, 29, 32, 0.14), 0 10px 22px -8px rgba(29, 29, 32, 0.34);
-  transition: transform 320ms cubic-bezier(0.22, 1, 0.36, 1);
-}
-.made-tile:hover img {
-  transform: scale(1.05);
 }
 .made-wall {
   margin-top: 24px;
@@ -999,34 +995,6 @@ body:has(#guide-static) .app-shell {
   max-width: var(--container-page);
   margin: 0 auto;
   padding: 0 24px;
-}
-.made-links {
-  display: flex;
-  align-items: center;
-  gap: 14px;
-}
-.made-pause {
-  display: grid;
-  place-items: center;
-  width: 32px;
-  height: 32px;
-  padding: 0;
-  border: 1px solid var(--color-border);
-  border-radius: 50%;
-  background: var(--color-bg);
-  color: var(--color-ink);
-  cursor: pointer;
-}
-.made-pause[hidden],
-.made-icon-play,
-[data-paused] .made-icon-pause {
-  display: none;
-}
-[data-paused] .made-icon-play {
-  display: inline;
-}
-.made-pause:hover {
-  background: var(--color-panel);
 }
 .made-strip {
   --tile: 264px;
@@ -1052,8 +1020,7 @@ body:has(#guide-static) .app-shell {
   width: var(--tile);
   margin-right: 16px;
 }
-.made-strip:hover .made-track,
-.made-section[data-paused] .made-track {
+.made-strip:hover .made-track {
   animation-play-state: paused;
 }
 @keyframes made-drift {

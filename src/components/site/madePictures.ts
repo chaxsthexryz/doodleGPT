@@ -34,8 +34,8 @@ const tile = ([id, width, color]: Picture, alt: string) =>
 
 export const madeWallHtml = () => `<div class="made-wall">${PICTURES.map((p) => tile(p, p[3])).join('')}</div>`
 
-/** Two rows that drift past each other. Each holds its pictures twice so the loop has no seam. The link in the heading is the one for keyboards and screen readers. */
+/** Two rows that drift past each other. Each holds its pictures twice so the loop has no seam; only the first copy has descriptions. */
 export const madeStripHtml = () =>
-  `<a class="made-strip" href="/wet-ink/" tabindex="-1" aria-hidden="true">${[PICTURES.slice(0, 10), PICTURES.slice(10)]
-    .map((row) => `<span class="made-row"><span class="made-track">${[...row, ...row].map((p) => tile(p, '')).join('')}</span></span>`)
-    .join('')}</a>`
+  `<div class="made-strip">${[PICTURES.slice(0, 10), PICTURES.slice(10)]
+    .map((row) => `<div class="made-row"><div class="made-track">${row.map((p) => tile(p, p[3])).join('')}${row.map((p) => tile(p, '')).join('')}</div></div>`)
+    .join('')}</div>`

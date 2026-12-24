@@ -29,15 +29,6 @@ if (macHost) {
   createRoot(macHost).render(<HeroMacShowcase />)
 }
 
-const pause = document.getElementById('made-pause')
-if (pause && !matchMedia('(prefers-reduced-motion: reduce)').matches) {
-  pause.hidden = false
-  pause.addEventListener('click', () => {
-    const paused = document.getElementById('made')!.toggleAttribute('data-paused')
-    pause.setAttribute('aria-label', paused ? 'Move the pictures again' : 'Pause the moving pictures')
-  })
-}
-
 const cookieHost = document.createElement('div')
 document.body.append(cookieHost)
 createRoot(cookieHost).render(<CookieBanner />)
