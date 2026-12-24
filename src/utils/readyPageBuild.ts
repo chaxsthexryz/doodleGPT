@@ -106,7 +106,7 @@ export async function buildReadyPage(ready: ReadyPage, base: WetSheetStyle, pen:
     text: main.text,
     freehandStrokes: [],
     images: [],
-    inkTransform: { ...DEFAULT_INK_TRANSFORM, dxPct: main.shift[0], dyPct: main.shift[1] },
+    inkTransform: { ...DEFAULT_INK_TRANSFORM, dxPct: main.shift[0], dyPct: main.shift[1], rotation: main.turn ?? 0 },
     inkHidden: false,
     bgMode: solid || photo ? 'photo' : 'paper',
     bgPhoto,
@@ -141,7 +141,7 @@ export async function buildReadyPage(ready: ReadyPage, base: WetSheetStyle, pen:
     if (stopped()) return null
     const data: CanvasDoodleData = {
       prompt: d.prompt,
-      strokes: fitDoodleStrokes(linesOf(READY_DOODLES[d.art])),
+      strokes: fitDoodleStrokes(linesOf(typeof d.art === 'string' ? READY_DOODLES[d.art] : d.art)),
       color: d.ink,
       specialInkId: d.finish ?? null,
       lineWidth: d.line,
