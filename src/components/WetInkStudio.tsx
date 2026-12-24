@@ -78,7 +78,7 @@ import {
   regroupCopies,
   tiltedBox,
 } from '../utils/canvasOverlays'
-import { FONT_LETTER, keepLetters } from '../utils/textFonts'
+import { FONT_LETTER, keepLetters, textFont } from '../utils/textFonts'
 import { WetInkSignatureRenderer, startInk, warmUpInk, type InkEngine, type LiveWetInkSession, type WetSignatureBitmap } from '../utils/wetInkThumbRenderer'
 import { buildDoodlePaths, plainDoodlePicture } from '../utils/doodlePaths'
 import { findFreeSpot } from '../utils/freeSpot'
@@ -87,7 +87,7 @@ import type { WetVideoPage } from '../utils/wetInkVideo'
 import type { DrawingBlock } from '../types/letter'
 import { CroppedOverlayImage } from './ui/CroppedOverlayImage'
 import { LayersPopover } from './ui/LayersPopover'
-import { awaitsFont, FontPicker, useFontRedraw, useKeptLetters } from './ui/FontPicker'
+import { awaitsFont, FontList, FontPicker, useFontRedraw, useKeptLetters } from './ui/FontPicker'
 import { StudioPageRail } from './ui/StudioPageRail'
 import { BarIcon, ItemQuick, ItemStyle, ItemTools, Dock, SheetPanel, TopMore, TopUndo, usePhone, type DockItem } from './ui/Dock'
 import { PagePill, pagePreview, usePageSwipe } from './ui/PageSwipe'
@@ -3807,6 +3807,7 @@ export function WetInkStudio({
   const selectedDoodle = images.find((im) => im.id === selectedId && im.doodleData) ?? null
   /** Hand, pen, size and neatness only shape ink, so they are off while a box in a normal font is selected. */
   const fontBox = !isSignature && selectedTextItem?.textData?.renderMode === 'font'
+  const boxFont = fontBox ? textFont(selectedTextItem?.textData?.font).label : ''
   /** A doodle's settings as last chosen, also while the new picture is still being drawn. */
   const selectedDoodleData = selectedDoodle && (doodleEdit?.id === selectedDoodle.id ? doodleEdit.data : selectedDoodle.doodleData!)
   /** Ink picked while a text box or a doodle is selected goes to that item. */
@@ -4958,10 +4959,12 @@ export function WetInkStudio({
                 <Popover
                   label="Writing hand"
                   triggerClassName="ed-pill ed-pill-hand"
-                  triggerProps={{ title: `Hand: ${effectiveHandObj.label}`, disabled: fontBox }}
+                  triggerProps={{ title: fontBox ? `Font: ${boxFont}` : `Hand: ${effectiveHandObj.label}`, disabled: fontBox && phone }}
                   trigger={pill(
-                    'Hand',
-                    effectiveHandPreview ? (
+                    !phone && selectedTextItem && !isSignature ? 'Font' : 'Hand',
+                    fontBox ? (
+                      <span className="ed-pill-hand-style">{boxFont}</span>
+                    ) : effectiveHandPreview ? (
                       <>
                         <svg className="ed-pill-hand-svg" viewBox={effectiveHandPreview.viewBox} style={{ color: previewInk(writingInkColor) }} aria-hidden="true">
                           <g fill="none" stroke="currentColor" strokeWidth={2.0} strokeLinecap="round" strokeLinejoin="round">
@@ -4998,7 +5001,7 @@ export function WetInkStudio({
                             key={h.id}
                             type="button"
                             className="tool-pop-item wet-hand-item"
-                            aria-pressed={effectiveHandId === h.id}
+                            aria-pressed={effectiveHandId === h.id && !fontBox}
                             onClick={() => {
                               if (selectedTextItem) {
                                 updateTextLayer(selectedTextItem.id, { hand: h.id, renderMode: 'wet-ink' }, true)
@@ -5027,6 +5030,19 @@ export function WetInkStudio({
                       })}
                     </div>
                   </Panel.Section>
+                  {!phone && !isSignature && (
+                    <Panel.Section title="Normal fonts">
+                      {selectedTextItem?.textData ? (
+                        <FontList
+                          key={selectedTextItem.id}
+                          data={selectedTextItem.textData}
+                          onFont={(font) => updateTextLayer(selectedTextItem.id, { renderMode: 'font', font }, true)}
+                        />
+                      ) : (
+                        <p className="tk-font-hint">Select a text box to use these.</p>
+                      )}
+                    </Panel.Section>
+                  )}
                 </Popover>
 
                 <Popover
@@ -6553,13 +6569,16 @@ export function WetInkStudio({
                                           : 'Clean'}
                                     </button>
                                   ) : (
-                                    <FontPicker
-                                      key={imgItem.id}
-                                      data={imgItem.textData}
-                                      handLabel="Wet Ink"
-                                      onHand={() => updateTextLayer(imgItem.id, { renderMode: 'wet-ink', font: 'hand' }, true)}
-                                      onFont={(font) => updateTextLayer(imgItem.id, { renderMode: 'font', font }, true)}
-                                    />
+                                    // On desktop the fonts are in the top bar.
+                                    phone && (
+                                      <FontPicker
+                                        key={imgItem.id}
+                                        data={imgItem.textData}
+                                        handLabel="Wet Ink"
+                                        onHand={() => updateTextLayer(imgItem.id, { renderMode: 'wet-ink', font: 'hand' }, true)}
+                                        onFont={(font) => updateTextLayer(imgItem.id, { renderMode: 'font', font }, true)}
+                                      />
+                                    )
                                   )}
                                 </>
                               ) : selectedDoodleData ? (

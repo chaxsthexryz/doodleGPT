@@ -595,6 +595,14 @@
   gap: 4px;
   padding: 8px;
 }
+.tk-font-list.is-inline {
+  padding: 0;
+}
+.tk-font-hint {
+  margin: 0;
+  font-size: 13px;
+  color: var(--color-muted);
+}
 .tk-font-list > .tool-pop-item {
   flex: none;
   height: 36px;

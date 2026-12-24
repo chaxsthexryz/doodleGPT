@@ -81,7 +81,7 @@ import {
   regroupCopies,
   tiltedBox,
 } from '../utils/canvasOverlays'
-import { FONT_LETTER, keepLetters } from '../utils/textFonts'
+import { FONT_LETTER, keepLetters, textFont } from '../utils/textFonts'
 import { LayersPopover } from './ui/LayersPopover'
 import { INK_PRESETS, previewInk } from '../data/templates'
 import { WRITER_PREVIEWS, type WriterPreview } from '../data/writerPreviews'
@@ -99,7 +99,7 @@ import { Panel } from './ui/Panel'
 import { Popover } from './ui/Popover'
 import { Swatch } from './ui/Swatch'
 import { toast } from './ui/Toast'
-import { awaitsFont, FontPicker, useFontRedraw, useKeptLetters } from './ui/FontPicker'
+import { awaitsFont, FontList, FontPicker, useFontRedraw, useKeptLetters } from './ui/FontPicker'
 
 interface CursiveHandOption {
   id: string
@@ -1720,6 +1720,7 @@ export function CursiveStudio() {
       : null
   /** Hand, pen, size and neatness only shape handwriting, so they are off while a box in a normal font is selected. */
   const fontBox = selectedTextItem?.textData?.renderMode === 'font'
+  const boxFont = fontBox ? textFont(selectedTextItem?.textData?.font).label : ''
   useEffect(() => {
     if (!selectedTextItem?.textData) return
     const td = selectedTextItem.textData
@@ -2458,10 +2459,10 @@ export function CursiveStudio() {
                 <Popover
                   label={selectedTextItem ? 'Selected text hand' : 'Cursive hand'}
                   triggerClassName="ed-pill ed-pill-hand"
-                  triggerProps={{ title: `Hand: ${(CURSIVE_HANDS.find((h) => h.id === effectiveHandId) ?? CURSIVE_HANDS[0]).name} · ${(CURSIVE_HANDS.find((h) => h.id === effectiveHandId) ?? CURSIVE_HANDS[0]).desc}`, disabled: fontBox }}
+                  triggerProps={{ title: `Hand: ${(CURSIVE_HANDS.find((h) => h.id === effectiveHandId) ?? CURSIVE_HANDS[0]).name} · ${(CURSIVE_HANDS.find((h) => h.id === effectiveHandId) ?? CURSIVE_HANDS[0]).desc}`, disabled: fontBox && phone, ...(fontBox && { title: `Font: ${boxFont}` }) }}
                   trigger={pill(
-                    'Hand',
-                    (() => {
+                    !phone && selectedTextItem ? 'Font' : 'Hand',
+                    fontBox ? <span className="ed-pill-hand-style">{boxFont}</span> : (() => {
                       const h = (CURSIVE_HANDS.find((h) => h.id === effectiveHandId) ?? CURSIVE_HANDS[0])
                       const hp = WRITER_PREVIEWS[h.id]
                       return hp ? (
@@ -2515,7 +2516,7 @@ export function CursiveStudio() {
                             key={h.id}
                             type="button"
                             className="tool-pop-item wet-hand-item"
-                            aria-pressed={effectiveHandId === h.id}
+                            aria-pressed={effectiveHandId === h.id && !fontBox}
                             onClick={() => handleSelectHand(h.id)}
                           >
                             {hp && (
@@ -2533,6 +2534,19 @@ export function CursiveStudio() {
                       })}
                     </div>
                   </Panel.Section>
+                  {!phone && (
+                    <Panel.Section title="Normal fonts">
+                      {selectedTextItem?.textData ? (
+                        <FontList
+                          key={selectedTextItem.id}
+                          data={selectedTextItem.textData}
+                          onFont={(font) => updateTextLayer(selectedTextItem.id, { renderMode: 'font', font }, true)}
+                        />
+                      ) : (
+                        <p className="tk-font-hint">Select a text box to use these.</p>
+                      )}
+                    </Panel.Section>
+                  )}
                 </Popover>
                 <Popover
                   label="Pen, nib and alignment"
@@ -3636,13 +3650,16 @@ export function CursiveStudio() {
                                     Edit
                                   </button>
                                   <ItemStyle />
-                                  <FontPicker
-                                    key={imgItem.id}
-                                    data={imgItem.textData}
-                                    handLabel="Cursive"
-                                    onHand={() => updateTextLayer(imgItem.id, { renderMode: 'cursive', font: 'hand' }, true)}
-                                    onFont={(font) => updateTextLayer(imgItem.id, { renderMode: 'font', font }, true)}
-                                  />
+                                  {/* On desktop the fonts are in the top bar. */}
+                                  {phone && (
+                                    <FontPicker
+                                      key={imgItem.id}
+                                      data={imgItem.textData}
+                                      handLabel="Cursive"
+                                      onHand={() => updateTextLayer(imgItem.id, { renderMode: 'cursive', font: 'hand' }, true)}
+                                      onFont={(font) => updateTextLayer(imgItem.id, { renderMode: 'font', font }, true)}
+                                    />
+                                  )}
                                 </>
                               ) : croppingImg ? (
                                 <>

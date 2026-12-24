@@ -1,21 +1,20 @@
 import { useEffect, useLayoutEffect, useRef, useState, type Dispatch, type SetStateAction } from 'react'
 import { Type } from 'lucide-react'
 import { renderTextLayerDataUrl, type CanvasTextData, type CanvasTextFont } from '../../utils/canvasOverlays'
-import { fitLetters, loadTextFont, textFont, textFontReady, TEXT_FONTS } from '../../utils/textFonts'
+import { fitLetters, loadTextFont, textFont, textFontReady, TEXT_FONTS, type TextFont } from '../../utils/textFonts'
 import { BarIcon } from './Dock'
 import { Popover } from './Popover'
 import { toast } from './Toast'
 
 const failed = (id: unknown) => toast(`Could not load ${textFont(id).label}. Check your connection.`, 'error')
 
-/** The text box bar's font list: the handwriting first, then each font in its own face. */
-export function FontPicker(props: {
+interface PickProps {
   data: CanvasTextData
-  handLabel: string
-  onHand: () => void
   onFont: (id: CanvasTextFont) => void
-}) {
-  const [open, setOpen] = useState(false)
+}
+
+/** Picking a font: it is loaded first, and only the latest pick lands. */
+function useFontPick(props: PickProps) {
   const current = props.data.renderMode === 'font' ? textFont(props.data.font) : null
   const latest = useRef(props)
   latest.current = props
@@ -29,18 +28,56 @@ export function FontPicker(props: {
   }, [])
   const shown = TEXT_FONTS.filter((f) => !f.hidden || f.id === current?.id)
 
-  // The fonts are fetched only now, to show each name in its own face.
-  useEffect(() => {
-    if (open) shown.forEach((f) => void loadTextFont(f.id, f.label))
-  }, [open])
-
-  const pickFont = async (id: CanvasTextFont) => {
-    setOpen(false)
+  const pick = async (id: CanvasTextFont) => {
     const no = ++pickNo.current
     const ok = await loadTextFont(id, latest.current.data.text)
     if (!ok) return failed(id)
     if (alive.current && no === pickNo.current) latest.current.onFont(id)
   }
+  /** Forgets a font still loading, when something else was picked meanwhile. */
+  const drop = () => void pickNo.current++
+  /** The fonts are fetched only when a list shows, to give each name its own face. */
+  const preview = () => shown.forEach((f) => void loadTextFont(f.id, f.label))
+  return { current, shown, pick, drop, preview }
+}
+
+function FontButtons({ current, shown, pick }: { current: TextFont | null; shown: readonly TextFont[]; pick: (id: CanvasTextFont) => void }) {
+  return (
+    <>
+      {shown.map((f) => (
+        <button
+          key={f.id}
+          type="button"
+          className="tool-pop-item"
+          aria-pressed={current?.id === f.id}
+          style={{ fontFamily: f.family, fontWeight: f.weight }}
+          onClick={() => pick(f.id)}
+        >
+          {f.label}
+        </button>
+      ))}
+    </>
+  )
+}
+
+/** The fonts inside the top bar's hand list, on desktop. */
+export function FontList(props: PickProps) {
+  const { current, shown, pick, preview } = useFontPick(props)
+  useEffect(preview, [])
+  return (
+    <div className="tk-font-list is-inline">
+      <FontButtons current={current} shown={shown} pick={(id) => void pick(id)} />
+    </div>
+  )
+}
+
+/** The phone's font button among the text box tools: the handwriting first, then each font in its own face. */
+export function FontPicker(props: PickProps & { handLabel: string; onHand: () => void }) {
+  const [open, setOpen] = useState(false)
+  const { current, shown, pick, drop, preview } = useFontPick(props)
+  useEffect(() => {
+    if (open) preview()
+  }, [open])
 
   return (
     <Popover
@@ -64,25 +101,21 @@ export function FontPicker(props: {
           aria-pressed={!current}
           style={{ fontFamily: 'Caveat, cursive', fontWeight: 700 }}
           onClick={() => {
-            pickNo.current++
+            drop()
             setOpen(false)
             if (current) props.onHand()
           }}
         >
           {props.handLabel} handwriting
         </button>
-        {shown.map((f) => (
-          <button
-            key={f.id}
-            type="button"
-            className="tool-pop-item"
-            aria-pressed={current?.id === f.id}
-            style={{ fontFamily: f.family, fontWeight: f.weight }}
-            onClick={() => void pickFont(f.id)}
-          >
-            {f.label}
-          </button>
-        ))}
+        <FontButtons
+          current={current}
+          shown={shown}
+          pick={(id) => {
+            setOpen(false)
+            void pick(id)
+          }}
+        />
       </div>
     </Popover>
   )
