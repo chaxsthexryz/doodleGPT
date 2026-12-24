@@ -42,3 +42,22 @@ export function recordCanvas(canvas: HTMLCanvasElement, videoBitsPerSecond: numb
     },
   }
 }
+
+/**
+ * Chrome drops about a second of pictures while its encoder starts, so a throwaway recording goes first.
+ * `draw` paints the first picture of the clip.
+ */
+export async function warmUpRecorder(canvas: HTMLCanvasElement, videoBitsPerSecond: number, draw: () => void, signal?: AbortSignal): Promise<void> {
+  const trial = recordCanvas(canvas, videoBitsPerSecond)
+  try {
+    let ready = false
+    void trial.running.then(() => (ready = true))
+    for (const giveUp = performance.now() + 4000; !ready && performance.now() < giveUp; ) {
+      draw()
+      await new Promise((resolve) => setTimeout(resolve, 33))
+      signal?.throwIfAborted()
+    }
+  } finally {
+    await trial.stop()
+  }
+}

@@ -1,6 +1,6 @@
 import type { LetterBlock, PaperTemplate, PenType } from '../types/letter'
 import { flatToPolyline, layoutDrawingBlock, layoutHandwritingBlock, leadingIndentSpaces, type StrokePolyline } from './strokeLayout'
-import { recordCanvas } from './canvasRecorder'
+import { recordCanvas, warmUpRecorder } from './canvasRecorder'
 import { renderSvgToCanvas, triggerDownload } from './exportLetter'
 import { pageAt, pageTop, type Pagination } from './paginate'
 import { penLook, penStrokePath, resolvePenType, type PenLook } from './penTypes'
@@ -162,7 +162,8 @@ export async function exportLetterAsVideo(params: {
   const canvas = document.createElement('canvas')
   canvas.width = outWidth
   canvas.height = outHeight
-  const ctx = canvas.getContext('2d')
+  // Chrome records a canvas that can be see-through too bright, so this one cannot.
+  const ctx = canvas.getContext('2d', { alpha: false })
   if (!ctx) throw new Error('Could not initialize video canvas')
 
   // Target ~6.5-8.5s of writing + 1.1s hold at 30fps
@@ -171,8 +172,14 @@ export async function exportLetterAsVideo(params: {
   const holdFrames = 33
   const totalFrames = writeFrames + holdFrames
 
-  const recording = recordCanvas(canvas, 3_500_000)
   let page = 0 // the page on screen; follows the pen tip
+  const drawPaper = () => {
+    ctx.fillStyle = template.paperColor
+    ctx.fillRect(0, 0, outWidth, outHeight)
+    ctx.drawImage(papers[page], 0, 0, outWidth, outHeight)
+  }
+  await warmUpRecorder(canvas, 3_500_000, drawPaper, signal)
+  const recording = recordCanvas(canvas, 3_500_000)
 
   const toSheet = (b: PreparedBlock, [px, py]: [number, number]) => {
     const [dx, dy] = [px - b.cx, py - b.cy]
@@ -188,9 +195,8 @@ export async function exportLetterAsVideo(params: {
       const targetPoints = Math.floor(progress * grandTotalPoints)
 
       ctx.save()
-      ctx.clearRect(0, 0, outWidth, outHeight)
       const top = pageTop(page, template)
-      ctx.drawImage(papers[page], 0, 0, outWidth, outHeight)
+      drawPaper()
       ctx.scale(scale, scale)
       ctx.translate(0, -top)
 

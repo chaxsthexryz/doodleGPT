@@ -517,8 +517,8 @@ export function WetInkStudio({
   const [gpuReady, setGpuReady] = useState(false)
   /** Loaded when Video is picked. */
   const [VideoDialog, setVideoDialog] = useState<typeof import('./WetInkVideoDialog').default | null>(null)
-  const recordingRef = useRef(false)
-  recordingRef.current = VideoDialog !== null
+  const videoUsedRef = useRef(false)
+  if (VideoDialog) videoUsedRef.current = true
   const inkEngineRef = useRef<InkEngine | null>(null)
   const roomLoadedRef = useRef<() => void>(() => {})
   const [handPct, setHandPct] = useState<number | null>(null)
@@ -1462,8 +1462,8 @@ export function WetInkStudio({
         drawFrame()
       }
 
-      // Recording a video slows this canvas down for a while, which says nothing about the device.
-      if (didSimWork && !recordingRef.current && !userPickedQuality && settings.quality === 'medium' && rawDt < 0.25) {
+      // Recording a video slows this canvas down, even just after it is cancelled, which says nothing about the device.
+      if (didSimWork && !videoUsedRef.current && !userPickedQuality && settings.quality === 'medium' && rawDt < 0.25) {
         activeFrames += 1
         frameTimeEma = frameTimeEma * 0.85 + rawDt * 1000 * 0.15
         if (activeFrames >= 18 && frameTimeEma > 38) {

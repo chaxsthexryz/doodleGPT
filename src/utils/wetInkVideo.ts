@@ -2,7 +2,7 @@ import { describeScene } from '../vendor/wet-ink/renderer/scene-description.js'
 import { describeInkPhysics } from '../vendor/wet-ink/simulation/ink-properties.js'
 import { findFootprint, putPenDown } from '../vendor/wet-ink/simulation/pen-contact.js'
 import { PENS } from '../vendor/wet-ink/simulation/pens.js'
-import { recordCanvas } from './canvasRecorder'
+import { recordCanvas, warmUpRecorder } from './canvasRecorder'
 import { penMoves, takeSeconds, type InkTake, type PenMove } from './penMoves'
 import { gpuDone, startInk, warmUpInk } from './wetInkThumbRenderer'
 
@@ -156,16 +156,7 @@ export async function recordWetInk(
     draw()
 
     const bitrate = canvas.width * canvas.height * 5
-    // Chrome drops about a second of pictures while its encoder starts, so a throwaway recording goes first.
-    recording = recordCanvas(canvas, bitrate)
-    let ready = false
-    void recording.running.then(() => (ready = true))
-    for (const giveUp = performance.now() + 4000; !ready && performance.now() < giveUp; ) {
-      draw()
-      await wait(FRAME_MS)
-      signal.throwIfAborted()
-    }
-    await recording.stop()
+    await warmUpRecorder(canvas, bitrate, draw, signal)
     draw()
     recording = recordCanvas(canvas, bitrate)
     const { recorder } = recording
