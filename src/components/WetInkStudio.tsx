@@ -17,6 +17,7 @@ import {
   FileCode2,
   FileDown,
   FileText,
+  Film,
   ImagePlus,
   Maximize2,
   PenTool,
@@ -79,6 +80,8 @@ import {
 import { WetInkSignatureRenderer, startInk, warmUpInk, type InkEngine, type LiveWetInkSession, type WetSignatureBitmap } from '../utils/wetInkThumbRenderer'
 import { buildDoodlePaths, plainDoodlePicture } from '../utils/doodlePaths'
 import { findFreeSpot } from '../utils/freeSpot'
+import type { InkTake } from '../utils/penMoves'
+import type { WetVideoPage } from '../utils/wetInkVideo'
 import type { DrawingBlock } from '../types/letter'
 import { CroppedOverlayImage } from './ui/CroppedOverlayImage'
 import { LayersPopover } from './ui/LayersPopover'
@@ -210,6 +213,8 @@ interface WetController {
   wake: () => void
   captureInkLayer: () => FrozenInkLayer | null
   captureExportInk: (targetLongEdge: number) => FrozenInkLayer | null
+  /** A copy of the main writing for the video, or null while the pen model is still working on it. */
+  getInkTake: () => InkTake | null
   getPaperBgUrl: () => string | null
   renderFloatingWetInk: (opts: {
     text: string
@@ -510,6 +515,10 @@ export function WetInkStudio({
   const [controllerResetKey, setControllerResetKey] = useState(0)
   /** False until the GPU has built the ink programs. The editor is usable meanwhile; the canvas and its controller start after. */
   const [gpuReady, setGpuReady] = useState(false)
+  /** Loaded when Video is picked. */
+  const [VideoDialog, setVideoDialog] = useState<typeof import('./WetInkVideoDialog').default | null>(null)
+  const recordingRef = useRef(false)
+  recordingRef.current = VideoDialog !== null
   const inkEngineRef = useRef<InkEngine | null>(null)
   const roomLoadedRef = useRef<() => void>(() => {})
   const [handPct, setHandPct] = useState<number | null>(null)
@@ -1453,7 +1462,8 @@ export function WetInkStudio({
         drawFrame()
       }
 
-      if (didSimWork && !userPickedQuality && settings.quality === 'medium' && rawDt < 0.25) {
+      // Recording a video slows this canvas down for a while, which says nothing about the device.
+      if (didSimWork && !recordingRef.current && !userPickedQuality && settings.quality === 'medium' && rawDt < 0.25) {
         activeFrames += 1
         frameTimeEma = frameTimeEma * 0.85 + rawDt * 1000 * 0.15
         if (activeFrames >= 18 && frameTimeEma > 38) {
@@ -1918,6 +1928,10 @@ export function WetInkStudio({
       captureExportInk(targetLongEdge: number) {
         return captureCurrentCutout(targetLongEdge)
       },
+      getInkTake() {
+        if (changePending) return null
+        return { plan: performancePlan, settings: { ...settings }, seed, strokes: cloneStrokes(freehandStrokes) }
+      },
       getPaperBgUrl() {
         return blankPaperRef.current ? blankPaperRef.current.toDataURL('image/png') : null
       },
@@ -2006,7 +2020,9 @@ export function WetInkStudio({
   const composeExportCanvas = async (
     transparentOnly: boolean,
     targetLongEdge = 2400,
-    sheetOverride?: WetStudioPage
+    sheetOverride?: WetStudioPage,
+    /** For the video: only what lies under or over the main writing. */
+    part?: 'under' | 'over'
   ): Promise<HTMLCanvasElement> => {
     const useBgMode = sheetOverride ? sheetOverride.bgMode : bgMode
     const useBgPhoto = sheetOverride ? sheetOverride.bgPhoto : bgPhoto
@@ -2056,7 +2072,9 @@ export function WetInkStudio({
         im.src = src
       })
 
-    if (!transparentOnly && useBgMode === 'photo' && useBgPhoto) {
+    if (part === 'over') {
+      // No background.
+    } else if (!transparentOnly && useBgMode === 'photo' && useBgPhoto) {
       const bgIm = await loadImg(useBgPhoto.src)
       drawBgPhoto(ctx, bgIm, expW, expH, useBgPhoto)
     } else if (!transparentOnly && useBgMode === 'paper') {
@@ -2098,11 +2116,11 @@ export function WetInkStudio({
       ctx.restore()
     }
 
-    for (const imItem of useImages.filter((i) => !i.hidden && i.zOrder === 'behind')) {
+    for (const imItem of useImages.filter((i) => part !== 'over' && !i.hidden && i.zOrder === 'behind')) {
       await drawOverlay(imItem)
     }
 
-    const inkSnap = useInkHidden
+    const inkSnap = useInkHidden || part
       ? null
       : (controllerRef.current?.captureExportInk(targetLongEdge) ?? (!sheetOverride ? frozenInkRef.current : null) ?? null)
     if (inkSnap) {
@@ -2119,7 +2137,7 @@ export function WetInkStudio({
       ctx.restore()
     }
 
-    for (const imItem of useImages.filter((i) => !i.hidden && i.zOrder === 'front')) {
+    for (const imItem of useImages.filter((i) => part !== 'under' && !i.hidden && i.zOrder === 'front')) {
       await drawOverlay(imItem)
     }
 
@@ -2288,6 +2306,43 @@ export function WetInkStudio({
       `\n</svg>\n`
     downloadBlob(new Blob([svgText], { type: 'image/svg+xml;charset=utf-8' }), `${exportBase}.svg`)
     toast('Downloaded SVG')
+  }
+
+  /** The page as the video needs it, or null while its handwriting is still loading. */
+  const getVideoPage = async (): Promise<WetVideoPage | null> => {
+    const take = controllerRef.current?.getInkTake()
+    if (!take) return null
+    const box = frozenInkRef.current?.boxPct ?? measureTextBoxPct(take.plan, pageRef.current) ?? { left: 0, top: 0, width: 100, height: 100 }
+    const from = { x: (box.left + box.width / 2) / 100, y: (box.top + box.height / 2) / 100 }
+    // Moved ink that is still being written gets its final place only when it is done.
+    const anchor = pendingAnchorRef.current
+    return {
+      take,
+      sheet: { ...pageRef.current },
+      quality: QUALITY_LEVELS[take.settings.quality] ?? QUALITY_LEVELS.medium,
+      speed: speedMultiplier(speedIdRef.current),
+      under: await composeExportCanvas(false, 1920, undefined, 'under'),
+      over: await composeExportCanvas(false, 1920, undefined, 'over'),
+      place: {
+        from,
+        to: anchor
+          ? { x: anchor.cx / 100, y: anchor.cy / 100 }
+          : { x: from.x + inkTransform.dxPct / 100, y: from.y + inkTransform.dyPct / 100 },
+        scale: inkTransform.scale,
+        rotation: inkTransform.rotation,
+        opacity: inkTransform.opacity,
+      },
+    }
+  }
+
+  const handleExportVideo = async () => {
+    flushLiveTextRef.current()
+    try {
+      const { default: Dialog } = await import('./WetInkVideoDialog')
+      setVideoDialog(() => Dialog)
+    } catch {
+      toast('Could not open the video recorder. Check your connection and try again.')
+    }
   }
 
   const handleOverlayFile = async (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -4374,6 +4429,24 @@ export function WetInkStudio({
                     </span>
                     <span className="tool-dl-sub">Vector writing, plus background &amp; overlays</span>
                   </button>
+                  {!isSignature && (
+                    <button
+                      type="button"
+                      className="tool-dl-item"
+                      disabled={!hasInk || inkHidden}
+                      onClick={() => {
+                        setOpenPop(null)
+                        void handleExportVideo()
+                      }}
+                    >
+                      <span className="tool-dl-title">
+                        <Film size={14} /> Video
+                      </span>
+                      <span className="tool-dl-sub">
+                        {hasInk && !inkHidden ? 'The ink writes itself on this page' : 'Write something on the page first'}
+                      </span>
+                    </button>
+                  )}
                   {pages.length > 1 && (
                     <button
                       type="button"
@@ -6963,6 +7036,7 @@ export function WetInkStudio({
             </section>
           </div>
           </Dock>
+          {VideoDialog && <VideoDialog name={exportBase} getPage={getVideoPage} onClose={() => setVideoDialog(null)} />}
     </>
   )
 

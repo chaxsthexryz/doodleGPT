@@ -50,7 +50,7 @@ function penDownBox(plan: any) {
 }
 
 /** Resolves when the GPU has finished everything asked of it so far, without freezing the page meanwhile. */
-async function gpuDone(gl: WebGL2RenderingContext): Promise<void> {
+export async function gpuDone(gl: WebGL2RenderingContext): Promise<void> {
   const fence = gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0)
   gl.flush()
   const giveUp = performance.now() + 5000
