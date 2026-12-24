@@ -43,7 +43,7 @@ export interface ReadyPage {
   /** Also the name of its preview (public/art/ready/<id>.webp) and of its analytics feature. Never change one that is live. */
   id: string
   label: string
-  kind: 'Birthday' | 'Thank you' | 'Wedding' | 'Quote'
+  kind: 'Birthday' | 'Christmas' | 'Love' | 'Get well' | 'Thank you' | 'Wedding' | 'Quote'
   size: Exclude<CanvasSizeId, 'fit' | 'custom'>
   /** A paper from PAPER_PRESETS, a solid color as hex, or 'photo' for public/art/ready/<id>-photo.jpg, cut to the page's shape. */
   paper: string
@@ -57,38 +57,65 @@ export interface ReadyPage {
 const MIDNIGHT = '#1d429c'
 const IRON = '#2b2a33'
 const FOREST = '#2f7d4f'
-const TEAL = '#00aabf'
-const PLUM = '#4b2a86'
 const VERMILION = '#c2410c'
 const WHITE = '#ffffff'
 const GOLD = '#f0c987'
 
 export const READY_PAGES: ReadyPage[] = [
   {
-    // Photo: pexels.com/photo/14116941
-    id: 'birthday-candles',
-    label: 'Candles',
+    // Photo: pexels.com/photo/3091115
+    id: 'birthday-balloons',
+    label: 'Balloons',
     kind: 'Birthday',
     size: 'portrait',
     paper: 'photo',
-    main: { text: 'Happy\nbirthday', hand: 'j323n', nib: 'fountain-flex', ink: WHITE, size: 7.6, nibWidth: 1.2, loose: 0.4, shift: [0, -29] },
-    texts: [{ text: 'Mia', hand: 'j323n', nib: 'fountain-flex', ink: GOLD, size: 6, nibWidth: 0.9, loose: 0.4, x: 50, y: 49 }],
+    main: { text: 'Happy\nbirthday', hand: 'own', nib: 'fountain-flex', ink: WHITE, size: 11.5, nibWidth: 1.7, loose: 0.4, shift: [0, 15] },
+    texts: [{ text: 'Mia!', hand: 'own', nib: 'fountain-flex', ink: WHITE, size: 8, nibWidth: 1.2, loose: 0.4, x: 50, y: 90 }],
     doodles: [],
   },
   {
-    id: 'birthday-cake',
-    label: 'Make a wish',
+    // Photo: pexels.com/photo/4303015
+    id: 'birthday-confetti',
+    label: 'Confetti',
     kind: 'Birthday',
-    size: 'square',
-    paper: 'Smooth notebook',
-    ruling: 'dots',
-    main: { text: 'Make a wish,', hand: 'v9xbz', nib: 'fountain-wet', ink: TEAL, size: 6.2, nibWidth: 1.1, shift: [0, 21] },
-    texts: [{ text: 'Leo!', hand: 'v9xbz', nib: 'fountain-wet', ink: TEAL, size: 7, nibWidth: 1.2, x: 50, y: 87 }],
-    doodles: [
-      { art: 'cake', prompt: 'birthday cake', ink: PLUM, line: 1.7, x: 50, y: 34, width: 47 },
-      { art: 'sparkle', prompt: 'sparkles', ink: VERMILION, line: 2, x: 15, y: 24, width: 13 },
-      { art: 'sparkle', prompt: 'sparkles', ink: VERMILION, line: 2, x: 86, y: 44, width: 10, turn: 180 },
-    ],
+    size: 'portrait',
+    paper: 'photo',
+    main: { text: 'Happy\nbirthday', hand: 'j323n', nib: 'fountain-flex', ink: WHITE, size: 7.6, nibWidth: 1.2, loose: 0.4, shift: [0, 15] },
+    texts: [{ text: 'have the best day, Leo', hand: 'own', nib: 'fountain-medium', ink: GOLD, size: 5, nibWidth: 0.7, loose: 0.4, x: 50, y: 90 }],
+    doodles: [],
+  },
+  {
+    // Photo: pexels.com/photo/10168284
+    id: 'christmas-stars',
+    label: 'Stars',
+    kind: 'Christmas',
+    size: 'wide',
+    paper: 'photo',
+    main: { text: 'Merry\nChristmas', hand: 'own', nib: 'fountain-flex', ink: WHITE, size: 8, nibWidth: 1.3, loose: 0.4, shift: [-23, -6] },
+    texts: [{ text: 'Love, the Riveras', hand: 'own', nib: 'fountain-medium', ink: WHITE, size: 4.4, nibWidth: 0.65, loose: 0.4, x: 27, y: 80 }],
+    doodles: [],
+  },
+  {
+    // Photo: pexels.com/photo/30786493
+    id: 'love-sunset',
+    label: 'Pink sunset',
+    kind: 'Love',
+    size: 'story',
+    paper: 'photo',
+    main: { text: 'I love\nyou', hand: 'j323n', nib: 'fountain-flex', ink: WHITE, size: 9.5, nibWidth: 1.5, loose: 0.4, shift: [0, -12] },
+    texts: [{ text: 'more every day', hand: 'j323n', nib: 'fountain-medium', ink: WHITE, size: 4, nibWidth: 0.65, loose: 0.4, x: 50, y: 58 }],
+    doodles: [{ art: 'heart', prompt: 'heart', ink: WHITE, line: 1.8, x: 50, y: 15, width: 16 }],
+  },
+  {
+    // Photo: pexels.com/photo/13101143
+    id: 'get-well-sunflowers',
+    label: 'Sunflowers',
+    kind: 'Get well',
+    size: 'portrait',
+    paper: 'photo',
+    main: { text: 'Get well\nsoon', hand: 'own', nib: 'fountain-flex', ink: WHITE, size: 10.5, nibWidth: 1.6, loose: 0.4, shift: [0, -25] },
+    texts: [{ text: 'Love, Nora', hand: 'own', nib: 'fountain-medium', ink: WHITE, size: 5.5, nibWidth: 0.8, loose: 0.4, x: 50, y: 46 }],
+    doodles: [],
   },
   {
     // Photo: pexels.com/photo/6397133
