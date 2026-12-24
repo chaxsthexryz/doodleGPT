@@ -117,6 +117,7 @@ Tokens are defined in `src/styles/tokens.css`:
   - Doodle items (`kind: 'doodle'`, calligraphy preset only, never in the Signature draw pad): an item that behaves like an image, except it is redrawn instead of cropped. `doodleData` keeps its lines, ink and `lineWidth`, so Ink, Thickness and Redraw draw it again (`editDoodle` -> `putDoodle` -> controller `renderDoodle`, the same offscreen ink as text boxes; always after `warmFloating()`). `WetDoodlePad` is loaded with `lazy()` only when Doodle opens, because importing `engineClient` starts two workers: never import the engine from `WetInkStudio`. Phone sheets stay mounted while closed, so the pad renders only once `doodleOpen` is true.
   - Changing canvas size goes through `refreshInkInPlace`; while `pendingAnchorRef` is set, `drawFrame` renders `'cutout'` over the fixed `wet-bg-layer` paper image so moved ink never drags the paper with it.
   - Exports: PNG downloads support **Full HD (`2400 px`)** and **4K (`3840 px`)** (`captureExportInk`), never exporting screen-resolution thumbnails. In `SignatureStudio`, `getExportCanvas` renders again with a `targetLongEdge` (never the `960×306` gallery cache).
+  - Phones: the Wet Ink Download sheet starts with `Share` (`shareFile` in `src/utils/shareFile.ts`, any `File`) when the browser can share files: the same PNG as Full Sheet PNG. If the browser wants a fresh tap, the made file waits for `Tap again to share`, and any touch elsewhere drops it so it is never old.
 
 ---
 
