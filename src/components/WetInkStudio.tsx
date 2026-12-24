@@ -3472,8 +3472,7 @@ export function WetInkStudio({
         if (im.id !== id || im.kind !== 'text' || !im.textData) return im
         const prevMode = im.textData.renderMode ?? 'wet-ink'
         const nextData: CanvasTextData = { ...im.textData, ...patch }
-        // The Signature draw pad keeps its own sizing.
-        if (!isSignature) nextData.keptLetters = keepLetters(im, nextData, boxLetter(im.textData))
+        nextData.keptLetters = keepLetters(im, nextData, boxLetter(im.textData))
         const nextMode = nextData.renderMode ?? 'wet-ink'
         const firstLine = nextData.text.trim().split('\n')[0] || 'Text'
         if (!nextData.text.trim()) return { ...im, name: firstLine, textData: nextData, src: EMPTY_TEXT_SRC }
@@ -3884,7 +3883,7 @@ export function WetInkStudio({
       : null
   const selectedDoodle = images.find((im) => im.id === selectedId && im.doodleData) ?? null
   /** Hand, pen, size and neatness only shape ink, so they are off while a box in a normal font is selected. */
-  const fontBox = !isSignature && selectedTextItem?.textData?.renderMode === 'font'
+  const fontBox = selectedTextItem?.textData?.renderMode === 'font'
   const boxFont = fontBox ? textFont(selectedTextItem?.textData?.font).label : ''
 
   const fontData = fontBox ? selectedTextItem!.textData! : null
@@ -4976,7 +4975,7 @@ export function WetInkStudio({
                   triggerClassName="ed-pill ed-pill-hand"
                   triggerProps={{ title: fontBox ? `Font: ${boxFont}` : `Hand: ${effectiveHandObj.label}`, disabled: fontBox && phone }}
                   trigger={pill(
-                    !phone && !isSignature ? 'Font' : 'Hand',
+                    phone ? 'Hand' : 'Font',
                     fontBox ? (
                       <span className="ed-pill-hand-style">{boxFont}</span>
                     ) : effectiveHandPreview ? (
@@ -5045,7 +5044,7 @@ export function WetInkStudio({
                       })}
                     </div>
                   </Panel.Section>
-                  {!phone && !isSignature && (
+                  {!phone && (
                     <Panel.Section title="Normal fonts">
                       {selectedTextItem?.textData ? (
                         <FontList
@@ -6257,7 +6256,7 @@ export function WetInkStudio({
                                 </button>
                               )}
                               <ItemStyle />
-                              {phone && !isSignature && text.trim() && (
+                              {phone && text.trim() && (
                                 <FontPicker data={mainTextData} handLabel="Wet Ink" onHand={() => {}} onFont={mainToFontBox} />
                               )}
                               {inkTransform.rotation !== 0 && (
@@ -6623,7 +6622,7 @@ export function WetInkStudio({
                                     onPointerDown={(e) => startImgDrag(e, `crop-${edge}`)}
                                   />
                                 ))
-                              ) : !isSignature && imgItem.textData?.renderMode === 'font' ? null : (
+                              ) : imgItem.textData?.renderMode === 'font' ? null : (
                                 (['w', 'e'] as const).map((edge) => (
                                   <button
                                     key={edge}
@@ -6664,40 +6663,15 @@ export function WetInkStudio({
                                     Edit
                                   </button>
                                   <ItemStyle />
-                                  {isSignature ? (
-                                    <button
-                                      type="button"
-                                      className="canva-float-btn"
-                                      title="Switch style: Wet Ink, Serif, or Clean"
-                                      onClick={() => {
-                                        const curMode = imgItem.textData?.renderMode ?? 'wet-ink'
-                                        if (curMode !== 'font') {
-                                          updateTextLayer(imgItem.id, { renderMode: 'font', font: 'serif' }, true)
-                                        } else if (imgItem.textData?.font === 'serif') {
-                                          updateTextLayer(imgItem.id, { renderMode: 'font', font: 'sans' }, true)
-                                        } else {
-                                          updateTextLayer(imgItem.id, { renderMode: 'wet-ink', font: 'hand' }, true)
-                                        }
-                                      }}
-                                    >
-                                      <BarIcon icon={Type} />
-                                      {(imgItem.textData.renderMode ?? 'wet-ink') !== 'font'
-                                        ? 'Wet Ink'
-                                        : imgItem.textData.font === 'serif'
-                                          ? 'Serif'
-                                          : 'Clean'}
-                                    </button>
-                                  ) : (
-                                    // On desktop the fonts are in the top bar.
-                                    phone && (
-                                      <FontPicker
-                                        key={imgItem.id}
-                                        data={imgItem.textData}
-                                        handLabel="Wet Ink"
-                                        onHand={() => updateTextLayer(imgItem.id, { renderMode: 'wet-ink', font: 'hand' }, true)}
-                                        onFont={(font) => updateTextLayer(imgItem.id, { renderMode: 'font', font }, true)}
-                                      />
-                                    )
+                                  {/* On desktop the fonts are in the top bar. */}
+                                  {phone && (
+                                    <FontPicker
+                                      key={imgItem.id}
+                                      data={imgItem.textData}
+                                      handLabel="Wet Ink"
+                                      onHand={() => updateTextLayer(imgItem.id, { renderMode: 'wet-ink', font: 'hand' }, true)}
+                                      onFont={(font) => updateTextLayer(imgItem.id, { renderMode: 'font', font }, true)}
+                                    />
                                   )}
                                   {phone && imgItem.textData.renderMode === 'font' && (
                                     <FontPhoneTools data={imgItem.textData} onPatch={(patch) => updateTextLayer(imgItem.id, patch, true)} />
