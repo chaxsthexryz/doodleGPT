@@ -164,6 +164,8 @@ type PopId = 'size' | 'neat' | 'hand' | 'pen' | 'ink' | 'paper' | 'download' | '
 
 /** The Doodle tool is finished but not released: false hides its buttons. Drawings in ready-made pages stay, without Redraw. */
 const DOODLE_TOOL: boolean = false
+/** false hides the ready-made pages; their pictures are examples on the home page and under Wet Ink instead. */
+const READY_MADE_TOOL: boolean = false
 
 /** Loaded when Doodle opens: it brings the drawing engine, its workers and then the 60 MB model. */
 const WetDoodlePad = lazy(() =>
@@ -4435,7 +4437,7 @@ export function WetInkStudio({
     },
     { label: 'Ink', shared: true, icon: Droplet, dot: effectiveInkColor, panels: [{ value: 'ink', label: 'Ink' }] },
     { label: 'Paper', icon: StickyNote, panels: [{ value: 'paper', label: 'Paper' }] },
-    { label: 'Add', icon: CirclePlus, panels: isSignature ? [{ value: 'add', label: 'Add' }] : [{ value: 'add', label: 'Add' }, { value: 'ready', label: 'Ready-made' }] },
+    { label: 'Add', icon: CirclePlus, panels: isSignature || !READY_MADE_TOOL ? [{ value: 'add', label: 'Add' }] : [{ value: 'add', label: 'Add' }, { value: 'ready', label: 'Ready-made' }] },
   ]
   const doodlePad = (
     <Suspense
@@ -7208,7 +7210,7 @@ export function WetInkStudio({
                 onDuplicatePage={handleDuplicatePage}
                 onDeletePage={handleDeletePage}
                 onReadyMade={
-                  isSignature
+                  isSignature || !READY_MADE_TOOL
                     ? undefined
                     : () => {
                         setSelectedId(null)
@@ -7271,7 +7273,8 @@ export function WetInkStudio({
                   </div>
                 </SheetPanel>
               )}
-              {!isSignature &&
+              {READY_MADE_TOOL &&
+                !isSignature &&
                 (phone ? (
                   <SheetPanel open={openPop === 'ready'} label="Ready-made pages" onClose={() => closePop('ready')}>
                     {readyGallery}

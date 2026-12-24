@@ -959,6 +959,107 @@ body:has(#guide-static) .app-shell {
   padding-bottom: 96px;
 }
 
+/* Example pictures (madePictures.ts): a wall under Wet Ink, a drifting strip on the home page. */
+.made-wall {
+  margin-top: 24px;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+}
+/* Growing in step with its shape keeps every picture in a row the same height. 18.5% gives five full rows at any width. */
+.made-wall img {
+  flex: calc(var(--r) * 100) 1 calc(var(--r) * 18.5%);
+  min-width: 0;
+  height: auto;
+  aspect-ratio: var(--r);
+  border-radius: var(--radius-lg);
+}
+.made-wall + .use-grid {
+  margin-top: 40px;
+}
+.pg-section.made-section {
+  max-width: none;
+  padding-left: 0;
+  padding-right: 0;
+}
+.made-head {
+  max-width: var(--container-page);
+  margin: 0 auto;
+  padding: 0 24px;
+}
+.made-links {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+}
+.made-strip {
+  margin-top: 24px;
+  display: grid;
+  gap: 14px;
+}
+.made-row {
+  display: block;
+  overflow: hidden;
+}
+.made-track {
+  display: flex;
+  width: max-content;
+  animation: made-drift 110s linear infinite;
+}
+.made-row + .made-row .made-track {
+  animation-direction: reverse;
+}
+.made-track img {
+  height: 240px;
+  width: calc(var(--r) * 240px);
+  margin-right: 14px;
+  border-radius: var(--radius-lg);
+}
+.made-strip:hover .made-track,
+.made-section[data-paused] .made-track {
+  animation-play-state: paused;
+}
+@keyframes made-drift {
+  to {
+    transform: translateX(-50%);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .made-track {
+    animation: none;
+  }
+  .made-row {
+    overflow-x: auto;
+  }
+}
+@media (max-width: 767px) {
+  .made-head {
+    padding: 0 16px;
+  }
+  .made-strip,
+  .made-row {
+    gap: 10px;
+  }
+  .made-track img {
+    height: 180px;
+    width: calc(var(--r) * 180px);
+    margin-right: 10px;
+  }
+}
+@media (max-width: 560px) {
+  .made-wall {
+    gap: 8px;
+  }
+  .made-wall img {
+    flex-basis: calc(var(--r) * 42%);
+    border-radius: var(--radius-md);
+  }
+  /* Ten are enough on a phone, or the questions below are too far away. */
+  .made-wall img:nth-child(n + 11) {
+    display: none;
+  }
+}
+
 .use-grid {
   margin: 24px 0 0;
   padding: 0;

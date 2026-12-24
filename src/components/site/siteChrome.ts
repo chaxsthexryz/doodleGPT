@@ -5,6 +5,8 @@
  * No DOM or React imports here: vite.config.ts loads this file in Node.
  */
 
+import { madeStripHtml, madeWallHtml } from './madePictures'
+
 export type SitePage =
   | 'home'
   | 'editor'
@@ -218,6 +220,8 @@ export function injectSiteChrome(html: string): string {
     .replace(/<!--site-header:(\w+)-->/, (_m, page: string) => siteHeaderHtml(page as SitePage))
     .replace('<!--site-footer-->', siteFooterHtml())
     .replace('<!--site-credits-->', creditsHtml())
+    .replace('<!--made-strip-->', madeStripHtml())
+    .replace('<!--made-wall-->', madeWallHtml())
     .replace(/<a\b[^>]*href="mailto:[^"]+"[^>]*>[\s\S]*?<\/a>/g, (m, offset, src: string) => {
       const prev = src.slice(Math.max(0, offset - 20), offset)
       return prev.includes('<!--email_off-->') ? m : `<!--email_off-->${m}<!--/email_off-->`
