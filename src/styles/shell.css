@@ -595,6 +595,14 @@
   gap: 4px;
   padding: 8px;
 }
+.tk-font-list.is-inline {
+  padding: 0;
+}
+.tk-font-hint {
+  margin: 0;
+  font-size: 13px;
+  color: var(--color-muted);
+}
 .tk-font-list > .tool-pop-item {
   flex: none;
   height: 36px;
@@ -872,6 +880,10 @@
   .ed-settings :is(.ed-pill-size, .ed-pill-neat, .ed-pill-dice, .wet-toggle-pill) {
     flex-shrink: 0;
   }
+  .ed-settings .ed-font-group.ed-pill-pen {
+    flex: 0 1 auto;
+    min-width: 0;
+  }
 }
 
 /* Side panel folded into a strip of icons. Phones switch panels with tabs instead. */
@@ -913,4 +925,27 @@
     width: 16px;
     height: 16px;
   }
+}
+
+/* A font box's bold, italic, underline and alignment sit in the same places as Neat, dice and Pen. */
+.ed-font-group {
+  flex: none;
+  display: flex;
+  gap: 4px;
+}
+
+.ed-settings .ed-font-group .ed-pill,
+.ed-settings .ed-pill.ed-font-btn {
+  justify-content: center;
+  padding: 0;
+}
+
+.ed-font-group .ed-pill {
+  flex: 1;
+  min-width: 0;
+}
+
+.ed-font-btn[aria-pressed='true'] {
+  border-color: var(--color-select);
+  background: color-mix(in srgb, var(--color-select) 12%, var(--color-bg));
 }

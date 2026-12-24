@@ -1,21 +1,20 @@
 import { useEffect, useLayoutEffect, useRef, useState, type Dispatch, type SetStateAction } from 'react'
 import { Type } from 'lucide-react'
 import { renderTextLayerDataUrl, type CanvasTextData, type CanvasTextFont } from '../../utils/canvasOverlays'
-import { fitLetters, loadTextFont, textFont, textFontReady, TEXT_FONTS } from '../../utils/textFonts'
+import { fitLetters, loadTextFont, textFont, textFontReady, TEXT_FONTS, type TextFont } from '../../utils/textFonts'
 import { BarIcon } from './Dock'
 import { Popover } from './Popover'
 import { toast } from './Toast'
 
 const failed = (id: unknown) => toast(`Could not load ${textFont(id).label}. Check your connection.`, 'error')
 
-/** The text box bar's font list: the handwriting first, then each font in its own face. */
-export function FontPicker(props: {
+interface PickProps {
   data: CanvasTextData
-  handLabel: string
-  onHand: () => void
   onFont: (id: CanvasTextFont) => void
-}) {
-  const [open, setOpen] = useState(false)
+}
+
+/** Picking a font: it is loaded first, and only the latest pick lands. */
+function useFontPick(props: PickProps) {
   const current = props.data.renderMode === 'font' ? textFont(props.data.font) : null
   const latest = useRef(props)
   latest.current = props
@@ -29,18 +28,56 @@ export function FontPicker(props: {
   }, [])
   const shown = TEXT_FONTS.filter((f) => !f.hidden || f.id === current?.id)
 
-  // The fonts are fetched only now, to show each name in its own face.
-  useEffect(() => {
-    if (open) shown.forEach((f) => void loadTextFont(f.id, f.label))
-  }, [open])
-
-  const pickFont = async (id: CanvasTextFont) => {
-    setOpen(false)
+  const pick = async (id: CanvasTextFont) => {
     const no = ++pickNo.current
-    const ok = await loadTextFont(id, latest.current.data.text)
+    const ok = await loadTextFont(id, latest.current.data.text, latest.current.data)
     if (!ok) return failed(id)
     if (alive.current && no === pickNo.current) latest.current.onFont(id)
   }
+  /** Forgets a font still loading, when something else was picked meanwhile. */
+  const drop = () => void pickNo.current++
+  /** The fonts are fetched only when a list shows, to give each name its own face. */
+  const preview = () => shown.forEach((f) => void loadTextFont(f.id, f.label))
+  return { current, shown, pick, drop, preview }
+}
+
+function FontButtons({ current, shown, pick }: { current: TextFont | null; shown: readonly TextFont[]; pick: (id: CanvasTextFont) => void }) {
+  return (
+    <>
+      {shown.map((f) => (
+        <button
+          key={f.id}
+          type="button"
+          className="tool-pop-item"
+          aria-pressed={current?.id === f.id}
+          style={{ fontFamily: f.family, fontWeight: f.weight }}
+          onClick={() => pick(f.id)}
+        >
+          {f.label}
+        </button>
+      ))}
+    </>
+  )
+}
+
+/** The fonts inside the top bar's hand list, on desktop. */
+export function FontList(props: PickProps) {
+  const { current, shown, pick, preview } = useFontPick(props)
+  useEffect(preview, [])
+  return (
+    <div className="tk-font-list is-inline">
+      <FontButtons current={current} shown={shown} pick={(id) => void pick(id)} />
+    </div>
+  )
+}
+
+/** The phone's font button among the text box tools: the handwriting first, then each font in its own face. */
+export function FontPicker(props: PickProps & { handLabel: string; onHand: () => void }) {
+  const [open, setOpen] = useState(false)
+  const { current, shown, pick, drop, preview } = useFontPick(props)
+  useEffect(() => {
+    if (open) preview()
+  }, [open])
 
   return (
     <Popover
@@ -64,25 +101,21 @@ export function FontPicker(props: {
           aria-pressed={!current}
           style={{ fontFamily: 'Caveat, cursive', fontWeight: 700 }}
           onClick={() => {
-            pickNo.current++
+            drop()
             setOpen(false)
             if (current) props.onHand()
           }}
         >
           {props.handLabel} handwriting
         </button>
-        {shown.map((f) => (
-          <button
-            key={f.id}
-            type="button"
-            className="tool-pop-item"
-            aria-pressed={current?.id === f.id}
-            style={{ fontFamily: f.family, fontWeight: f.weight }}
-            onClick={() => void pickFont(f.id)}
-          >
-            {f.label}
-          </button>
-        ))}
+        <FontButtons
+          current={current}
+          shown={shown}
+          pick={(id) => {
+            setOpen(false)
+            void pick(id)
+          }}
+        />
       </div>
     </Popover>
   )
@@ -97,7 +130,7 @@ interface FontItem {
 }
 
 /** True when a font box must wait for its font before it can be drawn. It stays `pending` until then. */
-export const awaitsFont = (data: CanvasTextData) => !textFontReady(data.font, data.text)
+export const awaitsFont = (data: CanvasTextData) => !textFontReady(data.font, data.text, data)
 
 /** Sizes a box that changed between handwriting and a font once its new picture is in, however long that took. */
 export function useKeptLetters<T extends FontItem>(images: T[], setImages: Dispatch<SetStateAction<T[]>>, letter: (data: CanvasTextData) => number) {
@@ -122,10 +155,10 @@ export function useFontRedraw<T extends FontItem>(images: T[], setImages: Dispat
   useEffect(() => {
     for (const { id, textData: data } of images) {
       if (data?.renderMode !== 'font' || !data.pending || !data.text.trim()) continue
-      const key = JSON.stringify([id, data.font, data.text, data.color])
+      const key = JSON.stringify([id, data.font, data.text, data.color, data.bold, data.italic])
       if (busy.current.has(key)) continue
       busy.current.add(key)
-      void loadTextFont(data.font, data.text).then((ok) => {
+      void loadTextFont(data.font, data.text, data).then((ok) => {
         busy.current.delete(key)
         if (!ok) failed(data.font)
         setImages((prev) => {
@@ -134,6 +167,7 @@ export function useFontRedraw<T extends FontItem>(images: T[], setImages: Dispat
             const now = im.textData
             // Changed again meanwhile: the newer words or font get their own turn.
             if (im.id !== id || now?.renderMode !== 'font' || !now.pending || now.font !== data.font || now.text !== data.text) return im
+            if (now.bold !== data.bold || now.italic !== data.italic) return im
             changed = true
             // Without the font the words are still shown, in a standard face.
             const pic = renderTextLayerDataUrl(now)
@@ -142,7 +176,7 @@ export function useFontRedraw<T extends FontItem>(images: T[], setImages: Dispat
               src: pic.src,
               naturalWidth: pic.width,
               naturalHeight: pic.height,
-              widthPct: Math.max(8, Math.min(90, im.widthPct * (pic.width / Math.max(1, im.naturalWidth)))),
+              widthPct: Math.min(100, im.widthPct * (pic.width / Math.max(1, im.naturalWidth))),
               textData: { ...now, pending: false },
             }
           })

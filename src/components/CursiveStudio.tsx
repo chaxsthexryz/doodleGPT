@@ -80,8 +80,10 @@ import {
   overlaySelectItems,
   regroupCopies,
   tiltedBox,
+  type CanvasTextFont,
 } from '../utils/canvasOverlays'
-import { FONT_LETTER, keepLetters } from '../utils/textFonts'
+import { breakLikeInk, mainFromBox } from '../utils/mainTextBox'
+import { FONT_LETTER, keepLetters, textFont } from '../utils/textFonts'
 import { LayersPopover } from './ui/LayersPopover'
 import { INK_PRESETS, previewInk } from '../data/templates'
 import { WRITER_PREVIEWS, type WriterPreview } from '../data/writerPreviews'
@@ -99,7 +101,8 @@ import { Panel } from './ui/Panel'
 import { Popover } from './ui/Popover'
 import { Swatch } from './ui/Swatch'
 import { toast } from './ui/Toast'
-import { awaitsFont, FontPicker, useFontRedraw, useKeptLetters } from './ui/FontPicker'
+import { awaitsFont, FontList, FontPicker, useFontRedraw, useKeptLetters } from './ui/FontPicker'
+import { FontAlignSlot, FontPhoneTools, FontSizeBar, FontSizeSlider, fontSizeOf, FontStyleSlots } from './ui/FontTools'
 
 interface CursiveHandOption {
   id: string
@@ -604,7 +607,8 @@ function pageGeometry(p: Pick<PageContent, 'items' | 'text' | 'fontSize' | 'wrap
   const ruleYs: number[] = []
   for (let y = firstRule - Math.floor((firstRule - 26) / step) * step; y <= svgHeight - 18; y += step) ruleYs.push(y)
 
-  return { svgHeight, alignedStrokes, ruleYs, fontSize, totalPoints: layout.totalPoints }
+  const wordLines = layout.wordLines ?? []
+  return { svgHeight, alignedStrokes, ruleYs, fontSize, totalPoints: layout.totalPoints, wordLines, lineCount: layout.lineCount ?? 1 }
 }
 
 /** A page as SVG: on its paper, or cut out around everything visible on it. */
@@ -1075,6 +1079,63 @@ export function CursiveStudio() {
     synthesizeCursiveOverlay(layerId, textData)
   }
 
+  /** A normal font turns the main text into a text box, so it has everything a box has. */
+  const mainToFontBox = (font: CanvasTextFont) => {
+    const cur = canvasStateRef.current
+    if (!cur.text.trim()) return
+    // The line breaks come from the written page, so it has to be written first.
+    if (busy) {
+      toast('The pen is still writing. Try again in a moment.')
+      return
+    }
+    const copy = copyItem('ink')
+    if (!copy?.textData) return
+    pushHistory()
+    const geo = pageGeometry(cur)
+    const lines = breakLikeInk(cur.text, geo.wordLines, geo.lineCount)
+    const textData: CanvasTextData = { ...copy.textData, renderMode: 'font', font, text: lines, wrapWidthPx: undefined, pending: false }
+    const picture = renderTextLayerDataUrl(textData)
+    // A copy sits a little off; this one takes the text's own place.
+    const x = copy.xPct - 4
+    const y = copy.yPct - 4
+    const wasMain = { text: cur.text, lines, unit: copy.widthPct / picture.width, x, y, ink: cur.inkTransform, wrap: cur.wrapWidthPx ?? null }
+    const box: CanvasImageItem = {
+      ...copy,
+      textData: { ...textData, wasMain },
+      src: picture.src,
+      naturalWidth: picture.width,
+      naturalHeight: picture.height,
+      xPct: x,
+      yPct: y,
+    }
+    deleteMainInk(false)
+    const next = [...canvasStateRef.current.images, box]
+    canvasStateRef.current.images = next
+    setImages(next)
+    setSelectedId(box.id)
+  }
+
+  /** A hand gives the main text back, so Replay works on it again. */
+  const restoreMain = (box: CanvasImageItem, patch: Partial<CanvasTextData>) => {
+    const data = { ...box.textData!, ...patch }
+    const was = data.wasMain!
+    const back = mainFromBox({ ...box, textData: box.textData! }, was)
+    const toHand = patch.hand ?? writer
+    const color = data.color ?? inkColor
+    const next = canvasStateRef.current.images.filter((im) => im.id !== box.id)
+    canvasStateRef.current.images = next
+    setImages(next)
+    setInkTransform(back.ink)
+    setInkHidden(false)
+    setMainWrapWidthPx(was.wrap)
+    lastUsedTextStyleRef.current = { ...lastUsedTextStyleRef.current, hand: toHand, inkColor: color }
+    setWriter(toHand)
+    setText(back.text)
+    setInkColor(color)
+    triggerSynthesis(back.text, toHand, temperature, seed, true)
+    setSelectedId('ink')
+  }
+
   const updateTextLayer = (
     id: string,
     patch: Partial<CanvasTextData>,
@@ -1082,6 +1143,13 @@ export function CursiveStudio() {
     debounceSynthesis = false
   ) => {
     if (recordHistory) pushHistory()
+    const target = canvasStateRef.current.images.find((im) => im.id === id)
+    const toInk = patch.renderMode && patch.renderMode !== 'font'
+    // Unless new main text was typed meanwhile.
+    if (target?.textData?.wasMain && target.textData.renderMode === 'font' && toInk && !canvasStateRef.current.text.trim()) {
+      restoreMain(target, patch)
+      return
+    }
     if (floatTimersRef.current[id]) {
       window.clearTimeout(floatTimersRef.current[id])
       delete floatTimersRef.current[id]
@@ -1720,6 +1788,18 @@ export function CursiveStudio() {
       : null
   /** Hand, pen, size and neatness only shape handwriting, so they are off while a box in a normal font is selected. */
   const fontBox = selectedTextItem?.textData?.renderMode === 'font'
+  const boxFont = fontBox ? textFont(selectedTextItem?.textData?.font).label : ''
+
+  const fontData = fontBox ? selectedTextItem!.textData! : null
+  /** The main text, as the font lists see it. */
+  const mainTextData: CanvasTextData = { text, font: 'hand', renderMode: 'cursive', color: inkColor }
+  /** The top bar shows a font box's own tools. Phones keep theirs among the box's buttons. */
+  const fontDesk = fontBox && !phone
+  const patchFontBox = (patch: Partial<CanvasTextData>) => updateTextLayer(selectedTextItem!.id, patch, true)
+  const sizeFontBox = (id: string, widthPct: number) => {
+    pushGesture('font-size')
+    setImages((prev) => prev.map((im) => (im.id === id ? { ...im, widthPct } : im)))
+  }
   useEffect(() => {
     if (!selectedTextItem?.textData) return
     const td = selectedTextItem.textData
@@ -2357,111 +2437,12 @@ export function CursiveStudio() {
             <section className="ed-preview" aria-label="Cursive preview">
               <div className="ed-settings" role="toolbar" aria-label="Cursive appearance settings">
                 <Popover
-                  label={selectedTextItem ? 'Selected text size' : 'Letter size'}
-                  triggerClassName="ed-pill ed-pill-size"
-                  triggerProps={{ title: `Letter size: ${effectiveFontSize}px`, disabled: fontBox }}
-                  trigger={pill('Size', String(effectiveFontSize))}
-                  className="ed-popover ed-popover-slim"
-                  {...pillProps('size')}
-                >
-                  <Panel.Section title={selectedTextItem ? 'Selected text size' : 'Letter size'}>
-                  <label className="ri-slider">
-                    <span className="ri-slider-labels">
-                      <span>Size</span>
-                      <span className="ri-slider-value">{effectiveFontSize}px</span>
-                    </span>
-                    <input
-                      type="range"
-                      min={MIN_SIZE}
-                      max={MAX_SIZE}
-                      step={2}
-                      value={effectiveFontSize}
-                      style={{ '--fill': sizeFill } as CSSProperties}
-                      onChange={(e) => {
-                        const nextSz = Number(e.target.value)
-                        pushGesture('size')
-                        if (selectedTextItem) {
-                          updateTextLayer(selectedTextItem.id, { fontSize: nextSz, renderMode: 'cursive', font: 'hand' }, false, true)
-                          return
-                        }
-                        lastUsedTextStyleRef.current = { ...lastUsedTextStyleRef.current, fontSize: nextSz }
-                        setFontSize(nextSz)
-                      }}
-                    />
-                  </label>
-                  {!selectedTextItem && (
-                    <button
-                      type="button"
-                      className="tool-pop-item cursive-fit"
-                      aria-pressed={fontSize === null}
-                      onClick={() => {
-                        if (fontSize === null) return
-                        pushHistory()
-                        setFontSize(null)
-                      }}
-                    >
-                      <Maximize2 size={13} aria-hidden="true" />
-                      <span>Fit to paper</span>
-                    </button>
-                  )}
-                  </Panel.Section>
-                </Popover>
-                <Popover
-                  label={selectedTextItem ? 'Selected text neatness' : 'Neatness'}
-                  triggerClassName="ed-pill ed-pill-neat"
-                  triggerProps={{ title: `Neatness: ${neatPct}%`, disabled: fontBox }}
-                  trigger={pill('Neat', `${neatPct}%`)}
-                  className="ed-popover ed-popover-slim"
-                  {...pillProps('neat')}
-                >
-                  <Panel.Section title={selectedTextItem ? 'Selected text neatness' : 'Neatness'}>
-                  <label className="ri-slider">
-                    <span className="ri-slider-labels">
-                      <span>Loose to neat</span>
-                      <span className="ri-slider-value">{neatPct}%</span>
-                    </span>
-                    <input
-                      type="range"
-                      min={0.08}
-                      max={0.45}
-                      step={0.01}
-                      value={Math.round((0.53 - effectiveTemperature) * 100) / 100}
-                      style={{ '--fill': flowFill } as CSSProperties}
-                      onChange={(e) => {
-                        const nextT = Math.round((0.53 - Number(e.target.value)) * 100) / 100
-                        pushGesture('neat')
-                        if (selectedTextItem) {
-                          updateTextLayer(selectedTextItem.id, { temperature: nextT, renderMode: 'cursive', font: 'hand' }, false, true)
-                          return
-                        }
-                        lastUsedTextStyleRef.current = { ...lastUsedTextStyleRef.current, temperature: nextT }
-                        setTemperature(nextT)
-                        triggerSynthesis(text, writer, nextT, seed, true)
-                      }}
-                    />
-                  </label>
-                  </Panel.Section>
-                </Popover>
-                <button
-                  type="button"
-                  className="ed-pill ed-pill-dice"
-                  title="Try another cursive hand"
-                  aria-label="Random hand"
-                  disabled={fontBox}
-                  onClick={() => {
-                    setDiceSpin((k) => k + 1)
-                    handleRandomHand()
-                  }}
-                >
-                  <Dices key={diceSpin} size={14} className={diceSpin ? 'ed-dice-spin' : undefined} aria-hidden="true" />
-                </button>
-                <Popover
                   label={selectedTextItem ? 'Selected text hand' : 'Cursive hand'}
                   triggerClassName="ed-pill ed-pill-hand"
-                  triggerProps={{ title: `Hand: ${(CURSIVE_HANDS.find((h) => h.id === effectiveHandId) ?? CURSIVE_HANDS[0]).name} · ${(CURSIVE_HANDS.find((h) => h.id === effectiveHandId) ?? CURSIVE_HANDS[0]).desc}`, disabled: fontBox }}
+                  triggerProps={{ title: `Hand: ${(CURSIVE_HANDS.find((h) => h.id === effectiveHandId) ?? CURSIVE_HANDS[0]).name} · ${(CURSIVE_HANDS.find((h) => h.id === effectiveHandId) ?? CURSIVE_HANDS[0]).desc}`, disabled: fontBox && phone, ...(fontBox && { title: `Font: ${boxFont}` }) }}
                   trigger={pill(
-                    'Hand',
-                    (() => {
+                    !phone ? 'Font' : 'Hand',
+                    fontBox ? <span className="ed-pill-hand-style">{boxFont}</span> : (() => {
                       const h = (CURSIVE_HANDS.find((h) => h.id === effectiveHandId) ?? CURSIVE_HANDS[0])
                       const hp = WRITER_PREVIEWS[h.id]
                       return hp ? (
@@ -2515,7 +2496,7 @@ export function CursiveStudio() {
                             key={h.id}
                             type="button"
                             className="tool-pop-item wet-hand-item"
-                            aria-pressed={effectiveHandId === h.id}
+                            aria-pressed={effectiveHandId === h.id && !fontBox}
                             onClick={() => handleSelectHand(h.id)}
                           >
                             {hp && (
@@ -2533,87 +2514,226 @@ export function CursiveStudio() {
                       })}
                     </div>
                   </Panel.Section>
-                </Popover>
-                <Popover
-                  label="Pen, nib and alignment"
-                  triggerClassName="ed-pill ed-pill-pen"
-                  triggerProps={{ disabled: fontBox }}
-                  trigger={pill('Pen', CURSIVE_PEN_OPTIONS.find((p) => p.value === effectivePenType)?.label ?? 'Fountain')}
-                  className="ed-popover"
-                  {...pillProps('pen')}
-                >
-                  <Panel.Section title="Pen nib">
-                    <ChipTrack
-                      label="Pen nib"
-                      className="ri-full-track"
-                      value={effectivePenType}
-                      options={CURSIVE_PEN_OPTIONS}
-                      onChange={(nextPen) => {
-                        if (selectedTextItem) {
-                          updateTextLayer(selectedTextItem.id, { penType: nextPen }, true)
-                        } else if (nextPen !== penType) {
-                          lastUsedTextStyleRef.current = { ...lastUsedTextStyleRef.current, penType: nextPen }
-                          pushHistory()
-                          setPenType(nextPen)
-                        }
-                      }}
-                    />
-                  </Panel.Section>
-                  <Panel.Section title={selectedTextItem ? 'Selected text nib & layout' : 'Nib & layout'}>
-                    <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
-                      {!selectedTextItem && (
-                        <div className="ri-field">
-                          <span>Alignment</span>
-                          <div className="cursive-align-row">
-                            <button
-                              type="button"
-                              className="tool-pop-item"
-                              aria-pressed={align === 'left'}
-                              onClick={() => changeAlign('left')}
-                            >
-                              <AlignLeft size={13} aria-hidden="true" />
-                              <span>Left</span>
-                            </button>
-                            <button
-                              type="button"
-                              className="tool-pop-item"
-                              aria-pressed={align === 'center'}
-                              onClick={() => changeAlign('center')}
-                            >
-                              <AlignCenter size={13} aria-hidden="true" />
-                              <span>Center</span>
-                            </button>
-                          </div>
-                        </div>
-                      )}
-
-                      <label className="ri-slider">
-                        <span className="ri-slider-labels">
-                          <span>Nib thickness</span>
-                          <span className="ri-slider-value">{effectiveStrokeWidth.toFixed(1)}px</span>
-                        </span>
-                        <input
-                          type="range"
-                          min={1.1}
-                          max={3.2}
-                          step={0.1}
-                          value={effectiveStrokeWidth}
-                          style={{ '--fill': widthFill } as CSSProperties}
-                          onChange={(e) => {
-                            const nextW = Number(e.target.value)
-                            pushGesture('nib')
-                            if (selectedTextItem) {
-                              updateTextLayer(selectedTextItem.id, { strokeWidth: nextW, renderMode: 'cursive', font: 'hand' }, false, true)
-                              return
-                            }
-                            lastUsedTextStyleRef.current = { ...lastUsedTextStyleRef.current, strokeWidth: nextW }
-                            setStrokeWidth(nextW)
-                          }}
+                  {!phone && (
+                    <Panel.Section title="Normal fonts">
+                      {selectedTextItem?.textData ? (
+                        <FontList
+                          key={selectedTextItem.id}
+                          data={selectedTextItem.textData}
+                          onFont={(font) => updateTextLayer(selectedTextItem.id, { renderMode: 'font', font }, true)}
                         />
-                      </label>
-                    </div>
-                  </Panel.Section>
+                      ) : text.trim() ? (
+                        <FontList key="main" data={mainTextData} onFont={mainToFontBox} />
+                      ) : (
+                        <p className="tk-font-hint">Type some text first.</p>
+                      )}
+                    </Panel.Section>
+                  )}
                 </Popover>
+                {fontDesk ? (
+                  <Popover
+                    label="Selected text size"
+                    triggerClassName="ed-pill ed-pill-size"
+                    triggerProps={{ title: 'Font size' }}
+                    trigger={pill('Size', fontSizeOf(selectedTextItem!.widthPct, selectedTextItem!.naturalWidth))}
+                    className="ed-popover ed-popover-slim"
+                    {...pillProps('size')}
+                  >
+                    <Panel.Section title="Selected text size">
+                      <FontSizeSlider widthPct={selectedTextItem!.widthPct} naturalWidth={selectedTextItem!.naturalWidth} onWidth={(w) => sizeFontBox(selectedTextItem!.id, w)} />
+                    </Panel.Section>
+                  </Popover>
+                ) : (
+                  <Popover
+                    label={selectedTextItem ? 'Selected text size' : 'Letter size'}
+                    triggerClassName="ed-pill ed-pill-size"
+                    triggerProps={{ title: `Letter size: ${effectiveFontSize}px`, disabled: fontBox }}
+                    trigger={pill('Size', String(effectiveFontSize))}
+                    className="ed-popover ed-popover-slim"
+                    {...pillProps('size')}
+                  >
+                    <Panel.Section title={selectedTextItem ? 'Selected text size' : 'Letter size'}>
+                    <label className="ri-slider">
+                      <span className="ri-slider-labels">
+                        <span>Size</span>
+                        <span className="ri-slider-value">{effectiveFontSize}px</span>
+                      </span>
+                      <input
+                        type="range"
+                        min={MIN_SIZE}
+                        max={MAX_SIZE}
+                        step={2}
+                        value={effectiveFontSize}
+                        style={{ '--fill': sizeFill } as CSSProperties}
+                        onChange={(e) => {
+                          const nextSz = Number(e.target.value)
+                          pushGesture('size')
+                          if (selectedTextItem) {
+                            updateTextLayer(selectedTextItem.id, { fontSize: nextSz, renderMode: 'cursive', font: 'hand' }, false, true)
+                            return
+                          }
+                          lastUsedTextStyleRef.current = { ...lastUsedTextStyleRef.current, fontSize: nextSz }
+                          setFontSize(nextSz)
+                        }}
+                      />
+                    </label>
+                    {!selectedTextItem && (
+                      <button
+                        type="button"
+                        className="tool-pop-item cursive-fit"
+                        aria-pressed={fontSize === null}
+                        onClick={() => {
+                          if (fontSize === null) return
+                          pushHistory()
+                          setFontSize(null)
+                        }}
+                      >
+                        <Maximize2 size={13} aria-hidden="true" />
+                        <span>Fit to paper</span>
+                      </button>
+                    )}
+                    </Panel.Section>
+                  </Popover>
+                )}
+                {fontDesk ? (
+                  <FontStyleSlots data={fontData!} onPatch={patchFontBox} />
+                ) : (
+                  <>
+                  <Popover
+                    label={selectedTextItem ? 'Selected text neatness' : 'Neatness'}
+                    triggerClassName="ed-pill ed-pill-neat"
+                    triggerProps={{ title: `Neatness: ${neatPct}%`, disabled: fontBox }}
+                    trigger={pill('Neat', `${neatPct}%`)}
+                    className="ed-popover ed-popover-slim"
+                    {...pillProps('neat')}
+                  >
+                    <Panel.Section title={selectedTextItem ? 'Selected text neatness' : 'Neatness'}>
+                    <label className="ri-slider">
+                      <span className="ri-slider-labels">
+                        <span>Loose to neat</span>
+                        <span className="ri-slider-value">{neatPct}%</span>
+                      </span>
+                      <input
+                        type="range"
+                        min={0.08}
+                        max={0.45}
+                        step={0.01}
+                        value={Math.round((0.53 - effectiveTemperature) * 100) / 100}
+                        style={{ '--fill': flowFill } as CSSProperties}
+                        onChange={(e) => {
+                          const nextT = Math.round((0.53 - Number(e.target.value)) * 100) / 100
+                          pushGesture('neat')
+                          if (selectedTextItem) {
+                            updateTextLayer(selectedTextItem.id, { temperature: nextT, renderMode: 'cursive', font: 'hand' }, false, true)
+                            return
+                          }
+                          lastUsedTextStyleRef.current = { ...lastUsedTextStyleRef.current, temperature: nextT }
+                          setTemperature(nextT)
+                          triggerSynthesis(text, writer, nextT, seed, true)
+                        }}
+                      />
+                    </label>
+                    </Panel.Section>
+                  </Popover>
+                  <button
+                    type="button"
+                    className="ed-pill ed-pill-dice"
+                    title="Try another cursive hand"
+                    aria-label="Random hand"
+                    disabled={fontBox}
+                    onClick={() => {
+                      setDiceSpin((k) => k + 1)
+                      handleRandomHand()
+                    }}
+                  >
+                    <Dices key={diceSpin} size={14} className={diceSpin ? 'ed-dice-spin' : undefined} aria-hidden="true" />
+                  </button>
+                  </>
+                )}
+                {fontDesk ? (
+                  <FontAlignSlot data={fontData!} onPatch={patchFontBox} />
+                ) : (
+                  <Popover
+                    label="Pen, nib and alignment"
+                    triggerClassName="ed-pill ed-pill-pen"
+                    triggerProps={{ disabled: fontBox }}
+                    trigger={pill('Pen', CURSIVE_PEN_OPTIONS.find((p) => p.value === effectivePenType)?.label ?? 'Fountain')}
+                    className="ed-popover"
+                    {...pillProps('pen')}
+                  >
+                    <Panel.Section title="Pen nib">
+                      <ChipTrack
+                        label="Pen nib"
+                        className="ri-full-track"
+                        value={effectivePenType}
+                        options={CURSIVE_PEN_OPTIONS}
+                        onChange={(nextPen) => {
+                          if (selectedTextItem) {
+                            updateTextLayer(selectedTextItem.id, { penType: nextPen }, true)
+                          } else if (nextPen !== penType) {
+                            lastUsedTextStyleRef.current = { ...lastUsedTextStyleRef.current, penType: nextPen }
+                            pushHistory()
+                            setPenType(nextPen)
+                          }
+                        }}
+                      />
+                    </Panel.Section>
+                    <Panel.Section title={selectedTextItem ? 'Selected text nib & layout' : 'Nib & layout'}>
+                      <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
+                        {!selectedTextItem && (
+                          <div className="ri-field">
+                            <span>Alignment</span>
+                            <div className="cursive-align-row">
+                              <button
+                                type="button"
+                                className="tool-pop-item"
+                                aria-pressed={align === 'left'}
+                                onClick={() => changeAlign('left')}
+                              >
+                                <AlignLeft size={13} aria-hidden="true" />
+                                <span>Left</span>
+                              </button>
+                              <button
+                                type="button"
+                                className="tool-pop-item"
+                                aria-pressed={align === 'center'}
+                                onClick={() => changeAlign('center')}
+                              >
+                                <AlignCenter size={13} aria-hidden="true" />
+                                <span>Center</span>
+                              </button>
+                            </div>
+                          </div>
+                        )}
+
+                        <label className="ri-slider">
+                          <span className="ri-slider-labels">
+                            <span>Nib thickness</span>
+                            <span className="ri-slider-value">{effectiveStrokeWidth.toFixed(1)}px</span>
+                          </span>
+                          <input
+                            type="range"
+                            min={1.1}
+                            max={3.2}
+                            step={0.1}
+                            value={effectiveStrokeWidth}
+                            style={{ '--fill': widthFill } as CSSProperties}
+                            onChange={(e) => {
+                              const nextW = Number(e.target.value)
+                              pushGesture('nib')
+                              if (selectedTextItem) {
+                                updateTextLayer(selectedTextItem.id, { strokeWidth: nextW, renderMode: 'cursive', font: 'hand' }, false, true)
+                                return
+                              }
+                              lastUsedTextStyleRef.current = { ...lastUsedTextStyleRef.current, strokeWidth: nextW }
+                              setStrokeWidth(nextW)
+                            }}
+                          />
+                        </label>
+                      </div>
+                    </Panel.Section>
+                  </Popover>
+                )}
 
                 <Popover
                   label="Ink color"
@@ -3251,6 +3371,9 @@ export function CursiveStudio() {
                                 Edit
                               </button>
                               <ItemStyle />
+                              {phone && text.trim() && (
+                                <FontPicker data={mainTextData} handLabel="Cursive" onHand={() => {}} onFont={mainToFontBox} />
+                              )}
                               {inkTransform.rotation !== 0 && (
                                 <button
                                   type="button"
@@ -3636,13 +3759,19 @@ export function CursiveStudio() {
                                     Edit
                                   </button>
                                   <ItemStyle />
-                                  <FontPicker
-                                    key={imgItem.id}
-                                    data={imgItem.textData}
-                                    handLabel="Cursive"
-                                    onHand={() => updateTextLayer(imgItem.id, { renderMode: 'cursive', font: 'hand' }, true)}
-                                    onFont={(font) => updateTextLayer(imgItem.id, { renderMode: 'font', font }, true)}
-                                  />
+                                  {/* On desktop the fonts are in the top bar. */}
+                                  {phone && (
+                                    <FontPicker
+                                      key={imgItem.id}
+                                      data={imgItem.textData}
+                                      handLabel="Cursive"
+                                      onHand={() => updateTextLayer(imgItem.id, { renderMode: 'cursive', font: 'hand' }, true)}
+                                      onFont={(font) => updateTextLayer(imgItem.id, { renderMode: 'font', font }, true)}
+                                    />
+                                  )}
+                                  {phone && imgItem.textData.renderMode === 'font' && (
+                                    <FontPhoneTools data={imgItem.textData} onPatch={(patch) => updateTextLayer(imgItem.id, patch, true)} />
+                                  )}
                                 </>
                               ) : croppingImg ? (
                                 <>
@@ -3724,6 +3853,9 @@ export function CursiveStudio() {
                                 {imgItem.zOrder === 'front' ? 'Send behind ink' : 'Bring in front'}
                               </button>
                               <span className="selection-sep" aria-hidden="true" />
+                              {phone && imgItem.textData?.renderMode === 'font' && (
+                                <FontSizeBar widthPct={imgItem.widthPct} naturalWidth={imgItem.naturalWidth} onWidth={(w) => sizeFontBox(imgItem.id, w)} />
+                              )}
                               <label className="canva-float-btn" title="Image opacity">
                                 <span className="canva-float-label">Opacity</span>
                                 <input

@@ -70,6 +70,7 @@ import {
   type CanvasImageItem,
   type CanvasTextData,
   type FrozenInkLayer,
+  type CanvasTextFont,
   type InkTransform,
   type SnapBox,
   type SnapGuides,
@@ -78,7 +79,7 @@ import {
   regroupCopies,
   tiltedBox,
 } from '../utils/canvasOverlays'
-import { FONT_LETTER, keepLetters } from '../utils/textFonts'
+import { FONT_LETTER, keepLetters, textFont } from '../utils/textFonts'
 import { WetInkSignatureRenderer, startInk, warmUpInk, type InkEngine, type LiveWetInkSession, type WetSignatureBitmap } from '../utils/wetInkThumbRenderer'
 import { buildDoodlePaths, plainDoodlePicture } from '../utils/doodlePaths'
 import { findFreeSpot } from '../utils/freeSpot'
@@ -87,7 +88,8 @@ import type { WetVideoPage } from '../utils/wetInkVideo'
 import type { DrawingBlock } from '../types/letter'
 import { CroppedOverlayImage } from './ui/CroppedOverlayImage'
 import { LayersPopover } from './ui/LayersPopover'
-import { awaitsFont, FontPicker, useFontRedraw, useKeptLetters } from './ui/FontPicker'
+import { awaitsFont, FontList, FontPicker, useFontRedraw, useKeptLetters } from './ui/FontPicker'
+import { FontAlignSlot, FontPhoneTools, FontSizeBar, FontSizeSlider, fontSizeOf, FontStyleSlots } from './ui/FontTools'
 import { StudioPageRail } from './ui/StudioPageRail'
 import { BarIcon, ItemQuick, ItemStyle, ItemTools, Dock, SheetPanel, TopMore, TopUndo, usePhone, type DockItem } from './ui/Dock'
 import { PagePill, pagePreview, usePageSwipe } from './ui/PageSwipe'
@@ -105,7 +107,8 @@ import { describeInkPhysics } from '../vendor/wet-ink/simulation/ink-properties.
 import { InkSimulation } from '../vendor/wet-ink/simulation/ink-simulation.js'
 import { findFootprint, putPenDown } from '../vendor/wet-ink/simulation/pen-contact.js'
 import { PENS } from '../vendor/wet-ink/simulation/pens.js'
-import { HANDWRITING_MARGIN_MM, layOutHandwriting, measureText } from '../vendor/wet-ink/hand/handwriting.js'
+import { HANDWRITING_MARGIN_MM, handwritingText, layOutHandwriting, measureText } from '../vendor/wet-ink/hand/handwriting.js'
+import { mainFromBox } from '../utils/mainTextBox'
 import { LearnedHandwriting } from '../vendor/wet-ink/hand/learned-hands.js'
 import { SAMPLES_PER_SECOND, bearDown, createTremor, performPaths, pressWith } from '../vendor/wet-ink/hand/pen-motion.js'
 import { layOutExample } from '../vendor/wet-ink/hand/examples.js'
@@ -3357,6 +3360,74 @@ export function WetInkStudio({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [selectedId])
 
+  /** A normal font turns the main text into a text box, so it has everything a box has. */
+  const mainToFontBox = (font: CanvasTextFont) => {
+    if (!canvasStateRef.current.text.trim()) return
+    pushHistory()
+    const copy = copyItem('ink')
+    if (!copy?.textData) return
+    const cur = canvasStateRef.current
+    const wrap = cur.style.wrapWidthMm ?? null
+    const lines = handwritingText(cur.text, { ...DEFAULT_PARAMETERS, letterSize: cur.style.letterSize, wrapWidthMm: wrap }, pageRef.current)
+    const textData: CanvasTextData = { ...copy.textData, renderMode: 'font', font, text: lines }
+    const picture = renderTextLayerDataUrl(textData)
+    // A copy sits a little off; this one takes the text's own place.
+    const x = copy.xPct - 4
+    const y = copy.yPct - 4
+    const wasMain = { text: cur.text, lines, unit: copy.widthPct / picture.width, x, y, ink: cur.inkTransform, wrap }
+    const box: CanvasImageItem = {
+      ...copy,
+      textData: { ...textData, wasMain },
+      src: picture.src,
+      naturalWidth: picture.width,
+      naturalHeight: picture.height,
+      xPct: x,
+      yPct: y,
+    }
+    if (freehandCount > 0) {
+      // The pen drawing stays where it is.
+      setText('')
+      refreshInkInPlace((instant) => controllerRef.current?.setParams({ text: '' }, { restart: true, instant }))
+    } else {
+      deleteMainInk(false)
+    }
+    const next = [...canvasStateRef.current.images, box]
+    canvasStateRef.current.images = next
+    setImages(next)
+    setSelectedId(box.id)
+  }
+
+  /** A hand gives the main text back, so Replay and video work on it again. */
+  const restoreMain = (box: CanvasImageItem, patch: Partial<CanvasTextData>) => {
+    const data = { ...box.textData!, ...patch }
+    const was = data.wasMain!
+    const back = mainFromBox({ ...box, textData: box.textData! }, was)
+    const toHand = patch.hand ?? hand
+    const color = data.color ?? inkColor
+    const special = data.specialInkId ?? null
+    const instant = dryNowOnRef.current
+    const next = canvasStateRef.current.images.filter((im) => im.id !== box.id)
+    canvasStateRef.current.images = next
+    setImages(next)
+    setInkTransform(back.ink)
+    inkTransformRef.current = back.ink
+    pendingAnchorRef.current =
+      freehandCount === 0 && (back.moved || hasInkTransform(back.ink)) ? { mode: 'center', cx: box.xPct, cy: box.yPct } : null
+    setFrozenInk(null)
+    frozenInkRef.current = null
+    setInkHidden(false)
+    setMainWrapWidthMm(was.wrap)
+    mainWrapWidthMmRef.current = was.wrap
+    lastUsedTextStyleRef.current = { ...lastUsedTextStyleRef.current, hand: toHand, inkColor: color, specialInkId: special }
+    setHand(toHand)
+    setText(back.text)
+    setInkColor(color)
+    setSpecialInkId(special)
+    controllerRef.current?.setParams({ text: back.text, letters: toHand, wrapWidthMm: was.wrap }, { restart: true, immediate: true, instant })
+    controllerRef.current?.applyInk(color, special, instant)
+    setSelectedId('ink')
+  }
+
   const updateTextLayer = (
     id: string,
     patch: Partial<CanvasTextData>,
@@ -3365,6 +3436,13 @@ export function WetInkStudio({
     settle = false
   ) => {
     if (recordHistory) pushHistory()
+    const target = canvasStateRef.current.images.find((im) => im.id === id)
+    const toInk = patch.renderMode && patch.renderMode !== 'font'
+    // Unless new main text was typed meanwhile.
+    if (target?.textData?.wasMain && target.textData.renderMode === 'font' && toInk && !canvasStateRef.current.text.trim()) {
+      restoreMain(target, patch)
+      return
+    }
     if (floatTextTimerRef.current !== null) {
       window.clearTimeout(floatTextTimerRef.current)
       floatTextTimerRef.current = null
@@ -3396,8 +3474,7 @@ export function WetInkStudio({
         if (im.id !== id || im.kind !== 'text' || !im.textData) return im
         const prevMode = im.textData.renderMode ?? 'wet-ink'
         const nextData: CanvasTextData = { ...im.textData, ...patch }
-        // The Signature draw pad keeps its own sizing.
-        if (!isSignature) nextData.keptLetters = keepLetters(im, nextData, boxLetter(im.textData))
+        nextData.keptLetters = keepLetters(im, nextData, boxLetter(im.textData))
         const nextMode = nextData.renderMode ?? 'wet-ink'
         const firstLine = nextData.text.trim().split('\n')[0] || 'Text'
         if (!nextData.text.trim()) return { ...im, name: firstLine, textData: nextData, src: EMPTY_TEXT_SRC }
@@ -3808,7 +3885,19 @@ export function WetInkStudio({
       : null
   const selectedDoodle = images.find((im) => im.id === selectedId && im.doodleData) ?? null
   /** Hand, pen, size and neatness only shape ink, so they are off while a box in a normal font is selected. */
-  const fontBox = !isSignature && selectedTextItem?.textData?.renderMode === 'font'
+  const fontBox = selectedTextItem?.textData?.renderMode === 'font'
+  const boxFont = fontBox ? textFont(selectedTextItem?.textData?.font).label : ''
+
+  const fontData = fontBox ? selectedTextItem!.textData! : null
+  /** The main text, as the font lists see it. */
+  const mainTextData: CanvasTextData = { text, font: 'hand', renderMode: 'wet-ink', color: inkColor }
+  /** The top bar shows a font box's own tools. Phones keep theirs among the box's buttons. */
+  const fontDesk = fontBox && !phone
+  const patchFontBox = (patch: Partial<CanvasTextData>) => updateTextLayer(selectedTextItem!.id, patch, true)
+  const sizeFontBox = (id: string, widthPct: number) => {
+    pushHistory(captureCanvasSnapshot(), true)
+    setImages((prev) => prev.map((im) => (im.id === id ? { ...im, widthPct } : im)))
+  }
   /** A doodle's settings as last chosen, also while the new picture is still being drawn. */
   const selectedDoodleData = selectedDoodle && (doodleEdit?.id === selectedDoodle.id ? doodleEdit.data : selectedDoodle.doodleData!)
   /** Ink picked while a text box or a doodle is selected goes to that item. */
@@ -4884,86 +4973,14 @@ export function WetInkStudio({
             <section className="ed-preview" aria-label="Wet ink sheet preview">
               <div className="ed-settings" role="toolbar" aria-label="Pen and paper settings">
                 <Popover
-                  label={selectedTextItem ? 'Selected text size' : 'Letter size'}
-                  triggerClassName="ed-pill ed-pill-size"
-                  trigger={pill('Size', effectiveLetterSize.toFixed(1))}
-                  triggerProps={{ title: `Letter size: ${effectiveLetterSize.toFixed(1)} mm`, disabled: fontBox }}
-                  className="ed-popover ed-popover-slim"
-                  {...pillProps('size')}
-                >
-                  <Panel.Section title={selectedTextItem ? 'Selected text size' : 'Letter size'}>
-                <PopSlider
-                  label="Letter height"
-                  valueText={`${effectiveLetterSize.toFixed(1)} mm`}
-                  min={MIN_LETTER_MM}
-                  max={16}
-                  step={0.5}
-                  value={effectiveLetterSize}
-                  onChange={(v) => {
-                    if (selectedTextItem) {
-                      updateTextLayer(selectedTextItem.id, { letterSize: v, renderMode: 'wet-ink' }, false, true)
-                      return
-                    }
-                    pushHistory(captureCanvasSnapshot(), true)
-                    lastUsedTextStyleRef.current = { ...lastUsedTextStyleRef.current, letterSize: v }
-                    setLetterSize(v)
-                    refreshInkInPlace((instant) => {
-                      controllerRef.current?.setParams({ letterSize: v }, { restart: true, instant })
-                    })
-                  }}
-                />
-                  </Panel.Section>
-                </Popover>
-                <Popover
-                  label={selectedTextItem ? 'Selected text neatness' : 'Neatness'}
-                  triggerClassName="ed-pill ed-pill-neat"
-                  trigger={pill('Neat', `${neatPct}%`)}
-                  triggerProps={{ disabled: fontBox }}
-                  className="ed-popover ed-popover-slim"
-                  {...pillProps('neat')}
-                >
-                  <Panel.Section title={selectedTextItem ? 'Selected text neatness' : 'Neatness'}>
-                    <PopSlider
-                      label="Loose to neat"
-                      valueText={`${neatPct}%`}
-                      min={0}
-                      max={100}
-                      step={5}
-                      value={neatPct}
-                      onChange={(pct) => {
-                        const v = Math.round((1.6 - (pct / 100) * 1.4) * 100) / 100
-                        if (selectedTextItem) {
-                          updateTextLayer(selectedTextItem.id, { variation: v, renderMode: 'wet-ink' }, false, true)
-                          return
-                        }
-                        pushHistory(captureCanvasSnapshot(), true)
-                        lastUsedTextStyleRef.current = { ...lastUsedTextStyleRef.current, variation: v }
-                        setVariation(v)
-                        refreshInkInPlace((instant) => {
-                          controllerRef.current?.setParams({ variation: v }, { restart: true, instant })
-                        })
-                      }}
-                    />
-                  </Panel.Section>
-                </Popover>
-                <button
-                  type="button"
-                  className="ed-pill ed-pill-dice"
-                  title="New handwritten take"
-                  aria-label="New handwritten take"
-                  disabled={fontBox}
-                  onClick={handleNewTake}
-                >
-                  <RotateCw key={diceSpin} size={14} className={diceSpin ? 'ed-dice-spin' : undefined} aria-hidden="true" />
-                </button>
-
-                <Popover
                   label="Writing hand"
                   triggerClassName="ed-pill ed-pill-hand"
-                  triggerProps={{ title: `Hand: ${effectiveHandObj.label}`, disabled: fontBox }}
+                  triggerProps={{ title: fontBox ? `Font: ${boxFont}` : `Hand: ${effectiveHandObj.label}`, disabled: fontBox && phone }}
                   trigger={pill(
-                    'Hand',
-                    effectiveHandPreview ? (
+                    phone ? 'Hand' : 'Font',
+                    fontBox ? (
+                      <span className="ed-pill-hand-style">{boxFont}</span>
+                    ) : effectiveHandPreview ? (
                       <>
                         <svg className="ed-pill-hand-svg" viewBox={effectiveHandPreview.viewBox} style={{ color: previewInk(writingInkColor) }} aria-hidden="true">
                           <g fill="none" stroke="currentColor" strokeWidth={2.0} strokeLinecap="round" strokeLinejoin="round">
@@ -5000,7 +5017,7 @@ export function WetInkStudio({
                             key={h.id}
                             type="button"
                             className="tool-pop-item wet-hand-item"
-                            aria-pressed={effectiveHandId === h.id}
+                            aria-pressed={effectiveHandId === h.id && !fontBox}
                             onClick={() => {
                               if (selectedTextItem) {
                                 updateTextLayer(selectedTextItem.id, { hand: h.id, renderMode: 'wet-ink' }, true)
@@ -5029,97 +5046,211 @@ export function WetInkStudio({
                       })}
                     </div>
                   </Panel.Section>
+                  {!phone && (
+                    <Panel.Section title="Normal fonts">
+                      {selectedTextItem?.textData ? (
+                        <FontList
+                          key={selectedTextItem.id}
+                          data={selectedTextItem.textData}
+                          onFont={(font) => updateTextLayer(selectedTextItem.id, { renderMode: 'font', font }, true)}
+                        />
+                      ) : text.trim() ? (
+                        <FontList key="main" data={mainTextData} onFont={mainToFontBox} />
+                      ) : (
+                        <p className="tk-font-hint">Type some text first.</p>
+                      )}
+                    </Panel.Section>
+                  )}
                 </Popover>
-
-                <Popover
-                  label="Pen and nib"
-                  triggerClassName="ed-pill ed-pill-pen"
-                  triggerProps={{ title: `Pen: ${effectiveNibObj.label}`, disabled: fontBox }}
-                  trigger={pill('Pen', effectiveNibObj.label)}
-                  className="ed-popover"
-                  {...pillProps('pen')}
-                >
-                  <Panel.Section title={selectedTextItem ? 'Selected text nib' : isSignature ? 'Signature nib' : 'Nib hardware'}>
-                    <div className="tool-pop-list">
-                      {visibleNibs.map((n) => (
-                        <button
-                          key={n.id}
-                          type="button"
-                          className="tool-pop-item"
-                          aria-pressed={effectiveNibId === n.id}
-                          onClick={() => {
-                            if (selectedTextItem) {
-                              updateTextLayer(
-                                selectedTextItem.id,
-                                { nibId: n.id, nibWidth: n.nibWidth, flex: n.flex, renderMode: 'wet-ink' },
-                                true
-                              )
-                              return
-                            }
-                            pushHistory()
-                            lastUsedTextStyleRef.current = {
-                              ...lastUsedTextStyleRef.current,
-                              nibId: n.id,
-                              nibWidth: n.nibWidth,
-                              flex: n.flex,
-                            }
-                            setNibId(n.id)
-                            setNibWidth(n.nibWidth)
-                            setFlex(n.flex)
-                            refreshInkInPlace((instant) => {
-                              controllerRef.current?.applyNibPreset(n.id, instant)
-                            })
-                          }}
-                        >
-                          <WetNibPreview nibId={n.id} color={writingInkColor} />
-                          <span>{n.label}</span>
-                        </button>
-                      ))}
-                    </div>
-                    <PopSlider
-                      label="Nib width"
-                      valueText={`${effectiveNibWidth.toFixed(2)} mm`}
-                      min={0.25}
-                      max={2.4}
-                      step={0.05}
-                      value={effectiveNibWidth}
-                      onChange={(v) => {
-                        if (selectedTextItem) {
-                          updateTextLayer(selectedTextItem.id, { nibWidth: v, renderMode: 'wet-ink' }, false, true)
-                          return
-                        }
-                        pushHistory(captureCanvasSnapshot(), true)
-                        lastUsedTextStyleRef.current = { ...lastUsedTextStyleRef.current, nibWidth: v }
-                        setNibWidth(v)
-                        refreshInkInPlace((instant) => {
-                          controllerRef.current?.setParams({ nibWidth: v }, { restart: Boolean(text.trim()) && freehandCount === 0, instant })
-                        })
-                      }}
-                    />
-                    {!isSignature && (
+                {fontDesk ? (
+                  <Popover
+                    label="Selected text size"
+                    triggerClassName="ed-pill ed-pill-size"
+                    triggerProps={{ title: 'Font size' }}
+                    trigger={pill('Size', fontSizeOf(selectedTextItem!.widthPct, selectedTextItem!.naturalWidth))}
+                    className="ed-popover ed-popover-slim"
+                    {...pillProps('size')}
+                  >
+                    <Panel.Section title="Selected text size">
+                      <FontSizeSlider widthPct={selectedTextItem!.widthPct} naturalWidth={selectedTextItem!.naturalWidth} onWidth={(w) => sizeFontBox(selectedTextItem!.id, w)} />
+                    </Panel.Section>
+                  </Popover>
+                ) : (
+                  <Popover
+                    label={selectedTextItem ? 'Selected text size' : 'Letter size'}
+                    triggerClassName="ed-pill ed-pill-size"
+                    trigger={pill('Size', effectiveLetterSize.toFixed(1))}
+                    triggerProps={{ title: `Letter size: ${effectiveLetterSize.toFixed(1)} mm`, disabled: fontBox }}
+                    className="ed-popover ed-popover-slim"
+                    {...pillProps('size')}
+                  >
+                    <Panel.Section title={selectedTextItem ? 'Selected text size' : 'Letter size'}>
+                  <PopSlider
+                    label="Letter height"
+                    valueText={`${effectiveLetterSize.toFixed(1)} mm`}
+                    min={MIN_LETTER_MM}
+                    max={16}
+                    step={0.5}
+                    value={effectiveLetterSize}
+                    onChange={(v) => {
+                      if (selectedTextItem) {
+                        updateTextLayer(selectedTextItem.id, { letterSize: v, renderMode: 'wet-ink' }, false, true)
+                        return
+                      }
+                      pushHistory(captureCanvasSnapshot(), true)
+                      lastUsedTextStyleRef.current = { ...lastUsedTextStyleRef.current, letterSize: v }
+                      setLetterSize(v)
+                      refreshInkInPlace((instant) => {
+                        controllerRef.current?.setParams({ letterSize: v }, { restart: true, instant })
+                      })
+                    }}
+                  />
+                    </Panel.Section>
+                  </Popover>
+                )}
+                {fontDesk ? (
+                  <FontStyleSlots data={fontData!} onPatch={patchFontBox} />
+                ) : (
+                  <>
+                  <Popover
+                    label={selectedTextItem ? 'Selected text neatness' : 'Neatness'}
+                    triggerClassName="ed-pill ed-pill-neat"
+                    trigger={pill('Neat', `${neatPct}%`)}
+                    triggerProps={{ disabled: fontBox }}
+                    className="ed-popover ed-popover-slim"
+                    {...pillProps('neat')}
+                  >
+                    <Panel.Section title={selectedTextItem ? 'Selected text neatness' : 'Neatness'}>
                       <PopSlider
-                        label="Nib flex"
-                        valueText={effectiveFlex.toFixed(2)}
+                        label="Loose to neat"
+                        valueText={`${neatPct}%`}
                         min={0}
-                        max={1.4}
-                        step={0.05}
-                        value={effectiveFlex}
-                        onChange={(v) => {
+                        max={100}
+                        step={5}
+                        value={neatPct}
+                        onChange={(pct) => {
+                          const v = Math.round((1.6 - (pct / 100) * 1.4) * 100) / 100
                           if (selectedTextItem) {
-                            updateTextLayer(selectedTextItem.id, { flex: v, renderMode: 'wet-ink' }, false, true)
+                            updateTextLayer(selectedTextItem.id, { variation: v, renderMode: 'wet-ink' }, false, true)
                             return
                           }
                           pushHistory(captureCanvasSnapshot(), true)
-                          lastUsedTextStyleRef.current = { ...lastUsedTextStyleRef.current, flex: v }
-                          setFlex(v)
+                          lastUsedTextStyleRef.current = { ...lastUsedTextStyleRef.current, variation: v }
+                          setVariation(v)
                           refreshInkInPlace((instant) => {
-                            controllerRef.current?.setParams({ flex: v }, { restart: Boolean(text.trim()) && freehandCount === 0, instant })
+                            controllerRef.current?.setParams({ variation: v }, { restart: true, instant })
                           })
                         }}
                       />
-                    )}
-                  </Panel.Section>
-                </Popover>
+                    </Panel.Section>
+                  </Popover>
+                  <button
+                    type="button"
+                    className="ed-pill ed-pill-dice"
+                    title="New handwritten take"
+                    aria-label="New handwritten take"
+                    disabled={fontBox}
+                    onClick={handleNewTake}
+                  >
+                    <RotateCw key={diceSpin} size={14} className={diceSpin ? 'ed-dice-spin' : undefined} aria-hidden="true" />
+                  </button>
+                  </>
+                )}
+
+
+                {fontDesk ? (
+                  <FontAlignSlot data={fontData!} onPatch={patchFontBox} />
+                ) : (
+                  <Popover
+                    label="Pen and nib"
+                    triggerClassName="ed-pill ed-pill-pen"
+                    triggerProps={{ title: `Pen: ${effectiveNibObj.label}`, disabled: fontBox }}
+                    trigger={pill('Pen', effectiveNibObj.label)}
+                    className="ed-popover"
+                    {...pillProps('pen')}
+                  >
+                    <Panel.Section title={selectedTextItem ? 'Selected text nib' : isSignature ? 'Signature nib' : 'Nib hardware'}>
+                      <div className="tool-pop-list">
+                        {visibleNibs.map((n) => (
+                          <button
+                            key={n.id}
+                            type="button"
+                            className="tool-pop-item"
+                            aria-pressed={effectiveNibId === n.id}
+                            onClick={() => {
+                              if (selectedTextItem) {
+                                updateTextLayer(
+                                  selectedTextItem.id,
+                                  { nibId: n.id, nibWidth: n.nibWidth, flex: n.flex, renderMode: 'wet-ink' },
+                                  true
+                                )
+                                return
+                              }
+                              pushHistory()
+                              lastUsedTextStyleRef.current = {
+                                ...lastUsedTextStyleRef.current,
+                                nibId: n.id,
+                                nibWidth: n.nibWidth,
+                                flex: n.flex,
+                              }
+                              setNibId(n.id)
+                              setNibWidth(n.nibWidth)
+                              setFlex(n.flex)
+                              refreshInkInPlace((instant) => {
+                                controllerRef.current?.applyNibPreset(n.id, instant)
+                              })
+                            }}
+                          >
+                            <WetNibPreview nibId={n.id} color={writingInkColor} />
+                            <span>{n.label}</span>
+                          </button>
+                        ))}
+                      </div>
+                      <PopSlider
+                        label="Nib width"
+                        valueText={`${effectiveNibWidth.toFixed(2)} mm`}
+                        min={0.25}
+                        max={2.4}
+                        step={0.05}
+                        value={effectiveNibWidth}
+                        onChange={(v) => {
+                          if (selectedTextItem) {
+                            updateTextLayer(selectedTextItem.id, { nibWidth: v, renderMode: 'wet-ink' }, false, true)
+                            return
+                          }
+                          pushHistory(captureCanvasSnapshot(), true)
+                          lastUsedTextStyleRef.current = { ...lastUsedTextStyleRef.current, nibWidth: v }
+                          setNibWidth(v)
+                          refreshInkInPlace((instant) => {
+                            controllerRef.current?.setParams({ nibWidth: v }, { restart: Boolean(text.trim()) && freehandCount === 0, instant })
+                          })
+                        }}
+                      />
+                      {!isSignature && (
+                        <PopSlider
+                          label="Nib flex"
+                          valueText={effectiveFlex.toFixed(2)}
+                          min={0}
+                          max={1.4}
+                          step={0.05}
+                          value={effectiveFlex}
+                          onChange={(v) => {
+                            if (selectedTextItem) {
+                              updateTextLayer(selectedTextItem.id, { flex: v, renderMode: 'wet-ink' }, false, true)
+                              return
+                            }
+                            pushHistory(captureCanvasSnapshot(), true)
+                            lastUsedTextStyleRef.current = { ...lastUsedTextStyleRef.current, flex: v }
+                            setFlex(v)
+                            refreshInkInPlace((instant) => {
+                              controllerRef.current?.setParams({ flex: v }, { restart: Boolean(text.trim()) && freehandCount === 0, instant })
+                            })
+                          }}
+                        />
+                      )}
+                    </Panel.Section>
+                  </Popover>
+                )}
 
                 <Popover
                   label="Ink color and finish"
@@ -6127,6 +6258,9 @@ export function WetInkStudio({
                                 </button>
                               )}
                               <ItemStyle />
+                              {phone && text.trim() && (
+                                <FontPicker data={mainTextData} handLabel="Wet Ink" onHand={() => {}} onFont={mainToFontBox} />
+                              )}
                               {inkTransform.rotation !== 0 && (
                                 <button
                                   type="button"
@@ -6490,7 +6624,7 @@ export function WetInkStudio({
                                     onPointerDown={(e) => startImgDrag(e, `crop-${edge}`)}
                                   />
                                 ))
-                              ) : !isSignature && imgItem.textData?.renderMode === 'font' ? null : (
+                              ) : imgItem.textData?.renderMode === 'font' ? null : (
                                 (['w', 'e'] as const).map((edge) => (
                                   <button
                                     key={edge}
@@ -6531,30 +6665,8 @@ export function WetInkStudio({
                                     Edit
                                   </button>
                                   <ItemStyle />
-                                  {isSignature ? (
-                                    <button
-                                      type="button"
-                                      className="canva-float-btn"
-                                      title="Switch style: Wet Ink, Serif, or Clean"
-                                      onClick={() => {
-                                        const curMode = imgItem.textData?.renderMode ?? 'wet-ink'
-                                        if (curMode !== 'font') {
-                                          updateTextLayer(imgItem.id, { renderMode: 'font', font: 'serif' }, true)
-                                        } else if (imgItem.textData?.font === 'serif') {
-                                          updateTextLayer(imgItem.id, { renderMode: 'font', font: 'sans' }, true)
-                                        } else {
-                                          updateTextLayer(imgItem.id, { renderMode: 'wet-ink', font: 'hand' }, true)
-                                        }
-                                      }}
-                                    >
-                                      <BarIcon icon={Type} />
-                                      {(imgItem.textData.renderMode ?? 'wet-ink') !== 'font'
-                                        ? 'Wet Ink'
-                                        : imgItem.textData.font === 'serif'
-                                          ? 'Serif'
-                                          : 'Clean'}
-                                    </button>
-                                  ) : (
+                                  {/* On desktop the fonts are in the top bar. */}
+                                  {phone && (
                                     <FontPicker
                                       key={imgItem.id}
                                       data={imgItem.textData}
@@ -6562,6 +6674,9 @@ export function WetInkStudio({
                                       onHand={() => updateTextLayer(imgItem.id, { renderMode: 'wet-ink', font: 'hand' }, true)}
                                       onFont={(font) => updateTextLayer(imgItem.id, { renderMode: 'font', font }, true)}
                                     />
+                                  )}
+                                  {phone && imgItem.textData.renderMode === 'font' && (
+                                    <FontPhoneTools data={imgItem.textData} onPatch={(patch) => updateTextLayer(imgItem.id, patch, true)} />
                                   )}
                                 </>
                               ) : selectedDoodleData ? (
@@ -6685,6 +6800,9 @@ export function WetInkStudio({
                                   />
                                   <span className="canva-float-value">{selectedDoodleData.lineWidth.toFixed(1)}</span>
                                 </label>
+                              )}
+                              {phone && imgItem.textData?.renderMode === 'font' && (
+                                <FontSizeBar widthPct={imgItem.widthPct} naturalWidth={imgItem.naturalWidth} onWidth={(w) => sizeFontBox(imgItem.id, w)} />
                               )}
                               <label className="canva-float-btn" title="Opacity">
                                 <span className="canva-float-label">Opacity</span>
