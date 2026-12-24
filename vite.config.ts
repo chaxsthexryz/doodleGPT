@@ -1,7 +1,10 @@
 import { rmSync } from 'node:fs'
+import { createElement } from 'react'
+import { renderToStaticMarkup } from 'react-dom/server'
 import { resolve } from 'node:path'
 import { defineConfig, type Connect } from 'vite'
 import react from '@vitejs/plugin-react'
+import { HeroMacShowcase } from './src/components/HeroMacShowcase'
 import { injectSiteChrome } from './src/components/site/siteChrome'
 
 function prettyMpaRewrite(req: Connect.IncomingMessage, _res: unknown, next: Connect.NextFunction) {
@@ -37,6 +40,12 @@ export default defineConfig({
     react(),
     // Static header/footer/credits for the content pages (see src/components/site/siteChrome.ts).
     { name: 'site-chrome', transformIndexHtml: injectSiteChrome },
+    {
+      // The home page shows its demo window before any script has loaded; React then takes it over.
+      name: 'hero-window',
+      transformIndexHtml: (html) =>
+        html.replace('<!--hero-window-->', () => renderToStaticMarkup(createElement(HeroMacShowcase))),
+    },
     {
       name: 'pretty-mpa-routes',
       configureServer(server) {

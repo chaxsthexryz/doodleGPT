@@ -1773,6 +1773,15 @@ body:has(#guide-static) .app-shell {
 .hub-card-featured:hover .hub-card-art {
   transform: translateY(-50%) translate(-4px, -2px) scale(1.03);
 }
+/* Touch screens never hover, so they get only the first drawing of the three. */
+@media (hover: none) {
+  .hub-card .hub-card-art,
+  .guide-about-card .hub-about-art {
+    background-image: var(--art-still);
+    background-size: 100% 100%;
+    animation: none;
+  }
+}
 .hub-about-art {
   width: 190px;
   height: 190px;

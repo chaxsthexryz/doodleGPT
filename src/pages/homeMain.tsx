@@ -13,7 +13,8 @@ import '../styles/tools.css'
 
 initConsent()
 
-if (enableMotion()) {
+// Text a visitor can already see never hides again to fade in.
+if (!performance.getEntriesByName('first-contentful-paint').length && enableMotion()) {
   document.querySelectorAll<HTMLElement>('.pg-hero .pg-title').forEach(splitWords)
   document.querySelectorAll<HTMLElement>('.pg-hero :is(.pg-lede, .pg-updated)').forEach((el) => (el.dataset.reveal = 'line'))
   observeReveal(document)

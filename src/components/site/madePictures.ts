@@ -42,10 +42,14 @@ const LETTERS: Picture[] = [
   ['journal', 585, 'Nature journal in pencil with pressed flowers, a butterfly, mushrooms and a snail'],
 ]
 
+/** Phones take the 360 px high copy unless the screen is very sharp. Heights as in .made-track img (pages.css). */
+const smaller = (id: string, r: number) =>
+  ` srcset="/art/made/${id}-360.webp ${Math.round(r * 360)}w, /art/made/${id}.webp ${Math.round(r * 520)}w" sizes="(max-width: 767px) ${Math.round(r * 180)}px, ${Math.round(r * 250)}px"`
+
 /** Each row holds its pictures twice so the loop has no seam; only the first copy has descriptions. */
 const row = (pictures: Picture[], folder = 'made', height = 520) => {
   const img = ([id, width]: Picture, alt: string) =>
-    `<img src="/art/${folder}/${id}.webp" alt="${alt}" width="${width}" height="${height}" loading="lazy" decoding="async" style="--r:${(width / height).toFixed(3)}" />`
+    `<img src="/art/${folder}/${id}.webp"${folder === 'made' ? smaller(id, width / height) : ''} alt="${alt}" width="${width}" height="${height}" loading="lazy" decoding="async" style="--r:${(width / height).toFixed(3)}" />`
   return `<div class="made-row"><div class="made-track">${pictures.map((p) => img(p, p[2])).join('')}${pictures.map((p) => img(p, '')).join('')}</div></div>`
 }
 

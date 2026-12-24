@@ -70,14 +70,13 @@
         ]
       }
     </script>
-    <!-- The hero paper is a CSS background of a React element, so it is found late without this -->
-    <link rel="preload" as="image" href="/demo/cream-paper.jpg" />
+    <!-- The hero paper is a CSS background, so it is found late without this -->
+    <link rel="preload" as="image" href="/demo/cream-paper.webp" fetchpriority="high" />
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-    <link
-      href="https://fonts.googleapis.com/css2?family=Caveat:wght@400;700&family=Inter:wght@400;500;600&display=swap"
-      rel="stylesheet"
-    />
+    <!-- Loaded as print so the page shows before the fonts arrive -->
+    <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Caveat:wght@400;700&family=Inter:wght@400;500;600&display=swap" media="print" onload="this.media='all'" />
+    <noscript><link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Caveat:wght@400;700&family=Inter:wght@400;500;600&display=swap" /></noscript>
     <script
       async
       src="https://pagead2.googlesyndication.com/pagead/js/adsbygoogle.js?client=ca-pub-7230050054237041"
@@ -102,7 +101,7 @@
               <a class="ui-btn" data-tone="ghost" data-size="md" href="/wet-ink/">Calligraphy &amp; Wet Ink</a>
             </div>
           </div>
-          <div id="hero-mac-window" class="hub-hero-stage"></div>
+          <div id="hero-mac-window" class="hub-hero-stage"><!--hero-window--></div>
         </div>
       </section>
 
@@ -122,7 +121,7 @@
 
         <div class="hub-grid hub-grid-3">
           <a class="hub-card hub-card-featured" data-tone="sky" href="/text-to-handwriting/">
-            <span class="hub-card-art" style="--art-url: url('/art/tool-handwriting-boil.webp'); --art-delay: 0s;" aria-hidden="true"></span>
+            <span class="hub-card-art" style="--art-url: url('/art/tool-handwriting-boil.webp'); --art-still: url('/art/tool-handwriting-still.webp'); --art-delay: 0s;" aria-hidden="true"></span>
             <div class="hub-card-top">
               <span class="hub-card-icon" data-tone="sky" aria-hidden="true">
                 <svg class="hub-sketch-icon" viewBox="0 0 28 28" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round">
@@ -153,7 +152,7 @@
           </a>
 
           <a class="hub-card" data-tone="indigo" href="/cursive-generator/">
-            <span class="hub-card-art" style="--art-url: url('/art/tool-cursive-boil.webp'); --art-delay: -0.22s;" aria-hidden="true"></span>
+            <span class="hub-card-art" style="--art-url: url('/art/tool-cursive-boil.webp'); --art-still: url('/art/tool-cursive-still.webp'); --art-delay: -0.22s;" aria-hidden="true"></span>
             <div class="hub-card-top">
               <span class="hub-card-icon" data-tone="indigo" aria-hidden="true">
                 <svg class="hub-sketch-icon" viewBox="0 0 28 28" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round">
@@ -178,7 +177,7 @@
           </a>
 
           <a class="hub-card" data-tone="emerald" href="/signature-generator/">
-            <span class="hub-card-art" style="--art-url: url('/art/tool-signature-boil.webp'); --art-delay: -0.44s;" aria-hidden="true"></span>
+            <span class="hub-card-art" style="--art-url: url('/art/tool-signature-boil.webp'); --art-still: url('/art/tool-signature-still.webp'); --art-delay: -0.44s;" aria-hidden="true"></span>
             <div class="hub-card-top">
               <span class="hub-card-icon" data-tone="emerald" aria-hidden="true">
                 <svg class="hub-sketch-icon" viewBox="0 0 28 28" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round">
@@ -206,7 +205,7 @@
           </a>
 
           <a class="hub-card" data-tone="violet" href="/wet-ink/">
-            <span class="hub-card-art" style="--art-url: url('/art/tool-wet-ink-boil.webp'); --art-delay: -0.12s;" aria-hidden="true"></span>
+            <span class="hub-card-art" style="--art-url: url('/art/tool-wet-ink-boil.webp'); --art-still: url('/art/tool-wet-ink-still.webp'); --art-delay: -0.12s;" aria-hidden="true"></span>
             <div class="hub-card-top">
               <span class="hub-card-icon" data-tone="violet" aria-hidden="true">
                 <svg class="hub-sketch-icon" viewBox="0 0 28 28" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round">
@@ -240,7 +239,7 @@
           </a>
 
           <a class="hub-card" data-tone="amber" href="/doodle-generator/">
-            <span class="hub-card-art" style="--art-url: url('/art/tool-doodle-boil.webp'); --art-delay: -0.34s;" aria-hidden="true"></span>
+            <span class="hub-card-art" style="--art-url: url('/art/tool-doodle-boil.webp'); --art-still: url('/art/tool-doodle-still.webp'); --art-delay: -0.34s;" aria-hidden="true"></span>
             <div class="hub-card-top">
               <span class="hub-card-icon" data-tone="amber" aria-hidden="true">
                 <svg class="hub-sketch-icon" viewBox="0 0 28 28" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round">
@@ -282,19 +281,19 @@
         </div>
         <div class="hub-grid hub-grid-3">
           <a class="hub-card" href="/guides/text-to-handwriting-guide/">
-            <span class="hub-card-art" style="--art-url: url('/art/guide-book-boil.webp'); --art-delay: -0.18s;" aria-hidden="true"></span>
+            <span class="hub-card-art" style="--art-url: url('/art/guide-book-boil.webp'); --art-still: url('/art/guide-book-still.webp'); --art-delay: -0.18s;" aria-hidden="true"></span>
             <h3>Formatting &amp; Styling Realistic Handwritten Notes</h3>
             <p>Pick a handwriting style, adjust spacing and neatness, choose a pen, and export clean pages.</p>
             <span class="hub-card-cta">Read guide →</span>
           </a>
           <a class="hub-card" href="/guides/custom-lined-paper-pdf/">
-            <span class="hub-card-art" style="--art-url: url('/art/guide-clipboard-boil.webp'); --art-delay: -0.40s;" aria-hidden="true"></span>
+            <span class="hub-card-art" style="--art-url: url('/art/guide-clipboard-boil.webp'); --art-still: url('/art/guide-clipboard-still.webp'); --art-delay: -0.40s;" aria-hidden="true"></span>
             <h3>How to Write on Uploaded Lined Paper &amp; PDF Worksheets</h3>
             <p>Upload any notebook scan or PDF form, match the line spacing, and line up your notes.</p>
             <span class="hub-card-cta">Read guide →</span>
           </a>
           <a class="hub-card" href="/guides/single-line-svg-cricut-plotter/">
-            <span class="hub-card-art" style="--art-url: url('/art/guide-plotter-boil.webp'); --art-delay: -0.08s;" aria-hidden="true"></span>
+            <span class="hub-card-art" style="--art-url: url('/art/guide-plotter-boil.webp'); --art-still: url('/art/guide-plotter-still.webp'); --art-delay: -0.08s;" aria-hidden="true"></span>
             <h3>Exporting Single-Line SVG Handwriting for Cricut &amp; Plotters</h3>
             <p>Export single-line SVG paths so Cricut pens and plotters draw each letter once instead of twice.</p>
             <span class="hub-card-cta">Read guide →</span>
@@ -322,7 +321,7 @@
             </p>
           </div>
           <div class="guide-about-card">
-            <span class="hub-card-art hub-about-art" style="--art-url: url('/art/about-plane-boil.webp'); --art-delay: -0.28s;" aria-hidden="true"></span>
+            <span class="hub-card-art hub-about-art" style="--art-url: url('/art/about-plane-boil.webp'); --art-still: url('/art/about-plane-still.webp'); --art-delay: -0.28s;" aria-hidden="true"></span>
             <ul class="guide-about-list">
               <li>
                 <strong>Real pen strokes</strong>
