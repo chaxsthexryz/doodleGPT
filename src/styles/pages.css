@@ -966,9 +966,9 @@ body:has(#guide-static) .app-shell {
   flex-wrap: wrap;
   gap: 12px;
 }
-/* Growing in step with its shape keeps every picture in a row the same height. 18.5% gives five full rows at any width. */
+/* Growing in step with its shape keeps every picture in a row the same height. 21% gives five full rows at any width. */
 .made-wall img {
-  flex: calc(var(--r) * 100) 1 calc(var(--r) * 18.5%);
+  flex: calc(var(--r) * 100) 1 calc(var(--r) * 21%);
   min-width: 0;
   height: auto;
   aspect-ratio: var(--r);
@@ -1010,8 +1010,8 @@ body:has(#guide-static) .app-shell {
   animation-direction: reverse;
 }
 .made-track img {
-  height: 240px;
-  width: calc(var(--r) * 240px);
+  height: 250px;
+  width: calc(var(--r) * 250px);
   margin-right: 14px;
   border-radius: var(--radius-lg);
 }
@@ -1051,11 +1051,11 @@ body:has(#guide-static) .app-shell {
     gap: 8px;
   }
   .made-wall img {
-    flex-basis: calc(var(--r) * 42%);
+    flex-basis: calc(var(--r) * 39%);
     border-radius: var(--radius-md);
   }
-  /* Ten are enough on a phone, or the questions below are too far away. */
-  .made-wall img:nth-child(n + 11) {
+  /* Thirteen are enough on a phone, or the questions below are too far away. */
+  .made-wall img:nth-child(n + 14) {
     display: none;
   }
 }
