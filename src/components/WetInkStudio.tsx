@@ -80,7 +80,7 @@ import {
   regroupCopies,
   tiltedBox,
 } from '../utils/canvasOverlays'
-import { FONT_LETTER, keepLetters, textFont } from '../utils/textFonts'
+import { FONT_LETTER, keepLetters, sameLetterWidth, textFont } from '../utils/textFonts'
 import { WetInkSignatureRenderer, startInk, warmUpInk, type InkEngine, type LiveWetInkSession, type WetSignatureBitmap } from '../utils/wetInkThumbRenderer'
 import { buildDoodlePaths, plainDoodlePicture } from '../utils/doodlePaths'
 import { findFreeSpot } from '../utils/freeSpot'
@@ -2993,7 +2993,7 @@ export function WetInkStudio({
           if (im.id !== next.id || im.kind !== 'text' || !im.textData) return im
           const nextWPct =
             im.naturalWidth > 0
-              ? Math.max(8, Math.min(86, im.widthPct * (session.width / Math.max(1, im.naturalWidth))))
+              ? sameLetterWidth(im, session.width, 86)
               : Math.max(7, Math.min(58, Math.round((session.width / 960) * 56)))
           return {
             ...im,
@@ -3268,7 +3268,7 @@ export function WetInkStudio({
       }
     }
     // Letters as big as the last box shows them, also after it was resized.
-    if (last && !last.textData!.pending) widthPct = Math.max(4, Math.min(86, (last.widthPct / Math.max(1, last.naturalWidth)) * width))
+    if (last && !last.textData!.pending) widthPct = sameLetterWidth(last, width, 86)
 
     let xPct = at ? Math.max(12, Math.min(88, at.xPct)) : 50
     let yPct = at ? Math.max(12, Math.min(88, at.yPct)) : isSignature ? 74 : 76
@@ -3539,7 +3539,7 @@ export function WetInkStudio({
           ? rendered.isWet
             ? Math.max(12, Math.min(58, Math.round((rendered.width / 960) * 56)))
             : Math.max(12, Math.min(44, Math.round((rendered.width / 1200) * 100)))
-          : Math.max(8, Math.min(86, im.widthPct * (rendered.width / Math.max(1, im.naturalWidth))))
+          : sameLetterWidth(im, rendered.width, 86)
         return {
           ...im,
           name: firstLine,
@@ -3573,7 +3573,7 @@ export function WetInkStudio({
           if (im.id !== id || im.kind !== 'text' || !im.textData) return im
           const nextWPct = im.textData.pending && !rendered.pending
             ? Math.max(12, Math.min(58, Math.round((rendered.width / 960) * 56)))
-            : Math.max(8, Math.min(86, im.widthPct * (rendered.width / Math.max(1, im.naturalWidth))))
+            : sameLetterWidth(im, rendered.width, 86)
           return {
             ...im,
             src: rendered.src,

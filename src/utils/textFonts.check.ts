@@ -1,4 +1,4 @@
-import { fitLetters, fontBitmapScale, fontCss, FONT_LETTER, keepLetters, textFont, TEXT_FONTS, type KeptLetters } from './textFonts'
+import { fitLetters, fontBitmapScale, fontCss, FONT_LETTER, keepLetters, sameLetterWidth, textFont, TEXT_FONTS, type KeptLetters } from './textFonts'
 
 function assert(cond: unknown, msg: string): void {
   if (!cond) throw new Error(`textFonts.check failed: ${msg}`)
@@ -52,6 +52,14 @@ for (const widthPct of [20, 74.5]) {
   const inFont = to({ widthPct, naturalWidth: ink.naturalWidth, textData: { ...ink.data } }, font, ink)
   const resized = { ...inFont, widthPct: inFont.widthPct / 2 }
   assert(near(letterPct(to(resized, ink, font), ink), letterPct(resized, font)), 'a resize is kept')
+}
+
+// Typing a short word letter by letter over a small box keeps the letter size.
+{
+  let box = { widthPct: 15, naturalWidth: 300 }
+  for (const width of [18, 60, 180]) box = { widthPct: sameLetterWidth(box, width, 86), naturalWidth: width }
+  assert(near(box.widthPct, 9), `a short word keeps its size, got ${box.widthPct}`)
+  assert(sameLetterWidth(box, 9000, 86) === 86, 'long text still fits the page')
 }
 
 console.log('textFonts: ok')

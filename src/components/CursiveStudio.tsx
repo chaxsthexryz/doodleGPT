@@ -83,7 +83,7 @@ import {
   type CanvasTextFont,
 } from '../utils/canvasOverlays'
 import { breakLikeInk, mainFromBox } from '../utils/mainTextBox'
-import { FONT_LETTER, keepLetters, textFont } from '../utils/textFonts'
+import { FONT_LETTER, keepLetters, sameLetterWidth, textFont } from '../utils/textFonts'
 import { LayersPopover } from './ui/LayersPopover'
 import { INK_PRESETS, previewInk } from '../data/templates'
 import { WRITER_PREVIEWS, type WriterPreview } from '../data/writerPreviews'
@@ -989,7 +989,7 @@ export function CursiveStudio() {
             prev.map((im) => {
               if (im.id !== layerId || im.kind !== 'text' || !im.textData) return im
               if ((im.textData.renderMode ?? 'cursive') === 'font') return im
-              const nextWPct = Math.max(5, Math.min(90, im.widthPct * (width / Math.max(1, im.naturalWidth))))
+              const nextWPct = sameLetterWidth(im, width, 90)
               return {
                 ...im,
                 src: pngUrl,
@@ -1077,7 +1077,7 @@ export function CursiveStudio() {
       naturalHeight: rendered.height * standIn,
       xPct,
       yPct,
-      widthPct: Math.max(4, Math.min(90, rendered.width * standIn * unit)),
+      widthPct: Math.min(90, rendered.width * standIn * unit),
       rotation: 0,
       opacity: 1,
       zOrder: 'front',
@@ -1180,7 +1180,7 @@ export function CursiveStudio() {
       if ((nextData.renderMode ?? 'cursive') === 'font') {
         if (awaitsFont(nextData)) return { ...im, name: firstLine, textData: { ...nextData, pending: true } }
         const rendered = renderTextLayerDataUrl(nextData)
-        const nextWPct = Math.max(8, Math.min(90, im.widthPct * (rendered.width / Math.max(1, im.naturalWidth))))
+        const nextWPct = sameLetterWidth(im, rendered.width, 90)
         return {
           ...im,
           name: firstLine,

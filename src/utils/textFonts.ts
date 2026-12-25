@@ -178,6 +178,13 @@ export function keepLetters(box: LetterBox, next: Face, letter: number): KeptLet
   return { pct: stands ? kept.pct : (box.widthPct * letter) / Math.max(1, box.naturalWidth), fromWidth: box.naturalWidth }
 }
 
+/**
+ * The box width for a new picture whose letters stay as big as `box` shows them, at most `max`.
+ * There is no smallest width: one would stretch the first letter typed, and every letter after it would stay that big.
+ */
+export const sameLetterWidth = (box: Pick<LetterBox, 'widthPct' | 'naturalWidth'>, width: number, max: number) =>
+  Math.min(max, (box.widthPct * width) / Math.max(1, box.naturalWidth))
+
 /** The box width that gives a new picture the kept letter size, never wider than the page. */
 export function fitLetters(kept: KeptLetters, naturalWidth: number, letter: number): { widthPct: number; keptLetters?: KeptLetters } {
   const wanted = (kept.pct * naturalWidth) / letter
