@@ -85,7 +85,8 @@ import { WetInkSignatureRenderer, startInk, warmUpInk, type InkEngine, type Live
 import { buildDoodlePaths, plainDoodlePicture } from '../utils/doodlePaths'
 import { findFreeSpot } from '../utils/freeSpot'
 import type { InkTake } from '../utils/penMoves'
-import type { WetVideoPage } from '../utils/wetInkVideo'
+import type { VideoItem, WetVideoPage } from '../utils/wetInkVideo'
+import { fontTrace, penTrace, type Trace } from '../utils/videoMotion'
 import type { DrawingBlock } from '../types/letter'
 import { CroppedOverlayImage } from './ui/CroppedOverlayImage'
 import { LayersPopover } from './ui/LayersPopover'
@@ -239,6 +240,8 @@ interface WetController {
   captureExportInk: (targetLongEdge: number) => FrozenInkLayer | null
   /** A copy of the main writing for the video, or null while the pen model is still working on it. */
   getInkTake: () => InkTake | null
+  /** How the pen goes over a text box or doodle, for the video. */
+  getTrace: (item: CanvasImageItem) => Trace | null
   getPaperBgUrl: () => string | null
   renderFloatingWetInk: (opts: {
     text: string
@@ -1712,6 +1715,29 @@ export function WetInkStudio({
       return { plan, paths, minWrapMm, boxSettings, waitingForLearned }
     }
 
+    const floatingOptions = (data: CanvasTextData) => ({
+      text: data.text,
+      hand: data.hand ?? String(settings.letters),
+      nibId: data.nibId ?? 'fountain-stub',
+      specialInkId: data.specialInkId ?? null,
+      inkColor: data.color,
+      letterSize: data.letterSize,
+      nibWidth: data.nibWidth,
+      flex: data.flex,
+      variation: data.variation,
+      wrapWidthMm: data.wrapWidthMm,
+      seed: data.seed ?? 42,
+    })
+
+    const planDoodle = (data: CanvasDoodleData) => {
+      const penSettings: Record<string, any> = { ...DEFAULT_PARAMETERS, ruling: 'none' }
+      applyWetNibToSettings(penSettings, 'fountain-medium', data.specialInkId)
+      applyWetInkToSettings(penSettings, data.color, data.specialInkId)
+      Object.assign(penSettings, { nibWidth: data.lineWidth, pace: 1.45, drawingLooseness: 0.12 })
+      const paths = buildDoodlePaths(data.strokes, DOODLE_BOX, DOODLE_PAGE)
+      return { plan: performPaths(paths, penSettings, DOODLE_PAGE, data.seed, { calligraphic: false }), penSettings }
+    }
+
     controllerRef.current = {
       mode: activeMode,
       setParams(patch, opts = {}) {
@@ -1906,19 +1932,7 @@ export function WetInkStudio({
       },
       reflowFloatingText(data, wrapMm) {
         const at = (wrapWidthMm: number) =>
-          buildFloatingWetPlan({
-            text: data.text,
-            hand: data.hand ?? String(settings.letters),
-            nibId: data.nibId ?? 'fountain-stub',
-            specialInkId: data.specialInkId ?? null,
-            inkColor: data.color,
-            letterSize: data.letterSize,
-            nibWidth: data.nibWidth,
-            flex: data.flex,
-            variation: data.variation,
-            wrapWidthMm,
-            seed: data.seed ?? 42,
-          })
+          buildFloatingWetPlan({ ...floatingOptions(data), wrapWidthMm })
         const asked = roundWrapMm(wrapMm)
         let built = at(asked)
         const wrap = Math.max(asked, roundWrapMm(built?.minWrapMm ?? 0))
@@ -1964,13 +1978,20 @@ export function WetInkStudio({
       renderDoodle(data, targetLongEdge) {
         const renderer = getFloatRenderer()
         if (!renderer.available) return null
-        const penSettings: Record<string, any> = { ...DEFAULT_PARAMETERS, ruling: 'none' }
-        applyWetNibToSettings(penSettings, 'fountain-medium', data.specialInkId)
-        applyWetInkToSettings(penSettings, data.color, data.specialInkId)
-        Object.assign(penSettings, { nibWidth: data.lineWidth, pace: 1.45, drawingLooseness: 0.12 })
-        const paths = buildDoodlePaths(data.strokes, DOODLE_BOX, DOODLE_PAGE)
-        const plan = performPaths(paths, penSettings, DOODLE_PAGE, data.seed, { calligraphic: false })
+        const { plan, penSettings } = planDoodle(data)
         return renderer.render(plan, penSettings, data.seed, targetLongEdge)
+      },
+      getTrace({ textData, doodleData, naturalWidth, naturalHeight }) {
+        if (doodleData) {
+          const trace = penTrace(planDoodle(doodleData).plan, doodleData.lineWidth, naturalWidth, naturalHeight)
+          // A drawing at the pen's own pace makes the video long.
+          return { ...trace, seconds: Math.min(trace.seconds, 2.4) }
+        }
+        if (!textData?.text.trim()) return null
+        const built = textData.renderMode === 'font' ? null : buildFloatingWetPlan(floatingOptions(textData))
+        return built?.plan && !built.waitingForLearned
+          ? penTrace(built.plan, Number(built.boxSettings.nibWidth) || 1, naturalWidth, naturalHeight)
+          : fontTrace(textData.text, naturalWidth, naturalHeight)
       },
       clearSheet() {
         clearTimeout(replanTimer)
@@ -2100,8 +2121,8 @@ export function WetInkStudio({
     transparentOnly: boolean,
     targetLongEdge = 2400,
     sheetOverride?: WetStudioPage,
-    /** For the video: only what lies under or over the main writing. */
-    part?: 'under' | 'over'
+    /** For the video: its background, and every item on it goes to this list instead. */
+    videoItems?: VideoItem[]
   ): Promise<HTMLCanvasElement> => {
     const useBgMode = sheetOverride ? sheetOverride.bgMode : bgMode
     const useBgPhoto = sheetOverride ? sheetOverride.bgPhoto : bgPhoto
@@ -2151,9 +2172,7 @@ export function WetInkStudio({
         im.src = src
       })
 
-    if (part === 'over') {
-      // No background.
-    } else if (!transparentOnly && useBgMode === 'photo' && useBgPhoto) {
+    if (!transparentOnly && useBgMode === 'photo' && useBgPhoto) {
       const bgIm = await loadImg(useBgPhoto.src)
       drawBgPhoto(ctx, bgIm, expW, expH, useBgPhoto)
     } else if (!transparentOnly && useBgMode === 'paper') {
@@ -2187,6 +2206,20 @@ export function WetInkStudio({
       const sh = Math.max(1, visH * imH)
       const cx = (imItem.xPct / 100) * expW
       const cy = (imItem.yPct / 100) * expH
+      if (videoItems) {
+        videoItems.push({
+          image: im,
+          crop: { x: sx, y: sy, width: sw, height: sh },
+          x: cx / expW,
+          y: cy / expH,
+          width: wPx / expW,
+          height: hPx / expH,
+          rotation: imItem.rotation,
+          opacity: imItem.opacity,
+          trace: (imItem.kind !== 'image' && controllerRef.current?.getTrace(imItem)) || undefined,
+        })
+        return
+      }
       ctx.save()
       ctx.globalAlpha = imItem.opacity
       ctx.translate(cx, cy)
@@ -2195,11 +2228,11 @@ export function WetInkStudio({
       ctx.restore()
     }
 
-    for (const imItem of useImages.filter((i) => part !== 'over' && !i.hidden && i.zOrder === 'behind')) {
+    for (const imItem of useImages.filter((i) => !i.hidden && i.zOrder === 'behind')) {
       await drawOverlay(imItem)
     }
 
-    const inkSnap = useInkHidden || part
+    const inkSnap = useInkHidden || videoItems
       ? null
       : (controllerRef.current?.captureExportInk(targetLongEdge) ?? (!sheetOverride ? frozenInkRef.current : null) ?? null)
     if (inkSnap) {
@@ -2216,7 +2249,7 @@ export function WetInkStudio({
       ctx.restore()
     }
 
-    for (const imItem of useImages.filter((i) => part !== 'under' && !i.hidden && i.zOrder === 'front')) {
+    for (const imItem of useImages.filter((i) => !i.hidden && i.zOrder === 'front')) {
       await drawOverlay(imItem)
     }
 
@@ -2444,18 +2477,23 @@ export function WetInkStudio({
     const from = { x: (box.left + box.width / 2) / 100, y: (box.top + box.height / 2) / 100 }
     // Moved ink that is still being written gets its final place only when it is done.
     const anchor = pendingAnchorRef.current
+    const to = anchor
+      ? { x: anchor.cx / 100, y: anchor.cy / 100 }
+      : { x: from.x + inkTransform.dxPct / 100, y: from.y + inkTransform.dyPct / 100 }
+    const items: VideoItem[] = []
+    const background = await composeExportCanvas(false, 1920, undefined, items)
+    const behind = canvasStateRef.current.images.filter((im) => !im.hidden && im.zOrder === 'behind').length
     return {
       take,
       sheet: { ...pageRef.current },
       quality: QUALITY_LEVELS[take.settings.quality] ?? QUALITY_LEVELS.medium,
       speed: speedMultiplier(speedIdRef.current),
-      under: await composeExportCanvas(false, 1920, undefined, 'under'),
-      over: await composeExportCanvas(false, 1920, undefined, 'over'),
+      background,
+      layers: [...items.slice(0, behind), ...(hasInk && !inkHidden ? ['ink' as const] : []), ...items.slice(behind)],
       place: {
         from,
-        to: anchor
-          ? { x: anchor.cx / 100, y: anchor.cy / 100 }
-          : { x: from.x + inkTransform.dxPct / 100, y: from.y + inkTransform.dyPct / 100 },
+        to,
+        top: to.y - (box.height / 200) * inkTransform.scale,
         scale: inkTransform.scale,
         rotation: inkTransform.rotation,
         opacity: inkTransform.opacity,
@@ -2518,6 +2556,7 @@ export function WetInkStudio({
 
   const wordCount = text.trim() ? text.trim().split(/\s+/).length : 0
   const hasInk = Boolean(text.trim() || freehandCount > 0)
+  const canVideo = (hasInk && !inkHidden) || images.some((im) => !im.hidden && (im.doodleData || im.textData?.text.trim()))
   const sizeAspect = CANVAS_SIZES.find((sz) => sz.id === canvasSize)?.aspect
   const photoAspect = bgMode === 'photo' && bgPhoto ? clampAspect(bgPhoto.width / Math.max(1, bgPhoto.height)) : null
   const frameAspect: number | null = isSignature
@@ -4746,7 +4785,7 @@ export function WetInkStudio({
                     <button
                       type="button"
                       className="tool-dl-item"
-                      disabled={!hasInk || inkHidden}
+                      disabled={!canVideo}
                       onClick={() => {
                         setOpenPop(null)
                         void handleExportVideo()
@@ -4756,7 +4795,7 @@ export function WetInkStudio({
                         <Film size={14} /> Video
                       </span>
                       <span className="tool-dl-sub">
-                        {hasInk && !inkHidden ? 'The ink writes itself on this page' : 'Write something on the page first'}
+                        {canVideo ? 'The words write themselves and keep moving' : 'Write something on the page first'}
                       </span>
                     </button>
                   )}

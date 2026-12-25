@@ -1,3 +1,6 @@
+import { trackError } from './analytics'
+import { joinMp4 } from './mp4Length'
+
 function pickVideoMime(): { mimeType: string; ext: string } {
   const candidates = [
     { mimeType: 'video/mp4;codecs=avc1', ext: 'mp4' },
@@ -38,7 +41,15 @@ export function recordCanvas(canvas: HTMLCanvasElement, videoBitsPerSecond: numb
       if (recorder.state !== 'inactive') recorder.stop()
       await stopped
       stream.getTracks().forEach((track) => track.stop())
-      return { blob: new Blob(chunks, { type: mimeType || 'video/webm' }), ext }
+      const blob = new Blob(chunks, { type: mimeType || 'video/webm' })
+      if (ext !== 'mp4' || !blob.size) return { blob, ext }
+      try {
+        return { blob: new Blob(joinMp4(new Uint8Array(await blob.arrayBuffer())), { type: mimeType }), ext }
+      } catch (error) {
+        // A recorder that writes its MP4 in another way: the clip still plays as it is.
+        trackError('mp4_length', error)
+        return { blob, ext }
+      }
     },
   }
 }
