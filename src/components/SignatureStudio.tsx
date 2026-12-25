@@ -9,7 +9,7 @@ import { clearDraft, loadDraft, useAutosave } from '../utils/autosave'
 import { readSignatureDraft, slugifySignatureName, type SignatureGalleryDraft } from '../utils/wetSheet'
 import { outlinePathsFromPerformance } from '../vendor/wet-ink/export/pen-svg.js'
 import { layOutHandwriting } from '../vendor/wet-ink/hand/handwriting.js'
-import { listWritableWords, shapeWords } from '../vendor/wet-ink/hand/learned-hands.js'
+import { LEARNED_HANDS, listWritableWords, shapeWords } from '../vendor/wet-ink/hand/learned-hands.js'
 import { performPaths } from '../vendor/wet-ink/hand/pen-motion.js'
 import { DEFAULT_PARAMETERS } from '../vendor/wet-ink/presets/default-parameters.js'
 import { Button } from './ui/Button'
@@ -220,7 +220,7 @@ export function SignatureStudio() {
       if (cacheRef.current.has(next.cacheKey)) continue
       const id = ++reqIdRef.current
       inFlightRef.current = { id, clean: next.clean, hand: next.hand, cacheKey: next.cacheKey }
-      workerRef.current.postMessage({ id, text: next.writableJoined, hand: next.hand })
+      workerRef.current.postMessage({ id, text: next.writableJoined, hand: next.hand, look: LEARNED_HANDS[next.hand] })
       return
     }
   }, [])

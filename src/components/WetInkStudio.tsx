@@ -374,6 +374,18 @@ function penPoints(path: { xs: Float32Array; ys: Float32Array }): Array<[number,
   return out
 }
 
+/** The shape of a Fit page at 100%, which fills the window: ask the frame without its own size. */
+function measureFitAspect(frame: HTMLElement): number {
+  const { className, style } = frame
+  const css = style.cssText
+  frame.className = 'wet-canvas-frame'
+  style.cssText = ''
+  const aspect = frame.clientWidth / Math.max(1, frame.clientHeight)
+  frame.className = className
+  style.cssText = css
+  return aspect
+}
+
 /** How many words at the start of the text stayed the same (spacing and line breaks may differ). */
 function sameLeadingWords(prev: string, next: string): number {
   const a = prev.split(/\s+/).filter(Boolean)
@@ -619,6 +631,7 @@ export function WetInkStudio({
   const [textBoxPct, setTextBoxPct] = useState<TextBoxPct | null>(null)
   const [freehandCount, setFreehandCount] = useState(0)
   const [zoom, setZoomState] = useState(1)
+  const fitAspectRef = useRef<number | null>(null)
   // Paper point (as a fraction of the frame) and its screen spot that must stay put across a zoom.
   const zoomAnchorRef = useRef<{ rx: number; ry: number; vx: number; vy: number } | null>(null)
   const setZoom = (next: number, clientX?: number, clientY?: number) => {
@@ -1378,17 +1391,7 @@ export function WetInkStudio({
 
     /** Writing is laid out and frozen for the shape of its page, so a page of another shape sets it before its ink. */
     const takeShape = (aspect: number | null) => {
-      if (!aspect) {
-        // Fit fills the window: ask the frame without its size.
-        const frame = frameRef.current!
-        const { className, style } = frame
-        const css = style.cssText
-        frame.className = 'wet-canvas-frame'
-        style.cssText = ''
-        aspect = frame.clientWidth / Math.max(1, frame.clientHeight)
-        frame.className = className
-        style.cssText = css
-      }
+      aspect ||= measureFitAspect(frameRef.current!)
       if (!aspect) return
       cssH = Math.sqrt((cssW * cssH) / aspect)
       cssW = cssH * aspect
@@ -1496,7 +1499,8 @@ export function WetInkStudio({
             simulation.makePaper(settings)
           }
           resizeCanvas()
-          restart(false)
+          // Writing that is already finished is put down again in the new shape at once, never written out again.
+          restart(false, time >= (performancePlan.highlightFrom || performancePlan.duration))
         } else {
           resizeCanvas()
           if (needsDrawing) wake()
@@ -5662,6 +5666,7 @@ export function WetInkStudio({
                     style={(() => {
                       const pct = `${Math.round(zoom * 100)}%`
                       const unclamped = zoom === 1 ? {} : { maxWidth: 'none', maxHeight: 'none', flexShrink: 0 }
+                      if (frameAspect || zoom === 1) fitAspectRef.current = null
                       if (frameAspect) {
                         const el = stageScrollRef.current
                         const room = el && stageRoom(el)
@@ -5674,7 +5679,10 @@ export function WetInkStudio({
                           ...unclamped,
                         }
                       }
-                      return zoom === 1 ? undefined : { width: pct, height: pct, ...unclamped }
+                      if (zoom === 1 || !frameRef.current) return undefined
+                      // Zoomed, Fit keeps the shape it has at 100%: another shape would lay the writing out again.
+                      const aspect = (fitAspectRef.current ??= measureFitAspect(frameRef.current))
+                      return { aspectRatio: `${aspect}`, width: pct, height: 'auto', minHeight: 0, ...unclamped }
                     })()}
                     onClick={(e) => {
                       e.stopPropagation()

@@ -1,4 +1,5 @@
 import { accelerate, mulberry, npz, Pen } from "./pen.js";
+import { completeWord } from "./write-word.js";
 
 let newest = 0;
 
@@ -69,7 +70,7 @@ const loading = loadPen();
 // Each request reports the failure itself.
 loading.catch(() => {});
 
-self.addEventListener("message", async ({ data: { id, text, hand } }) => {
+self.addEventListener("message", async ({ data: { id, text, hand, look } }) => {
   newest = id;
 
   try {
@@ -110,10 +111,11 @@ self.addEventListener("message", async ({ data: { id, text, hand } }) => {
       }
       tokens = tokens.slice(0, chunk.length);
 
-      const chunkWords = tokens.map((t, k) => ({
-        points: pen.decode(t),
-        letters: pen.owners(t, starts[k]),
-      }));
+      const chunkWords = tokens.map((t, k) => {
+        const { tokens: kept, points, letters } = completeWord(pen, chunk[k], { tokens: t, points: pen.decode(t), letters: t.length ? pen.owners(t, starts[k]) : [] }, hand, look);
+        tokens[k] = kept;
+        return { points, letters };
+      });
       const nextPrior = tokens.every((t) => t.length) ? chunk.slice(-1) : [];
       const nextPriorTokens = tokens.every((t) => t.length) ? tokens.slice(-1) : [];
 

@@ -369,6 +369,6 @@ export class LearnedHandwriting {
       }
     };
     this.worker.onerror = (event) => finish([], event.message || "the model could not start");
-    this.worker.postMessage({ id, text: writable.join(" "), hand });
+    this.worker.postMessage({ id, text: writable.join(" "), hand, look: LEARNED_HANDS[hand] });
   }
 }
