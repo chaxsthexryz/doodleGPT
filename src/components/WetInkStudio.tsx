@@ -19,6 +19,7 @@ import {
   FileText,
   Film,
   ImagePlus,
+  LayoutTemplate,
   Maximize2,
   PenTool,
   Pencil,
@@ -167,8 +168,8 @@ type PopId = 'size' | 'neat' | 'hand' | 'pen' | 'ink' | 'paper' | 'download' | '
 
 /** The Doodle tool is finished but not released: false hides its buttons. Drawings in ready-made pages stay, without Redraw. */
 const DOODLE_TOOL: boolean = false
-/** false hides the ready-made pages; their pictures are examples on the home page and under Wet Ink instead. */
-const READY_MADE_TOOL: boolean = false
+/** false hides the templates (the ready-made pages); their pictures stay as examples on the home page and under Wet Ink. */
+const READY_MADE_TOOL: boolean = true
 
 /** Loaded when Doodle opens: it brings the drawing engine, its workers and then the 60 MB model. */
 const WetDoodlePad = lazy(() =>
@@ -181,12 +182,12 @@ const WetDoodlePad = lazy(() =>
   }))
 )
 
-/** Loaded, with its previews, when Ready-made is opened. */
+/** Loaded once the ink canvas is up, so it never slows the first writing. */
 const ReadyPageGallery = lazy(() =>
   import('./ReadyPageGallery').catch(() => ({
     default: () => (
       <p className="ri-error" role="alert">
-        Could not open the ready-made pages. Check your connection and reload the page.
+        Could not load the templates. Check your connection and reload the page.
       </p>
     ),
   }))
@@ -307,6 +308,9 @@ interface WetCanvasSnapshot {
   style: WetSheetStyle
   selectedId: 'ink' | string | null
 }
+
+/** Carbon Black: what the editor and every new page start with. */
+const BLACK_INK = '#17171c'
 
 const CANVAS_SIZES: Array<{ id: CanvasSizeId; label: string; aspect?: number }> = [
   { id: 'fit', label: 'Fit' },
@@ -541,7 +545,7 @@ export function WetInkStudio({
           : 8.5
   const initialSlantVal = typeof initialHandoff?.slant === 'number' ? initialHandoff.slant : 14
   const initialInkColorVal =
-    initialHandoff?.inkColor || initialInkColor || initialMapped?.inkColor || (isSignature ? '#17171c' : '#00aabf')
+    initialHandoff?.inkColor || initialInkColor || initialMapped?.inkColor || BLACK_INK
   const initialNibWidthVal = initialNibPreset.nibWidth
   const initialFlexVal = initialNibPreset.flex
   const defaultQualityRef = useRef<WetQuality | null>(null)
@@ -718,16 +722,8 @@ export function WetInkStudio({
   const pendingAnchorRef = useRef<{ mode: 'center' | 'left' | 'right'; cx: number; cy: number; edgePct?: number } | null>(null)
   const mainWrapWidthMmRef = useRef<number | null>(mainWrapWidthMm)
   mainWrapWidthMmRef.current = mainWrapWidthMm
-  const lastUsedTextStyleRef = useRef({
-    hand: initialHandId,
-    nibId: initialNibId,
-    specialInkId: initialSpecialInkId,
-    inkColor: initialInkColorVal,
-    letterSize: initialLetterSizeVal,
-    variation: 0.75,
-    nibWidth: initialNibWidthVal,
-    flex: initialFlexVal,
-  })
+  /** The text box worked on last; new text looks like it. Null: the main writing was. Undefined: nothing yet on this page. */
+  const lastTextRef = useRef<CanvasImageItem | null | undefined>(undefined)
   const speedIdRef = useRef(speedId)
   speedIdRef.current = speedId
   const [liveTextIds, setLiveTextIds] = useState<string[]>([])
@@ -3156,20 +3152,29 @@ export function WetInkStudio({
     trackFeature('text box')
     freezeInkSoon()
     pushHistory()
-    const baseStyle = lastUsedTextStyleRef.current
-    const textData: CanvasTextData = {
+    const { style: main, text: mainText, images: items } = canvasStateRef.current
+    const last =
+      lastTextRef.current === undefined && !mainText.trim()
+        ? [...items].reverse().find((im) => im.textData?.text.trim())
+        : lastTextRef.current
+    const textData = {
+      color: main.inkColor,
+      font: 'hand' as CanvasTextFont,
+      renderMode: 'wet-ink' as CanvasTextData['renderMode'],
+      hand: main.hand,
+      nibId: main.nibId,
+      specialInkId: main.specialInkId,
+      letterSize: main.letterSize,
+      variation: main.variation,
+      nibWidth: main.nibWidth,
+      flex: main.flex,
+      ...last?.textData,
       text: 'New text',
-      color: baseStyle.inkColor,
-      font: 'hand',
-      renderMode: 'wet-ink',
-      hand: baseStyle.hand,
-      nibId: baseStyle.nibId,
-      specialInkId: baseStyle.specialInkId,
-      letterSize: baseStyle.letterSize,
-      variation: baseStyle.variation,
-      nibWidth: baseStyle.nibWidth,
-      flex: baseStyle.flex,
       seed: Math.floor(Math.random() * 10000),
+      // These belong to the other box.
+      wasMain: undefined,
+      keptLetters: undefined,
+      wrapWidthMm: undefined,
     }
     const id = `txt-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`
     let src = EMPTY_TEXT_SRC
@@ -3179,7 +3184,12 @@ export function WetInkStudio({
     let pending = false
     let startLive = false
 
-    if (dryNowOnRef.current) {
+    if (textData.renderMode === 'font') {
+      // A font that is not ready yet: useFontRedraw draws it, at this same size.
+      pending = awaitsFont(textData)
+      if (!pending) ({ src, width, height } = renderTextLayerDataUrl(textData))
+      widthPct = Math.max(10, Math.min(42, Math.round((width / 1200) * 100)))
+    } else if (dryNowOnRef.current) {
       const rendered = renderTextLayerAsset(textData)
       src = rendered.src
       width = rendered.width
@@ -3192,15 +3202,15 @@ export function WetInkStudio({
       flushAllLiveText()
       const started = controllerRef.current?.startFloatingWetInk({
         text: textData.text,
-        hand: baseStyle.hand,
-        nibId: baseStyle.nibId,
-        specialInkId: baseStyle.specialInkId,
-        inkColor: baseStyle.inkColor,
-        letterSize: baseStyle.letterSize,
-        nibWidth: baseStyle.nibWidth,
-        flex: baseStyle.flex,
-        variation: baseStyle.variation,
-        seed: textData.seed ?? 42,
+        hand: textData.hand,
+        nibId: textData.nibId,
+        specialInkId: textData.specialInkId,
+        inkColor: textData.color,
+        letterSize: textData.letterSize,
+        nibWidth: textData.nibWidth,
+        flex: textData.flex,
+        variation: textData.variation,
+        seed: textData.seed,
       })
       if (started?.session) {
         width = started.session.width
@@ -3218,6 +3228,16 @@ export function WetInkStudio({
         widthPct = Math.max(10, Math.min(42, Math.round((width / 1200) * 100)))
       }
     }
+    // Letters as big as the last box shows them, also after it was resized.
+    if (last && !last.textData!.pending) widthPct = Math.max(4, Math.min(86, (last.widthPct / Math.max(1, last.naturalWidth)) * width))
+
+    let xPct = at ? Math.max(12, Math.min(88, at.xPct)) : 50
+    let yPct = at ? Math.max(12, Math.min(88, at.yPct)) : isSignature ? 74 : 76
+    // Never right on top of another item, which would hide it.
+    while (yPct > 12 && items.some((im) => Math.abs(im.xPct - xPct) < 2 && Math.abs(im.yPct - yPct) < 2)) {
+      xPct += 4
+      yPct -= 4
+    }
 
     const item: CanvasImageItem = {
       id,
@@ -3227,8 +3247,8 @@ export function WetInkStudio({
       src,
       naturalWidth: width,
       naturalHeight: height,
-      xPct: at ? Math.max(12, Math.min(88, at.xPct)) : 50,
-      yPct: at ? Math.max(12, Math.min(88, at.yPct)) : isSignature ? 74 : 76,
+      xPct,
+      yPct,
       widthPct,
       rotation: 0,
       opacity: 1,
@@ -3422,7 +3442,7 @@ export function WetInkStudio({
     setInkHidden(false)
     setMainWrapWidthMm(was.wrap)
     mainWrapWidthMmRef.current = was.wrap
-    lastUsedTextStyleRef.current = { ...lastUsedTextStyleRef.current, hand: toHand, inkColor: color, specialInkId: special }
+    lastTextRef.current = null
     setHand(toHand)
     setText(back.text)
     setInkColor(color)
@@ -3457,22 +3477,6 @@ export function WetInkStudio({
       : null
     const nextModeSync = nextDataSync?.renderMode ?? 'wet-ink'
     const willAnimateLive = !settle && !dryNowOnRef.current && nextModeSync !== 'font' && Boolean(nextDataSync?.text.trim())
-    if (nextDataSync) {
-      lastUsedTextStyleRef.current = {
-        hand: nextDataSync.hand ?? lastUsedTextStyleRef.current.hand,
-        nibId: nextDataSync.nibId ?? lastUsedTextStyleRef.current.nibId,
-        specialInkId:
-          nextDataSync.specialInkId !== undefined
-            ? nextDataSync.specialInkId
-            : lastUsedTextStyleRef.current.specialInkId,
-        inkColor: nextDataSync.color ?? lastUsedTextStyleRef.current.inkColor,
-        letterSize: nextDataSync.letterSize ?? lastUsedTextStyleRef.current.letterSize,
-        variation: nextDataSync.variation ?? lastUsedTextStyleRef.current.variation,
-        nibWidth: nextDataSync.nibWidth ?? lastUsedTextStyleRef.current.nibWidth,
-        flex: nextDataSync.flex ?? lastUsedTextStyleRef.current.flex,
-      }
-    }
-
     const updater = (prev: CanvasImageItem[]) =>
       prev.map((im) => {
         if (im.id !== id || im.kind !== 'text' || !im.textData) return im
@@ -3911,20 +3915,9 @@ export function WetInkStudio({
     return Boolean(selectedTextItem || selectedDoodle)
   }
   useEffect(() => {
-    if (!selectedTextItem?.textData) return
-    const td = selectedTextItem.textData
-    lastUsedTextStyleRef.current = {
-      hand: td.hand ?? lastUsedTextStyleRef.current.hand,
-      nibId: td.nibId ?? lastUsedTextStyleRef.current.nibId,
-      specialInkId:
-        td.specialInkId !== undefined ? td.specialInkId : lastUsedTextStyleRef.current.specialInkId,
-      inkColor: td.color ?? lastUsedTextStyleRef.current.inkColor,
-      letterSize: td.letterSize ?? lastUsedTextStyleRef.current.letterSize,
-      variation: td.variation ?? lastUsedTextStyleRef.current.variation,
-      nibWidth: td.nibWidth ?? lastUsedTextStyleRef.current.nibWidth,
-      flex: td.flex ?? lastUsedTextStyleRef.current.flex,
-    }
-  }, [selectedTextItem?.id])
+    if (selectedTextItem) lastTextRef.current = selectedTextItem
+    else if (selectedId === 'ink') lastTextRef.current = null
+  }, [selectedTextItem, selectedId])
   const penWarnChars = useMemo(
     () => toWetText(selectedTextItem ? selectedTextItem.textData!.text : text).unsupported,
     [selectedTextItem, text]
@@ -4101,6 +4094,7 @@ export function WetInkStudio({
   )
 
   const loadSnapshotIntoWorkspace = useCallback((pg: WetStudioPage, clearHistory = true) => {
+    lastTextRef.current = undefined
     cancelAllLiveText()
     dropDoodleEdit()
     // An edit still under way on the page being left must not move this page's text.
@@ -4342,14 +4336,17 @@ export function WetInkStudio({
       inkHidden: false,
       bgMode: 'paper',
       bgPhoto: null,
-      style: { ...canvasStateRef.current.style, customSize: { ...canvasStateRef.current.style.customSize } },
+      style: { ...canvasStateRef.current.style, customSize: { ...canvasStateRef.current.style.customSize }, inkColor: BLACK_INK, specialInkId: null },
       thumbUrl: null,
     }
+    const last = lastTextRef.current
     const nextPages = [...updated, blankPage]
     const nextIdx = nextPages.length - 1
     setPages(nextPages)
     setActivePageIdx(nextIdx)
     loadSnapshotIntoWorkspace(blankPage)
+    // New text there keeps the font, in black like the page.
+    if (last?.textData) lastTextRef.current = { ...last, textData: { ...last.textData, color: BLACK_INK, specialInkId: null } }
   }
 
   const handleDuplicatePage = (idx: number) => {
@@ -4403,8 +4400,6 @@ export function WetInkStudio({
   pagesRef.current = pages
   /** The undo steps right after a ready-made page opened: still the same list while nobody has changed that page. */
   const readyStackRef = useRef<WetCanvasSnapshot[] | null>(null)
-  const readySeenRef = useRef(false)
-  if (openPop === 'ready') readySeenRef.current = true
 
   /** A page nobody has worked on is replaced; anything else stays and the ready-made page comes after it. */
   const placeReadyPage = (page: WetStudioPage, id: string) => {
@@ -4442,10 +4437,11 @@ export function WetInkStudio({
     setDoodleOpen(false)
     closePop('ready')
   }
-  const readyGallery = readySeenRef.current && (
+  const readyGallery = READY_MADE_TOOL && !isSignature && gpuReady && (
     <Suspense fallback={null}>
       <ReadyPageGallery
         open={openPop === 'ready'}
+        onOpen={() => setOpenPop('ready')}
         onClose={() => closePop('ready')}
         pen={{
           ink: () => controllerRef.current,
@@ -4530,7 +4526,7 @@ export function WetInkStudio({
     },
     { label: 'Ink', shared: true, icon: Droplet, dot: effectiveInkColor, panels: [{ value: 'ink', label: 'Ink' }] },
     { label: 'Paper', icon: StickyNote, panels: [{ value: 'paper', label: 'Paper' }] },
-    { label: 'Add', icon: CirclePlus, panels: isSignature || !READY_MADE_TOOL ? [{ value: 'add', label: 'Add' }] : [{ value: 'add', label: 'Add' }, { value: 'ready', label: 'Ready-made' }] },
+    { label: 'Add', icon: CirclePlus, panels: [{ value: 'add', label: 'Add' }] },
   ]
   const doodlePad = (
     <Suspense
@@ -4955,6 +4951,8 @@ export function WetInkStudio({
                 </div>
               )}
 
+              {!phone && !doodleOpen && readyGallery}
+
               {isSignature && (
                 <div className="wet-sig-cta-row">
                   <Button
@@ -5028,7 +5026,7 @@ export function WetInkStudio({
                                 return
                               }
                               pushHistory()
-                              lastUsedTextStyleRef.current = { ...lastUsedTextStyleRef.current, hand: h.id }
+                              lastTextRef.current = null
                               setHand(h.id)
                               refreshInkInPlace((instant) => {
                                 controllerRef.current?.setParams({ letters: h.id }, { restart: true, immediate: true, instant })
@@ -5102,7 +5100,7 @@ export function WetInkStudio({
                         return
                       }
                       pushHistory(captureCanvasSnapshot(), true)
-                      lastUsedTextStyleRef.current = { ...lastUsedTextStyleRef.current, letterSize: v }
+                      lastTextRef.current = null
                       setLetterSize(v)
                       refreshInkInPlace((instant) => {
                         controllerRef.current?.setParams({ letterSize: v }, { restart: true, instant })
@@ -5139,7 +5137,7 @@ export function WetInkStudio({
                             return
                           }
                           pushHistory(captureCanvasSnapshot(), true)
-                          lastUsedTextStyleRef.current = { ...lastUsedTextStyleRef.current, variation: v }
+                          lastTextRef.current = null
                           setVariation(v)
                           refreshInkInPlace((instant) => {
                             controllerRef.current?.setParams({ variation: v }, { restart: true, instant })
@@ -5191,12 +5189,7 @@ export function WetInkStudio({
                                 return
                               }
                               pushHistory()
-                              lastUsedTextStyleRef.current = {
-                                ...lastUsedTextStyleRef.current,
-                                nibId: n.id,
-                                nibWidth: n.nibWidth,
-                                flex: n.flex,
-                              }
+                              lastTextRef.current = null
                               setNibId(n.id)
                               setNibWidth(n.nibWidth)
                               setFlex(n.flex)
@@ -5223,7 +5216,7 @@ export function WetInkStudio({
                             return
                           }
                           pushHistory(captureCanvasSnapshot(), true)
-                          lastUsedTextStyleRef.current = { ...lastUsedTextStyleRef.current, nibWidth: v }
+                          lastTextRef.current = null
                           setNibWidth(v)
                           refreshInkInPlace((instant) => {
                             controllerRef.current?.setParams({ nibWidth: v }, { restart: Boolean(text.trim()) && freehandCount === 0, instant })
@@ -5244,7 +5237,7 @@ export function WetInkStudio({
                               return
                             }
                             pushHistory(captureCanvasSnapshot(), true)
-                            lastUsedTextStyleRef.current = { ...lastUsedTextStyleRef.current, flex: v }
+                            lastTextRef.current = null
                             setFlex(v)
                             refreshInkInPlace((instant) => {
                               controllerRef.current?.setParams({ flex: v }, { restart: Boolean(text.trim()) && freehandCount === 0, instant })
@@ -5286,11 +5279,7 @@ export function WetInkStudio({
                           onClick={() => {
                             if (inkSelectedItem({ color: c.color, specialInkId: null })) return
                             pushHistory()
-                            lastUsedTextStyleRef.current = {
-                              ...lastUsedTextStyleRef.current,
-                              inkColor: c.color,
-                              specialInkId: null,
-                            }
+                            lastTextRef.current = null
                             setInkColor(c.color)
                             setSpecialInkId(null)
                             refreshInkInPlace((instant) => {
@@ -5310,11 +5299,7 @@ export function WetInkStudio({
                         onChange={(e) => {
                           if (inkSelectedItem({ color: e.target.value, specialInkId: null })) return
                           pushHistory(captureCanvasSnapshot(), true)
-                          lastUsedTextStyleRef.current = {
-                            ...lastUsedTextStyleRef.current,
-                            inkColor: e.target.value,
-                            specialInkId: null,
-                          }
+                          lastTextRef.current = null
                           setInkColor(e.target.value)
                           setSpecialInkId(null)
                           refreshInkInPlace((instant) => {
@@ -5329,11 +5314,7 @@ export function WetInkStudio({
                       onChange={(hex) => {
                         if (inkSelectedItem({ color: hex, specialInkId: null })) return
                         pushHistory(captureCanvasSnapshot(), true)
-                        lastUsedTextStyleRef.current = {
-                          ...lastUsedTextStyleRef.current,
-                          inkColor: hex,
-                          specialInkId: null,
-                        }
+                        lastTextRef.current = null
                         setInkColor(hex)
                         setSpecialInkId(null)
                         refreshInkInPlace((instant) => {
@@ -5357,7 +5338,7 @@ export function WetInkStudio({
                                   const nextSpecial = active ? null : sp.id
                                   if (inkSelectedItem({ specialInkId: nextSpecial })) return
                                   pushHistory()
-                                  lastUsedTextStyleRef.current = { ...lastUsedTextStyleRef.current, specialInkId: nextSpecial }
+                                  lastTextRef.current = null
                                   setSpecialInkId(nextSpecial)
                                   refreshInkInPlace((instant) => {
                                     controllerRef.current?.applyInk(inkColor, nextSpecial, instant)
@@ -7068,6 +7049,18 @@ export function WetInkStudio({
                 <SheetZoom zoom={zoom} onChange={setZoom} stopPropagation />
 
                 <PagePill index={activePageIdx} count={pages.length} onOpen={() => setOpenPop((p) => (p === 'pages' ? null : 'pages'))} onAdd={handleAddPage} />
+                {phone && READY_MADE_TOOL && !isSignature && (
+                  <button
+                    type="button"
+                    className="templates-btn"
+                    aria-label="Templates"
+                    aria-expanded={openPop === 'ready'}
+                    onClick={() => setOpenPop((p) => (p === 'ready' ? null : 'ready'))}
+                  >
+                    <LayoutTemplate size={16} aria-hidden="true" />
+                    {pages.length === 1 && <span>Templates</span>}
+                  </button>
+                )}
 
                 {ctxMenu && (() => {
                   const targetItem =
@@ -7335,14 +7328,6 @@ export function WetInkStudio({
                 onAddPage={handleAddPage}
                 onDuplicatePage={handleDuplicatePage}
                 onDeletePage={handleDeletePage}
-                onReadyMade={
-                  isSignature || !READY_MADE_TOOL
-                    ? undefined
-                    : () => {
-                        setSelectedId(null)
-                        setOpenPop('ready')
-                      }
-                }
               />
               </SheetPanel>
               </div>
@@ -7399,15 +7384,11 @@ export function WetInkStudio({
                   </div>
                 </SheetPanel>
               )}
-              {READY_MADE_TOOL &&
-                !isSignature &&
-                (phone ? (
-                  <SheetPanel open={openPop === 'ready'} label="Ready-made pages" onClose={() => closePop('ready')}>
-                    {readyGallery}
-                  </SheetPanel>
-                ) : (
-                  readyGallery
-                ))}
+              {phone && READY_MADE_TOOL && !isSignature && (
+                <SheetPanel open={openPop === 'ready'} label="Templates" onClose={() => closePop('ready')}>
+                  {readyGallery}
+                </SheetPanel>
+              )}
               {phone && !isSignature && (
                 <SheetPanel open={openPop === 'doodle'} label="Doodle" onClose={() => closePop('doodle')}>
                   {/* Sheets stay mounted while closed, and this one must not load before it is asked for. */}

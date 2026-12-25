@@ -195,6 +195,9 @@ interface CursiveStudioPage extends PageContent {
 const newSeed = () => Math.floor(Math.random() * 10000)
 const newId = (prefix: string) => `${prefix}-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`
 
+/** What the editor and every new page start with. */
+const BLACK_INK = INK_PRESETS[1].color
+
 const firstPage = (): PageContent => ({
   text: DEFAULT_CURSIVE_TEXT,
   writer: 'sam',
@@ -204,7 +207,7 @@ const firstPage = (): PageContent => ({
   wrapWidthPx: null,
   strokeWidth: 1.7,
   penType: 'fountain',
-  inkColor: INK_PRESETS[0].color,
+  inkColor: BLACK_INK,
   align: 'center',
   items: [],
   inkTransform: DEFAULT_INK_TRANSFORM,
@@ -783,14 +786,8 @@ export function CursiveStudio() {
   const floatGenRef = useRef<Record<string, number>>({})
   const floatTimersRef = useRef<Record<string, number>>({})
   const activeFloatIdsRef = useRef<Set<string>>(new Set())
-  const lastUsedTextStyleRef = useRef({
-    hand: first.page.writer,
-    penType: first.page.penType,
-    strokeWidth: first.page.strokeWidth,
-    fontSize: TEXT_BOX_SIZE,
-    inkColor: first.page.inkColor,
-    temperature: first.page.temperature,
-  })
+  /** The text box worked on last; new text looks like it. Null: the main writing was. Undefined: nothing yet on this page. */
+  const lastTextRef = useRef<CanvasImageItem | null | undefined>(undefined)
 
   const zoomRef = useRef(zoom)
   zoomRef.current = zoom
@@ -1033,38 +1030,54 @@ export function CursiveStudio() {
     trackFeature('text box')
     pushHistory()
     const layerId = newId('txt')
-    const curSel =
-      selectedId && selectedId !== 'ink'
-        ? images.find((im) => im.id === selectedId && im.kind === 'text' && im.textData) ?? null
-        : null
-    const baseStyle = lastUsedTextStyleRef.current
+    const cur = canvasStateRef.current
+    const last =
+      lastTextRef.current === undefined && !cur.text.trim()
+        ? [...cur.images].reverse().find((im) => im.textData?.text.trim())
+        : lastTextRef.current
     const textData: CanvasTextData = {
-      text: 'New text',
-      color: curSel?.textData?.color ?? baseStyle.inkColor,
+      color: cur.inkColor,
       font: 'hand',
       renderMode: 'cursive',
-      hand: curSel?.textData?.hand ?? baseStyle.hand,
-      penType: curSel?.textData?.penType ?? baseStyle.penType,
-      strokeWidth: curSel?.textData?.strokeWidth ?? baseStyle.strokeWidth,
-      fontSize: curSel?.textData?.fontSize ?? baseStyle.fontSize,
-      temperature: curSel?.textData?.temperature ?? baseStyle.temperature,
+      hand: cur.writer,
+      penType: cur.penType,
+      strokeWidth: cur.strokeWidth,
+      fontSize: cur.fontSize ?? TEXT_BOX_SIZE,
+      temperature: cur.temperature,
+      ...last?.textData,
+      text: 'New text',
       seed: newSeed(),
-      pending: true,
+      // These belong to the other box.
+      wasMain: undefined,
+      keptLetters: undefined,
+      wrapWidthPx: undefined,
     }
+    const isFont = textData.renderMode === 'font'
+    // Handwriting waits for the pen; a font that is not ready yet waits for useFontRedraw.
+    textData.pending = !isFont || awaitsFont(textData)
     // Stand-in until the pen has written it. Sized in paper units, so the real ink lands at its true size.
     const rendered = renderTextLayerDataUrl(textData)
-    const standIn = 0.6
+    const standIn = isFont ? 1 : 0.6
+    // Letters as big as the last box shows them, also after it was resized.
+    const unit = last && !last.textData!.pending ? last.widthPct / Math.max(1, last.naturalWidth) : 100 / SVG_W
+    let xPct = at ? Math.max(12, Math.min(88, at.xPct)) : 50
+    let yPct = at ? Math.max(12, Math.min(88, at.yPct)) : 82
+    // Never right on top of another item, which would hide it.
+    while (yPct > 12 && cur.images.some((im) => Math.abs(im.xPct - xPct) < 2 && Math.abs(im.yPct - yPct) < 2)) {
+      xPct += 4
+      yPct -= 4
+    }
     const item: CanvasImageItem = {
       id: layerId,
       kind: 'text',
       textData,
       name: 'New text',
-      src: rendered.src,
+      src: isFont && textData.pending ? EMPTY_TEXT_SRC : rendered.src,
       naturalWidth: rendered.width * standIn,
       naturalHeight: rendered.height * standIn,
-      xPct: at ? Math.max(12, Math.min(88, at.xPct)) : 50,
-      yPct: at ? Math.max(12, Math.min(88, at.yPct)) : 82,
-      widthPct: ((rendered.width * standIn) / SVG_W) * 100,
+      xPct,
+      yPct,
+      widthPct: Math.max(4, Math.min(90, rendered.width * standIn * unit)),
       rotation: 0,
       opacity: 1,
       zOrder: 'front',
@@ -1076,7 +1089,7 @@ export function CursiveStudio() {
     setSelectedId(item.id)
     setEditingTextId(null)
     setCroppingId(null)
-    synthesizeCursiveOverlay(layerId, textData)
+    if (!isFont) synthesizeCursiveOverlay(layerId, textData)
   }
 
   /** A normal font turns the main text into a text box, so it has everything a box has. */
@@ -1128,7 +1141,7 @@ export function CursiveStudio() {
     setInkTransform(back.ink)
     setInkHidden(false)
     setMainWrapWidthPx(was.wrap)
-    lastUsedTextStyleRef.current = { ...lastUsedTextStyleRef.current, hand: toHand, inkColor: color }
+    lastTextRef.current = null
     setWriter(toHand)
     setText(back.text)
     setInkColor(color)
@@ -1158,16 +1171,6 @@ export function CursiveStudio() {
     const nextCursiveData: CanvasTextData | null = existing?.textData
       ? { ...existing.textData, ...patch }
       : null
-    if (nextCursiveData) {
-      lastUsedTextStyleRef.current = {
-        hand: nextCursiveData.hand ?? lastUsedTextStyleRef.current.hand,
-        penType: (nextCursiveData.penType as PenType | undefined) ?? lastUsedTextStyleRef.current.penType,
-        strokeWidth: nextCursiveData.strokeWidth ?? lastUsedTextStyleRef.current.strokeWidth,
-        fontSize: nextCursiveData.fontSize ?? lastUsedTextStyleRef.current.fontSize,
-        inkColor: nextCursiveData.color ?? lastUsedTextStyleRef.current.inkColor,
-        temperature: nextCursiveData.temperature ?? lastUsedTextStyleRef.current.temperature,
-      }
-    }
     const nextImages = canvasStateRef.current.images.map((im) => {
       if (im.id !== id || im.kind !== 'text' || !im.textData) return im
       const nextData: CanvasTextData = { ...im.textData, ...patch }
@@ -1801,17 +1804,9 @@ export function CursiveStudio() {
     setImages((prev) => prev.map((im) => (im.id === id ? { ...im, widthPct } : im)))
   }
   useEffect(() => {
-    if (!selectedTextItem?.textData) return
-    const td = selectedTextItem.textData
-    lastUsedTextStyleRef.current = {
-      hand: td.hand ?? lastUsedTextStyleRef.current.hand,
-      penType: (td.penType as PenType | undefined) ?? lastUsedTextStyleRef.current.penType,
-      strokeWidth: td.strokeWidth ?? lastUsedTextStyleRef.current.strokeWidth,
-      fontSize: td.fontSize ?? lastUsedTextStyleRef.current.fontSize,
-      inkColor: td.color ?? lastUsedTextStyleRef.current.inkColor,
-      temperature: td.temperature ?? lastUsedTextStyleRef.current.temperature,
-    }
-  }, [selectedTextItem?.id])
+    if (selectedTextItem) lastTextRef.current = selectedTextItem
+    else if (selectedId === 'ink') lastTextRef.current = null
+  }, [selectedTextItem, selectedId])
   void historyVersion
   const canUndo = undoStackRef.current.length > 0
   const canRedo = redoStackRef.current.length > 0
@@ -1870,7 +1865,7 @@ export function CursiveStudio() {
       updateTextLayer(selectedTextItem.id, { hand: id, renderMode: 'cursive', font: 'hand' }, true)
       return
     }
-    lastUsedTextStyleRef.current = { ...lastUsedTextStyleRef.current, hand: id }
+    lastTextRef.current = null
     if (id === writer) return
     pushHistory()
     setWriter(id)
@@ -1884,7 +1879,7 @@ export function CursiveStudio() {
   }
 
   const changeInk = (color: string) => {
-    lastUsedTextStyleRef.current = { ...lastUsedTextStyleRef.current, inkColor: color }
+    lastTextRef.current = null
     if (color.toLowerCase() === inkColor.toLowerCase()) return
     pushHistory()
     setInkColor(color)
@@ -1903,6 +1898,7 @@ export function CursiveStudio() {
   }
 
   const openPage = (pg: PageContent) => {
+    lastTextRef.current = undefined
     showInk([], '')
     applyContent(pg)
     setSelectedId(null)
@@ -1923,7 +1919,7 @@ export function CursiveStudio() {
   const handleAddPage = () => {
     trackFeature('new page')
     const updated = captureCurrentPageSnapshot(activePageIdx, pages)
-    // A new sheet keeps the hand, pen, ink and paper of this one. A photo belongs to its own page.
+    // A new sheet keeps the hand, pen and paper of this one, in black. A photo belongs to its own page.
     const blankPage: CursiveStudioPage = {
       ...updated[activePageIdx],
       id: newId('page'),
@@ -1931,6 +1927,7 @@ export function CursiveStudio() {
       seed: newSeed(),
       fontSize: null,
       wrapWidthPx: null,
+      inkColor: BLACK_INK,
       items: [],
       inkTransform: DEFAULT_INK_TRANSFORM,
       inkHidden: false,
@@ -1944,7 +1941,10 @@ export function CursiveStudio() {
     setPages(nextPages)
     setActivePageIdx(nextIdx)
     dirtyRef.current = true
+    const last = lastTextRef.current
     openPage(blankPage)
+    // New text there keeps the font, in black like the page.
+    if (last?.textData) lastTextRef.current = { ...last, textData: { ...last.textData, color: BLACK_INK } }
   }
 
   const handleDuplicatePage = (idx: number) => {
@@ -2572,7 +2572,7 @@ export function CursiveStudio() {
                             updateTextLayer(selectedTextItem.id, { fontSize: nextSz, renderMode: 'cursive', font: 'hand' }, false, true)
                             return
                           }
-                          lastUsedTextStyleRef.current = { ...lastUsedTextStyleRef.current, fontSize: nextSz }
+                          lastTextRef.current = null
                           setFontSize(nextSz)
                         }}
                       />
@@ -2627,7 +2627,7 @@ export function CursiveStudio() {
                             updateTextLayer(selectedTextItem.id, { temperature: nextT, renderMode: 'cursive', font: 'hand' }, false, true)
                             return
                           }
-                          lastUsedTextStyleRef.current = { ...lastUsedTextStyleRef.current, temperature: nextT }
+                          lastTextRef.current = null
                           setTemperature(nextT)
                           triggerSynthesis(text, writer, nextT, seed, true)
                         }}
@@ -2671,7 +2671,7 @@ export function CursiveStudio() {
                           if (selectedTextItem) {
                             updateTextLayer(selectedTextItem.id, { penType: nextPen }, true)
                           } else if (nextPen !== penType) {
-                            lastUsedTextStyleRef.current = { ...lastUsedTextStyleRef.current, penType: nextPen }
+                            lastTextRef.current = null
                             pushHistory()
                             setPenType(nextPen)
                           }
@@ -2725,7 +2725,7 @@ export function CursiveStudio() {
                                 updateTextLayer(selectedTextItem.id, { strokeWidth: nextW, renderMode: 'cursive', font: 'hand' }, false, true)
                                 return
                               }
-                              lastUsedTextStyleRef.current = { ...lastUsedTextStyleRef.current, strokeWidth: nextW }
+                              lastTextRef.current = null
                               setStrokeWidth(nextW)
                             }}
                           />
@@ -2774,7 +2774,7 @@ export function CursiveStudio() {
                             pushGesture('ink')
                             if (selectedTextItem) updateTextLayer(selectedTextItem.id, { color: e.target.value }, false, true)
                             else {
-                              lastUsedTextStyleRef.current = { ...lastUsedTextStyleRef.current, inkColor: e.target.value }
+                              lastTextRef.current = null
                               setInkColor(e.target.value)
                             }
                           }}

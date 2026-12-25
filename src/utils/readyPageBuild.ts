@@ -23,7 +23,7 @@ export interface ReadyPen {
   } | null
   drawText: (data: CanvasTextData) => { src: string; width: number; height: number; pending: boolean; isWet: boolean }
   /** The page's shape, width over height. */
-  aspect: (page: WetStudioPage) => number
+  aspect: (page: Pick<WetStudioPage, 'style' | 'bgMode' | 'bgPhoto'>) => number
   solidColor: (hex: string, aspect: number) => WetStudioPage['bgPhoto']
 }
 

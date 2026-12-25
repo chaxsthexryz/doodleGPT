@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { Copy, LayoutTemplate, Plus, Trash2 } from 'lucide-react'
+import { Copy, Plus, Trash2 } from 'lucide-react'
 import { PageActions } from './PageSwipe'
 
 export interface StudioPageThumb {
@@ -17,8 +17,6 @@ interface StudioPageRailProps {
   onAddPage: () => void
   onDuplicatePage: (index: number) => void
   onDeletePage: (index: number) => void
-  /** Opens a gallery of ready-made pages; without it the rail has no such button. */
-  onReadyMade?: () => void
 }
 
 /**
@@ -32,7 +30,6 @@ export function StudioPageRail({
   onAddPage,
   onDuplicatePage,
   onDeletePage,
-  onReadyMade,
 }: StudioPageRailProps) {
   const [menu, setMenu] = useState<{ index: number; x: number; y: number } | null>(null)
 
@@ -100,12 +97,6 @@ export function StudioPageRail({
       >
         <Plus size={16} aria-hidden="true" />
       </button>
-      {onReadyMade && (
-        <button type="button" className="sheet-ready-made" title="Ready-made pages" onClick={onReadyMade}>
-          <LayoutTemplate size={16} aria-hidden="true" />
-          Ready-made
-        </button>
-      )}
 
       {menu && (
         <div

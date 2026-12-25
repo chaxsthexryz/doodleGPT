@@ -997,6 +997,10 @@ body:has(#guide-static) .app-shell {
   animation-direction: reverse;
   animation-duration: 180s;
 }
+/* Under Wet Ink a click opens the template. */
+.made-strip.is-templates img {
+  cursor: pointer;
+}
 /* Pages of writing (Text to Handwriting) are taller, so the words can be read. */
 .made-strip.is-tall .made-track {
   animation-duration: 90s;

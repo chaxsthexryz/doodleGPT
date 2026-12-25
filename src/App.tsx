@@ -118,15 +118,18 @@ Try switching between Sam, Clara, Sweep, Journal, and Pocket above, or adjust th
 Warmly,
 Elena`
 
+/** What the editor starts with. */
+const BLACK_INK = INK_PRESETS[1].color
+
 const INITIAL_STYLE: LetterStyle = {
   ...DEFAULT_HAND,
-  inkColor: INK_PRESETS[0].color,
+  inkColor: BLACK_INK,
   penType: 'gel',
   strokeWidth: DEFAULT_STROKE,
 }
 const CURSIVE_INITIAL_STYLE: LetterStyle = {
   ...CURSIVE_HAND,
-  inkColor: INK_PRESETS[0].color,
+  inkColor: BLACK_INK,
   penType: 'fountain',
   strokeWidth: DEFAULT_STROKE,
 }
@@ -172,7 +175,7 @@ function buildStarterDoodlePoints(): Float32Array {
 
 const STARTER_DOODLE_POINTS = buildStarterDoodlePoints()
 const STARTER_DOODLE: DrawingBlock = {
-  ...createDoodleBlock(545, 725, 'a coffee cup', INK_PRESETS[0].color, 185),
+  ...createDoodleBlock(545, 725, 'a coffee cup', BLACK_INK, 185),
   id: 'draw-starter-1',
   source: 'icons',
   strokeHint: 12,
@@ -196,7 +199,7 @@ const initialState = (isCursive: boolean): EditorState => ({
   letterOffset: { x: 0, y: 0 },
   hand: isCursive ? CURSIVE_HAND : DEFAULT_HAND,
   penType: isCursive ? 'fountain' : 'gel',
-  inkColor: INK_PRESETS[0].color,
+  inkColor: BLACK_INK,
   strokeWidth: DEFAULT_STROKE,
   templateId: 'lined-notebook',
   customPaper: null,
@@ -243,7 +246,7 @@ function App({ preset = 'default' }: { preset?: 'default' | 'cursive' } = {}) {
   const [showStamp, setShowStamp] = useState(false)
   const [hand, setHand] = useState<HandStyle>(() => (isCursive ? CURSIVE_HAND : DEFAULT_HAND))
   const [activePenType, setActivePenType] = useState<PenType>(() => (isCursive ? 'fountain' : 'gel'))
-  const [activeInk, setActiveInk] = useState(INK_PRESETS[0].color)
+  const [activeInk, setActiveInk] = useState(BLACK_INK)
   const [strokeWidth, setStrokeWidth] = useState(DEFAULT_STROKE)
   const [text, setText] = useState(() => (isCursive ? CURSIVE_SAMPLE : SAMPLE_LETTER))
   const [blocks, setBlocks] = useState<LetterBlock[]>(() => (isCursive ? CURSIVE_INITIAL_BLOCKS : INITIAL_BLOCKS))
@@ -316,6 +319,12 @@ function App({ preset = 'default' }: { preset?: 'default' | 'cursive' } = {}) {
   const selectedDoodle = selectedBlock?.kind === 'drawing' ? selectedBlock : null
   const selectedImage = selectedBlock?.kind === 'image' ? selectedBlock : null
   const selectedOverlay = selectedDoodle ?? selectedFloatingNote
+  /** The text box worked on last; new text looks like it. Null: the letter was. */
+  const lastNoteRef = useRef<HandwritingBlock | null>(null)
+  useEffect(() => {
+    if (selectedFloatingNote) lastNoteRef.current = selectedFloatingNote
+    else if (selectedBlockId === '__handwriting__') lastNoteRef.current = null
+  }, [selectedFloatingNote, selectedBlockId])
   const letterStyle: LetterStyle = { ...hand, inkColor: activeInk, penType: activePenType, strokeWidth }
   const letterStyleRef = useRef(letterStyle)
   letterStyleRef.current = letterStyle
@@ -524,6 +533,7 @@ function App({ preset = 'default' }: { preset?: 'default' | 'cursive' } = {}) {
     setHistoryTick((t) => t + 1)
     setCustomTitle(null)
     setLeftMode('write')
+    lastNoteRef.current = null
     applyState(initialState(isCursive))
   }, [applyState, isCursive])
 
@@ -785,8 +795,10 @@ function App({ preset = 'default' }: { preset?: 'default' | 'cursive' } = {}) {
     }, 250)
   }
 
-  const updateAllFlowing = (patch: Partial<HandwritingBlock>) =>
+  const updateAllFlowing = (patch: Partial<HandwritingBlock>) => {
+    lastNoteRef.current = null
     setBlocks((prev) => prev.map((b) => (b.kind === 'handwriting' && !b.floating ? { ...b, ...patch } : b)))
+  }
 
   const handleHandChange = (patch: Partial<HandStyle>, regenerate: boolean) => {
     pushHistory(true)
@@ -1010,6 +1022,7 @@ function App({ preset = 'default' }: { preset?: 'default' | 'cursive' } = {}) {
     trackFeature('text box')
     pushHistory()
     const spot = at ?? findCenterSpot(page, template, 280, 96)
+    const last = lastNoteRef.current ?? { ...hand, inkColor: activeInk, strokeWidth, penType: activePenType }
     const block: HandwritingBlock = {
       id: nextBlockId('note'),
       kind: 'handwriting',
@@ -1019,13 +1032,13 @@ function App({ preset = 'default' }: { preset?: 'default' | 'cursive' } = {}) {
       y: spot.y,
       width: 280,
       text: noteText,
-      writer: hand.writer,
-      temperature: hand.temperature,
-      scale: hand.scale,
-      inkColor: activeInk,
-      strokeWidth,
-      nibStyle: activePenType === 'fountain' ? 'fountain' : 'monoline',
-      penType: activePenType,
+      writer: last.writer,
+      temperature: last.temperature,
+      scale: last.scale,
+      inkColor: last.inkColor,
+      strokeWidth: last.strokeWidth,
+      nibStyle: last.penType === 'fountain' ? 'fountain' : 'monoline',
+      penType: last.penType,
       seed: newSeed(),
       items: [],
       status: 'idle',

@@ -308,6 +308,40 @@
     scale: 0.88;
   }
 
+  /* Across from Layers, in the strip under the page. The word goes when the dots need the room (two pages or more). */
+  .templates-btn {
+    position: absolute;
+    right: 8px;
+    bottom: 2px;
+    z-index: 15;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 6px;
+    min-width: 44px;
+    height: 44px;
+    padding: 0 10px;
+    border: 1px solid var(--color-border);
+    border-radius: var(--radius-lg);
+    background: var(--color-bg);
+    box-shadow: var(--shadow-float);
+    color: var(--color-ink);
+    font: 500 var(--text-xs) / 1 var(--font-sans);
+    cursor: pointer;
+    touch-action: manipulation;
+  }
+
+  [data-zoomed] .templates-btn,
+  .ed-card:has(.dock[data-tools='true']) .templates-btn {
+    display: none;
+  }
+
+  @media (max-width: 359px) {
+    .templates-btn span {
+      display: none;
+    }
+  }
+
   /* Zoomed in: one button to fit the page again */
   [data-zoomed] .sheet-zoom {
     display: flex;
@@ -355,14 +389,6 @@
     width: 92px;
     height: 64px;
     margin-bottom: 18px;
-  }
-
-  .dock-panel .sheet-ready-made {
-    align-content: center;
-    width: 92px;
-    height: 64px;
-    margin: 0 0 18px;
-    font-size: 13px;
   }
 
   .page-actions {

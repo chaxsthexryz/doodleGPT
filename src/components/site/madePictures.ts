@@ -56,8 +56,8 @@ const row = (pictures: Picture[], folder = 'made', height = 520) => {
 /** Two rows that drift past each other. */
 export const madeStripHtml = () => `<div class="made-strip">${row(PICTURES.slice(0, 10))}${row(PICTURES.slice(10))}</div>`
 
-/** Every picture in one row that moves from left to right. */
-export const madeRowHtml = () => `<div class="made-strip is-one">${row(PICTURES)}</div>`
+/** Under Wet Ink: one row that moves from left to right. A click opens the picture's template (ReadyPageGallery), and the wildflowers have none. */
+export const madeRowHtml = () => `<div class="made-strip is-one is-templates">${row(PICTURES.filter(([id]) => id !== 'thanks-wildflowers'))}</div>`
 
 /** The example pages in one row that moves from left to right. */
 export const letterRowHtml = () => `<div class="made-strip is-one is-tall">${row(LETTERS, 'letters', 760)}</div>`
