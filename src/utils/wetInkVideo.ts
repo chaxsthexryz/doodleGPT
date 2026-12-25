@@ -2,7 +2,7 @@ import { describeScene } from '../vendor/wet-ink/renderer/scene-description.js'
 import { describeInkPhysics } from '../vendor/wet-ink/simulation/ink-properties.js'
 import { findFootprint, putPenDown } from '../vendor/wet-ink/simulation/pen-contact.js'
 import { PENS } from '../vendor/wet-ink/simulation/pens.js'
-import { recordCanvas, warmUpRecorder } from './canvasRecorder'
+import { startRecording, type CanvasRecording } from './canvasRecorder'
 import { penMoves, takeSeconds, type InkTake, type PenMove } from './penMoves'
 import { BEATS_PER_SECOND, drawBent, type Trace } from './videoMotion'
 import { gpuDone, startInk, warmUpInk } from './wetInkThumbRenderer'
@@ -51,7 +51,7 @@ const HOLD = 2.5
 /** The simulation drops stamps past 8192 per step, which leaves pale patches. */
 const STAMPS_PER_STEP = 6000
 
-/** How long the clip will be, which is also how long recording it takes. */
+/** How long the clip will be. */
 export function videoSeconds(page: WetVideoPage): number {
   let end = 0
   let dry = 0
@@ -88,7 +88,7 @@ export async function recordWetInk(
   }
   const { take, sheet, quality, speed, background, layers, place } = page
   const { settings } = take
-  let recording: ReturnType<typeof recordCanvas> | null = null
+  let recording: CanvasRecording | null = null
 
   try {
     let roomLoaded = () => {}
@@ -261,22 +261,14 @@ export async function recordWetInk(
     owed = 0
     // The studio picture that the ink reflects was asked for by the first drawing.
     if (settings.room === 'studio') await Promise.race([room, wait(3000)])
-    draw()
 
-    const bitrate = canvas.width * canvas.height * 5
-    await warmUpRecorder(canvas, bitrate, draw, signal)
-    draw()
-    recording = recordCanvas(canvas, bitrate)
-    const { recorder } = recording
+    recording = await startRecording(canvas, canvas.width * canvas.height * 5, draw, signal)
     const total = videoSeconds(page)
     let drying = 0
     let dry = layers.includes('ink') ? 0 : DRYING
     let done = 0
-    let last = performance.now()
+    let dt = 0
     while (done < HOLD) {
-      const now = performance.now()
-      const dt = Math.min(0.25, (now - last) / 1000)
-      last = now
       clock += dt
       if (clock > LEAD) {
         const current = order[written]
@@ -299,23 +291,13 @@ export async function recordWetInk(
       }
       draw()
       onProgress(Math.min(99, Math.round((clock / total) * 100)))
-      await wait(Math.max(4, FRAME_MS - (performance.now() - now)))
+      dt = await recording.next()
       signal.throwIfAborted()
-      if (gl.isContextLost() || recorder.state === 'inactive') throw new Error('Recording stopped early')
-      if (document.hidden) {
-        // A hidden tab hardly runs, so the clip waits for the visitor to come back.
-        recorder.pause()
-        while (document.hidden && !signal.aborted) await wait(200)
-        signal.throwIfAborted()
-        recorder.resume()
-        last = performance.now()
-      }
+      if (gl.isContextLost()) throw new Error('Recording stopped early')
     }
-    const file = await recording.stop()
-    if (!file.blob.size) throw new Error('The recorder made an empty file')
-    return file
+    return await recording.stop()
   } finally {
-    void recording?.stop()
+    recording?.close()
     gl.getExtension('WEBGL_lose_context')?.loseContext()
   }
 }

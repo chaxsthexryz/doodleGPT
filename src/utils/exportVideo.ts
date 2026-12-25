@@ -1,6 +1,6 @@
 import type { LetterBlock, PaperTemplate, PenType } from '../types/letter'
 import { flatToPolyline, layoutDrawingBlock, layoutHandwritingBlock, leadingIndentSpaces, type StrokePolyline } from './strokeLayout'
-import { recordCanvas, warmUpRecorder } from './canvasRecorder'
+import { startRecording } from './canvasRecorder'
 import { renderSvgToCanvas, triggerDownload } from './exportLetter'
 import { pageAt, pageTop, type Pagination } from './paginate'
 import { penLook, penStrokePath, resolvePenType, type PenLook } from './penTypes'
@@ -178,8 +178,7 @@ export async function exportLetterAsVideo(params: {
     ctx.fillRect(0, 0, outWidth, outHeight)
     ctx.drawImage(papers[page], 0, 0, outWidth, outHeight)
   }
-  await warmUpRecorder(canvas, 3_500_000, drawPaper, signal)
-  const recording = recordCanvas(canvas, 3_500_000)
+  const recording = await startRecording(canvas, 3_500_000, drawPaper, signal)
 
   const toSheet = (b: PreparedBlock, [px, py]: [number, number]) => {
     const [dx, dy] = [px - b.cx, py - b.cy]
@@ -190,7 +189,6 @@ export async function exportLetterAsVideo(params: {
   try {
     for (let frameIdx = 0; frameIdx <= totalFrames; frameIdx++) {
       signal?.throwIfAborted()
-      const t0 = performance.now()
       const progress = Math.min(1, frameIdx / writeFrames)
       const targetPoints = Math.floor(progress * grandTotalPoints)
 
@@ -248,16 +246,13 @@ export async function exportLetterAsVideo(params: {
       if (activeTip) page = Math.min(pages.pageCount - 1, pageAt(activeTip.y, template))
 
       onProgress?.(Math.min(99, Math.round((frameIdx / totalFrames) * 100)))
-      const elapsed = performance.now() - t0
-      const waitMs = Math.max(4, 33 - elapsed)
-      await new Promise((r) => setTimeout(r, waitMs))
+      await recording.next()
     }
-  } catch (error) {
-    void recording.stop()
-    throw error
+    const { blob, ext } = await recording.stop()
+    signal?.throwIfAborted()
+    onProgress?.(100)
+    triggerDownload(blob, `${name}.${ext}`)
+  } finally {
+    recording.close()
   }
-
-  const { blob, ext } = await recording.stop()
-  onProgress?.(100)
-  triggerDownload(blob, `${name}.${ext}`)
 }

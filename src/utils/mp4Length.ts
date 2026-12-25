@@ -1,3 +1,21 @@
+const pack = (type: string, ...parts: Uint8Array[]) => {
+  const out = new Uint8Array(parts.reduce((n, p) => n + p.length, 8))
+  new DataView(out.buffer).setUint32(0, out.length)
+  for (let i = 0; i < 4; i++) out[4 + i] = type.charCodeAt(i)
+  let at = 8
+  for (const p of parts) {
+    out.set(p, at)
+    at += p.length
+  }
+  return out
+}
+const ints = (...values: number[]) => {
+  const out = new Uint8Array(values.length * 4)
+  const v = new DataView(out.buffer)
+  values.forEach((n, i) => v.setUint32(i * 4, n))
+  return out
+}
+
 /**
  * Browsers record MP4 in pieces and never write down how long the clip is, so Windows shows a made-up length.
  * This puts the pieces together as an ordinary MP4. The pictures are copied as they are.
@@ -26,23 +44,6 @@ export function joinMp4(file: Uint8Array): Uint8Array<ArrayBuffer>[] {
     return hits[0]
   }
   const bytes = (box: Box) => file.slice(box.at, box.end)
-  const pack = (type: string, ...parts: Uint8Array[]) => {
-    const out = new Uint8Array(parts.reduce((n, p) => n + p.length, 8))
-    new DataView(out.buffer).setUint32(0, out.length)
-    for (let i = 0; i < 4; i++) out[4 + i] = type.charCodeAt(i)
-    let at = 8
-    for (const p of parts) {
-      out.set(p, at)
-      at += p.length
-    }
-    return out
-  }
-  const ints = (...values: number[]) => {
-    const out = new Uint8Array(values.length * 4)
-    const v = new DataView(out.buffer)
-    values.forEach((n, i) => v.setUint32(i * 4, n))
-    return out
-  }
 
   const top = boxes(0, file.length)
   const moov = inside(need(top, 'moov'))
@@ -160,4 +161,66 @@ export function joinMp4(file: Uint8Array): Uint8Array<ArrayBuffer>[] {
   const mdat = pack('mdat')
   new DataView(mdat.buffer).setUint32(0, dataLength + 8)
   return [ftyp, build(headLength), mdat, ...pieces.map(({ data }) => data)]
+}
+
+/** One encoded picture. `at` is its place in the clip, counted in pictures. */
+export interface Mp4Picture {
+  data: Uint8Array<ArrayBuffer>
+  at: number
+  key: boolean
+}
+
+const shorts = (...values: number[]) => new Uint8Array(values.flatMap((n) => [(n >> 8) & 255, n & 255]))
+const text = (letters: string) => Uint8Array.from(letters, (c) => c.charCodeAt(0))
+const MATRIX = [0x10000, 0, 0, 0, 0x10000, 0, 0, 0, 0x40000000]
+
+/** An ordinary MP4 from H.264 pictures in the order they are shown. `avcC` is the encoder's own description of them. */
+export function writeMp4(pictures: Mp4Picture[], avcC: Uint8Array, width: number, height: number, perSecond: number): Uint8Array<ArrayBuffer>[] {
+  if (!pictures.length) throw new Error('No pictures')
+  const length = pictures[pictures.length - 1].at + 1
+  // A picture the encoder left out is covered by the one before it, so the clip keeps its length.
+  const lasts = pictures.map(({ at }, i) => (i + 1 < pictures.length ? pictures[i + 1].at : length) - at)
+  const keys = pictures.flatMap(({ key }, i) => (key ? [i + 1] : []))
+  const avc1 = pack(
+    'avc1',
+    ints(0, 1, 0, 0, 0, 0),
+    shorts(width, height),
+    ints(0x480000, 0x480000, 0),
+    shorts(1),
+    new Uint8Array(32),
+    shorts(24, 0xffff),
+    pack('avcC', avcC)
+  )
+  const ftyp = pack('ftyp', text('isom'), ints(0x200), text('isomiso2avc1mp41'))
+  const build = (dataAt: number) =>
+    pack(
+      'moov',
+      pack('mvhd', ints(0, 0, 0, perSecond, length, 0x10000, 0x1000000, 0, 0, ...MATRIX, 0, 0, 0, 0, 0, 0, 2)),
+      pack(
+        'trak',
+        pack('tkhd', ints(3, 0, 0, 1, 0, length, 0, 0, 0, 0, ...MATRIX, width * 0x10000, height * 0x10000)),
+        pack(
+          'mdia',
+          pack('mdhd', ints(0, 0, 0, perSecond, length, 0x55c40000)),
+          pack('hdlr', ints(0, 0), text('vide'), ints(0, 0, 0), new Uint8Array(1)),
+          pack(
+            'minf',
+            pack('vmhd', ints(1, 0, 0)),
+            pack('dinf', pack('dref', ints(0, 1), pack('url ', ints(1)))),
+            pack(
+              'stbl',
+              pack('stsd', ints(0, 1), avc1),
+              pack('stts', ints(0, lasts.length, ...lasts.flatMap((n) => [1, n]))),
+              pack('stss', ints(0, keys.length, ...keys)),
+              pack('stsc', ints(0, 1, 1, pictures.length, 1)),
+              pack('stsz', ints(0, 0, pictures.length, ...pictures.map(({ data }) => data.length))),
+              pack('stco', ints(0, 1, dataAt))
+            )
+          )
+        )
+      )
+    )
+  const mdat = pack('mdat')
+  new DataView(mdat.buffer).setUint32(0, pictures.reduce((n, { data }) => n + data.length, 8))
+  return [ftyp, build(ftyp.length + build(0).length + 8), mdat, ...pictures.map(({ data }) => data)]
 }

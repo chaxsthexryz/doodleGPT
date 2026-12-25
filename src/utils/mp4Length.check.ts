@@ -1,4 +1,5 @@
-import { joinMp4 } from './mp4Length'
+import { lostEnding } from './canvasRecorder'
+import { joinMp4, writeMp4 } from './mp4Length'
 
 const ok = (cond: unknown, msg: string) => {
   if (!cond) throw new Error(msg)
@@ -56,4 +57,15 @@ try {
   failed = true
 }
 ok(failed, 'a cut file is refused, so the original is kept')
+
+// Four encoded pictures; the encoder left out number 2.
+const picture = (at: number, data: string) => ({ at, data: new Uint8Array(bytes(data)), key: at === 0 })
+const made = new Uint8Array(writeMp4([picture(0, 'AA'), picture(1, 'B'), picture(3, 'END')], new Uint8Array(4), 1920, 1080, 30).flatMap((p) => [...p]))
+const of = (n: number) => new DataView(made.buffer).getUint32(n)
+ok(of(find(made, 'mdhd') + 16) === 4 && of(find(made, 'mvhd') + 16) === 4, 'the clip lasts until the end of its last picture')
+const lasts = find(made, 'stts') + 8
+ok([0, 1, 2].map((i) => of(lasts + i * 8 + 4)).join() === '1,2,1', 'the picture before a missing one stays longer')
+ok(String.fromCharCode(...made.subarray(of(find(made, 'stco') + 8))) === 'AABEND', 'every picture is in the file, the last one too')
+ok(lostEnding(6.63, 11.5) && lostEnding(7.2, 8.02), 'a cut recording is noticed')
+ok(!lostEnding(8, 8.03) && !lostEnding(NaN, 8), 'a complete one is saved')
 console.log('mp4Length.check: all assertions passed')
