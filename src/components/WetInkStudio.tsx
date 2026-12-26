@@ -7454,7 +7454,7 @@ export function WetInkStudio({
               </>
             ) : (
               <>
-                Write with real <span className="ed-hero-hand">calligraphy</span> &amp; wet ink
+                Calligraphy generator with flowing <span className="ed-hero-hand">wet ink</span>
               </>
             )}
           </h1>
